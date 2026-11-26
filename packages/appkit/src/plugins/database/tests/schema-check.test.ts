@@ -224,7 +224,7 @@ describe("assertSchemaMatchesDatabase", () => {
       await expect(
         assertSchemaMatchesDatabase(missingColumn(), schema, OFF),
       ).rejects.toThrow(
-        "Create them, or commit migrations under config/database/migrations and set APPKIT_DB_MIGRATE_ON_START=true in app.yaml so the deployed app applies them on start.",
+        "Run `npx appkit db migrate` locally, or commit migrations under config/database/migrations and set APPKIT_DB_MIGRATE_ON_START=true in app.yaml so the deployed app applies them on start.",
       );
     });
 
