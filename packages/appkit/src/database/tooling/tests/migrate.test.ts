@@ -96,7 +96,9 @@ const devBranch = {
   kind: "dev",
 };
 
-const pool = {};
+const pool = {
+  query: vi.fn(async (_text: string) => ({ rows: [] as unknown[] })),
+};
 
 beforeEach(() => {
   applyPendingMigrations.mockReset();
@@ -142,6 +144,28 @@ describe("runMigrate", () => {
       path.join(ctx.root, "shared/appkit-types/database.d.ts"),
     );
     expect(fs.existsSync(report.typesFile)).toBe(true);
+  });
+
+  test("does not apply on top of the fork's untouched copy, which another role still owns", async () => {
+    const ctx = app(`notes: table("notes", { id: id(), body: text() })`);
+    pool.query.mockImplementationOnce(async () => ({
+      rows: [
+        {
+          owner: "app-sp",
+          can_create: true,
+          current_user: "alice@example.com",
+        },
+      ],
+    }));
+
+    const error = await runMigrate(ctx, { interactive: false }).catch(
+      (caught: unknown) => caught,
+    );
+
+    expect((error as Error).message).toContain(
+      'Did not apply: dev-alice-3f9a2c still holds the rows the fork copied into schema "app", which "app-sp" still owns. Run `appkit db init` to rebuild it from the committed migrations, or `appkit db init --schema migrate` to keep them.',
+    );
+    expect(applyPendingMigrations).not.toHaveBeenCalled();
   });
 
   test("regenerates database-operations.d.ts from server/database/routes", async () => {
@@ -286,6 +310,29 @@ describe("runMigrate", () => {
       "production is not your dev or session branch (it is the project's default branch). Migrations are applied only to branches `appkit db init` created for you; the deployed app applies committed migrations to its own branch. The check for tables left in public was skipped too; the deployed app runs it before it migrates",
     );
     expect(fs.existsSync(report.typesFile)).toBe(true);
+  });
+
+  test("generate: false applies the committed migrations without writing new ones", async () => {
+    const ctx = app(`notes: table("notes", { id: id() })`);
+    resolveEnvBranch.mockResolvedValue(null);
+    await runMigrate(ctx, { interactive: false });
+    writeSchema(ctx.root, `notes: table("notes", { id: id(), body: text() })`);
+
+    resolveEnvBranch.mockResolvedValue(devBranch);
+    applyPendingMigrations.mockResolvedValue({
+      applied: ["0000_migration"],
+      adopted: [],
+    });
+    const report = await runMigrate(ctx, {
+      interactive: false,
+      generate: false,
+    });
+
+    expect(report.generated).toBeNull();
+    expect(report.applied).toEqual(["0000_migration"]);
+    expect(
+      fs.readdirSync(path.join(ctx.root, "config/database/migrations")),
+    ).toEqual(["0000_migration.sql", "meta"]);
   });
 
   test("reports a baseline adopted without running it", async () => {

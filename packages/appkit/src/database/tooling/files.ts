@@ -15,14 +15,18 @@ export function refuseSymlink(file: string): void {
   }
 }
 
-export function writeFileAtomic(file: string, content: string): void {
+export function writeFileAtomic(
+  file: string,
+  content: string,
+  options: { readonly mode?: number } = {},
+): void {
   refuseSymlink(file);
   const temporary = path.join(
     path.dirname(file),
     `.${path.basename(file)}.${randomUUID()}.tmp`,
   );
   try {
-    fs.writeFileSync(temporary, content);
+    fs.writeFileSync(temporary, content, { ...options, flag: "wx" });
     fs.renameSync(temporary, file);
   } finally {
     fs.rmSync(temporary, { force: true });
