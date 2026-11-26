@@ -35,13 +35,6 @@ export function deployRefusal(
     : null;
 }
 
-/**
- * While databricks.yml has a reference this checkout's files cannot resolve,
- * any branch may be one it deploys to: `migrate` applies migrations to no
- * branch, and `init`, `introspect`, `clean` and `seed` refuse every branch.
- * This says so, names the references and where to give them values; null when
- * every reference resolves.
- */
 export function everyBranchRefusal(boundary: DeployBoundary): string | null {
   if (boundary.unresolved.length === 0) return null;
   const references = boundary.unresolved
@@ -62,12 +55,6 @@ export function everyBranchRefusal(boundary: DeployBoundary): string | null {
   return `The files do not resolve ${references}, so \`appkit db migrate\` applies migrations to no branch, and \`init\`, \`introspect\`, \`clean\` and \`seed\` refuse every branch. Give ${boundary.unresolved.length > 1 ? "them values" : "it a value"} in ${where}`;
 }
 
-/**
- * Why a command writes nothing to a branch: `why`, then `advice` when it
- * applies. While every branch is refused (see everyBranchRefusal), advice that
- * leads to `appkit db init` or another branch cannot help, so the text names
- * the references to resolve instead.
- */
 export function writeRefusal(
   why: string,
   boundary: DeployBoundary,
