@@ -24,6 +24,8 @@ export interface ToolingWorkspaceClient {
   readonly currentUser: {
     me(request: { attributes?: string }): Promise<{ userName?: string }>;
   };
+  /** The resolved workspace host, which init writes to a new .env. */
+  getHost(): Promise<string>;
 }
 
 export interface DbContext {

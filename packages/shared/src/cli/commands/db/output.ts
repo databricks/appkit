@@ -3,7 +3,11 @@ import process from "node:process";
 
 import pc from "picocolors";
 
-import type { IntrospectReport, MigrateReport } from "./tooling-contract";
+import type {
+  CleanReport,
+  IntrospectReport,
+  MigrateReport,
+} from "./tooling-contract";
 
 export function isInteractive(): boolean {
   return Boolean(process.stdin.isTTY && process.stdout.isTTY);
@@ -13,7 +17,7 @@ export function relative(file: string): string {
   return path.relative(process.cwd(), file) || file;
 }
 
-function resourceId(name: string): string {
+export function resourceId(name: string): string {
   return name.slice(name.lastIndexOf("/") + 1);
 }
 
@@ -88,7 +92,28 @@ export function printMigrateReport(report: MigrateReport): void {
   ok(`Generated ${relative(report.operationsTypesFile)}`);
 }
 
-export function printIntrospectReport(report: IntrospectReport): void {
+export function printCleanReport(report: CleanReport): void {
+  ok(
+    report.schemaName === "public"
+      ? `Removed your objects in schema public on ${shortName(report.branch)}`
+      : `Dropped schema ${report.schemaName} on ${shortName(report.branch)}`,
+  );
+  if (report.dependents.length > 0) {
+    warn(
+      `Also removed, because they depended on it: ${report.dependents.join(", ")}`,
+    );
+  }
+  if (report.kept.length > 0) {
+    warn(
+      `Kept in schema public, with their rows, because other roles own them: ${report.kept.join(", ")}`,
+    );
+  }
+}
+
+export function printIntrospectReport(
+  report: IntrospectReport,
+  options: { rebuilt?: boolean } = {},
+): void {
   const count = report.tables.length;
   ok(
     `Wrote ${relative(report.schemaFile)} from schema ${report.schemaName} on ${resourceId(report.branch)} (${count} table${count === 1 ? "" : "s"})${report.backupFile ? `; the previous file is ${relative(report.backupFile)}` : ""}`,
@@ -106,7 +131,9 @@ export function printIntrospectReport(report: IntrospectReport): void {
   }
   if (report.approximated.length > 0) {
     info(
-      "This branch keeps the approximated objects as they are; a database the migrations create gets what schema.ts declares.",
+      options.rebuilt
+        ? "The rebuild gave this branch what schema.ts declares, as a database the migrations create gets."
+        : "This branch keeps the approximated objects as they are; a database the migrations create gets what schema.ts declares.",
     );
   }
   if (report.migration) {

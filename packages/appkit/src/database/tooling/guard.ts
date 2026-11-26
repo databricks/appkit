@@ -1,4 +1,4 @@
-import { type DbContext, hasEnvBranch } from "./context";
+import { type DbContext, hasEnvBranch, NO_ENV_BRANCH } from "./context";
 import { currentIdentity } from "./identity";
 import type { LakebaseBranch } from "./lakebase-api";
 import { devBranchId, sessionBranchId } from "./naming";
@@ -23,7 +23,7 @@ interface Classification {
   readonly reason?: string;
 }
 
-function deployRefusal(
+export function deployRefusal(
   boundary: DeployBoundary,
   branch: string,
 ): string | null {
@@ -114,4 +114,17 @@ export async function resolveEnvBranch(
       boundary,
     }),
   };
+}
+
+/** The .env branch, for a command that only runs on your dev or session branch. */
+export async function writableEnvBranch(
+  ctx: DbContext,
+  action: string,
+): Promise<LakebaseBranch> {
+  const env = await resolveEnvBranch(ctx);
+  if (!env) throw new Error(`Did not ${action}: ${NO_ENV_BRANCH}.`);
+  if (!takesWrites(env.kind)) {
+    throw new Error(`Refusing to ${action}: ${notYourBranch(env)}.`);
+  }
+  return env.branch;
 }

@@ -24,6 +24,11 @@ import {
   generatesPending,
   type PlannedMigration,
 } from "../migrations";
+import {
+  FORK_COPY_TAG,
+  forkCopyRefusal,
+  readSchemaState,
+} from "../schema-state";
 import { resourceId } from "../targets";
 import { readCatalog, readUnreadObjects } from "./catalog";
 import {
@@ -37,6 +42,7 @@ export interface IntrospectOptions {
   readonly interactive: boolean;
   readonly schemaName?: string;
   readonly importSource?: string;
+  readonly recordAsApplied?: boolean;
 }
 
 export interface IntrospectReport {
@@ -145,7 +151,8 @@ export async function runIntrospect(
   );
 }
 
-async function introspectHolding(
+/** runIntrospect for a caller that already holds the checkout's history lock. */
+export async function introspectHolding(
   ctx: DbContext,
   lock: HistoryLock,
   options: IntrospectOptions,
@@ -169,9 +176,24 @@ async function introspectHolding(
     );
   }
   const branchId = resourceId(env.branch.name);
+  const recordAsApplied = options.recordAsApplied ?? true;
 
   return withBranchPool(ctx, async (pool) => {
-    const drift = await readMigrationDriftUnlocked(pool, migrationOptions);
+    if (recordAsApplied) {
+      const refusal = forkCopyRefusal(
+        env.branch.name,
+        schemaName,
+        await readSchemaState(pool, schemaName),
+        "introspect",
+      );
+      if (refusal) {
+        throw new IntrospectRefusedError(`Refusing to introspect: ${refusal}`);
+      }
+    }
+    const drift = await readMigrationDriftUnlocked(pool, {
+      ...migrationOptions,
+      ignoreHashes: [FORK_COPY_TAG],
+    });
     const refuse = (reason: string, advice: string) =>
       new IntrospectRefusedError(
         `Refusing to introspect ${branchId}: ${reason} in schema "${schemaName}". ${advice}`,
@@ -191,7 +213,7 @@ async function introspectHolding(
     if (drift.edited.length > 0) {
       throw refuse(
         editedReason(drift.edited),
-        `Restore ${drift.edited.length === 1 ? "the file" : "the files"} to what the branch ran and put the change in a new migration, or recreate the branch.`,
+        `Restore ${drift.edited.length === 1 ? "the file" : "the files"} to what the branch ran and put the change in a new migration, or rebuild the branch with \`appkit db clean\`.`,
       );
     }
     const unrecorded = drift.pending.every((tag) => INTROSPECT_TAG.test(tag))
@@ -289,7 +311,9 @@ async function introspectHolding(
         }
       }
       await writeGeneratedTypes(ctx.root, schema);
-      recorded = [...unrecorded, ...(migration ? [migration.tag] : [])];
+      recorded = recordAsApplied
+        ? [...unrecorded, ...(migration ? [migration.tag] : [])]
+        : [];
       if (recorded.length > 0) {
         await markMigrationsApplied(pool, migrationOptions, recorded);
       }

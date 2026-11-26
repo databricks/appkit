@@ -304,6 +304,22 @@ function installedPackage(name: string, from: string): InstalledPackage | null {
 }
 
 /**
+ * The version of the drizzle-kit the app at `root` has; null when it has none.
+ * The node_modules walk is what ESM resolution does; createRequire would also
+ * follow NODE_PATH, which `import("drizzle-kit/api")` ignores.
+ */
+export function drizzleKitVersionAt(root: string): string | null {
+  for (let dir = path.resolve(root); ; dir = path.dirname(dir)) {
+    const file = path.join(dir, "node_modules/drizzle-kit/package.json");
+    if (fs.existsSync(file)) {
+      const { version } = readJsonFile<{ version?: unknown }>(file);
+      return typeof version === "string" ? version : null;
+    }
+    if (dir === path.dirname(dir)) return null;
+  }
+}
+
+/**
  * drizzle-kit reads the schema's tables through whichever drizzle-orm it
  * resolves, and declares no drizzle-orm dependency of its own.
  */
