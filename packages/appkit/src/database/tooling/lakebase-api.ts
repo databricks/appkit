@@ -60,7 +60,6 @@ interface Operation {
 
 export class LakebaseApiError extends Error {
   readonly statusCode?: number;
-  /** The API's error code, e.g. ALREADY_EXISTS, from the call or the operation. */
   readonly errorCode?: string;
   readonly operation: string;
 
@@ -98,7 +97,6 @@ export const isPermissionDenied = (error: unknown) =>
 const isNotFound = (error: unknown) =>
   failedWith(error, 404, ["NOT_FOUND", "RESOURCE_DOES_NOT_EXIST"]);
 
-/** The project holds as many branches as it may: "unarchived branches limit exceeded". */
 export function isBranchLimit(error: unknown): boolean {
   return (
     error instanceof LakebaseApiError &&
@@ -156,9 +154,7 @@ const sleep = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 interface LakebaseApiOptions {
-  /** First poll delay for long-running operations; doubles up to 5 s. */
   readonly pollIntervalMs?: number;
-  /** Give up waiting for one long-running operation after this long. */
   readonly timeoutMs?: number;
 }
 
@@ -228,7 +224,6 @@ export class LakebaseApi {
     );
   }
 
-  /** A read-write endpoint that suspends after `suspendTimeout` idle (e.g. "300s"). */
   async createEndpoint(
     branch: string,
     endpointId: string,
@@ -249,7 +244,6 @@ export class LakebaseApi {
     return this.wait<LakebaseEndpoint>(operation, op);
   }
 
-  /** A branch that is already gone counts as deleted. */
   async deleteBranch(name: string): Promise<void> {
     await this.deleteResource(`delete branch ${name}`, name);
   }
@@ -287,7 +281,6 @@ export class LakebaseApi {
     return this.wait<LakebaseRole>(operation, op);
   }
 
-  /** Every object the role owns is reassigned first (runs SQL on the branch's compute). */
   async deleteRole(
     role: string,
     options: { reassignOwnedTo: string },
@@ -383,7 +376,6 @@ export class LakebaseApi {
     return items;
   }
 
-  /** Poll GET /api/2.0/postgres/{operation.name} until done. */
   private async wait<T>(operation: string, first: Operation): Promise<T> {
     const deadline = Date.now() + this.timeoutMs;
     let delay = this.pollIntervalMs;

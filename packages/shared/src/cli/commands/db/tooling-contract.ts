@@ -47,7 +47,6 @@ export type SchemaStart = "migrate" | "introspect" | "clean" | "none";
 export interface InitOptions {
   readonly mode?: BranchMode;
   readonly schema?: SchemaStart;
-  /** As `--ttl` takes it: 30m, 1h, 7d. */
   readonly ttl?: string;
   readonly interactive?: boolean;
   readonly onStep?: (message: string) => void;
@@ -62,11 +61,9 @@ export interface CleanReport {
   readonly branch: string;
   readonly schemaName: string;
   readonly dependents: readonly string[];
-  /** In schema public, the objects other roles own, which stay with their rows. */
-  readonly kept: readonly string[];
+  readonly keptOwnedByOthers: readonly string[];
 }
 
-/** The app schema dropped, then recreated from the committed migrations. */
 export interface Rebuild {
   readonly clean: CleanReport;
   readonly migrate: MigrateReport;
@@ -84,7 +81,6 @@ export type InitStart =
   | {
       readonly kind: "introspect";
       readonly introspect: IntrospectReport;
-      /** On a branch init forked: the schema introspect read, rebuilt from the migrations it wrote. */
       readonly rebuilt: Rebuild | null;
     }
   | ({ readonly kind: "clean" } & Rebuild);

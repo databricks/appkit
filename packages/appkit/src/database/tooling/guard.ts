@@ -116,7 +116,6 @@ export async function resolveEnvBranch(
   };
 }
 
-/** The .env branch, for a command that only runs on your dev or session branch. */
 export async function writableEnvBranch(
   ctx: DbContext,
   action: string,

@@ -40,10 +40,6 @@ export function resourceId(name: string): string {
 
 const PROJECT_ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
-/**
- * LAKEBASE_PROJECT as a project resource name: accepts "projects/<id>" or a bare
- * "<id>"; null for anything else (e.g. the .env.example placeholder).
- */
 export function parseProject(value: string | undefined): string | null {
   const trimmed = value?.trim() ?? "";
   const id = trimmed.startsWith("projects/")
@@ -53,7 +49,6 @@ export function parseProject(value: string | undefined): string | null {
 }
 
 export interface LocalTarget {
-  /** LAKEBASE_PROJECT, normalized to "projects/<id>". */
   readonly project: string | null;
   readonly endpoint: string | null;
   readonly database: string | null;
@@ -68,13 +63,11 @@ export function readLocalTarget(env: NodeJS.ProcessEnv): LocalTarget {
   return {
     project: parseProject(env.LAKEBASE_PROJECT),
     endpoint,
-    // Without a real endpoint PGDATABASE is a template placeholder too.
     database: endpoint ? env.PGDATABASE || null : null,
     session,
   };
 }
 
-/** The branch the bundle's default target deploys to. */
 export interface DeployTarget {
   readonly branch: string;
   readonly database: string | null;
@@ -107,13 +100,11 @@ interface BundleApp {
 interface TargetBindings {
   readonly apps: readonly BundleApp[];
   readonly postgresBranch: BundleValue | null;
-  /** The target's postgres_database variable; null when the bundle declares none. */
   readonly postgresDatabase: BundleValue | null;
 }
 
 interface BundleTarget extends TargetBindings {
   readonly name: string;
-  /** `default: true`, or the one target of a bundle that declares none. */
   readonly isDefault: boolean;
   readonly overridden: (TargetBindings & { readonly file: string }) | null;
   /**
@@ -384,13 +375,6 @@ function bundleApps(
   }));
 }
 
-/**
- * The branch and database the default target deploys to from this checkout:
- * its first app binding the files resolve, else its postgres_branch and
- * postgres_database variables, with env's BUNDLE_VAR_ variables and the
- * checkout's variable-overrides.json applied as a deploy would. null without
- * databricks.yml or a branch the files resolve.
- */
 export function readDeployTarget(
   root: string,
   env: NodeJS.ProcessEnv,
