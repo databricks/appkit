@@ -97,7 +97,6 @@ export interface MigrateReport {
 
 export interface MigrateOptions {
   readonly interactive: boolean;
-  /** false: apply the committed migrations only, without writing one from schema.ts. */
   readonly generate?: boolean;
 }
 
@@ -233,7 +232,6 @@ function shouldDiscardGenerated(
   );
 }
 
-/** runMigrate for a caller that already holds the checkout's history lock. */
 export async function migrateHolding(
   ctx: DbContext,
   lock: HistoryLock,

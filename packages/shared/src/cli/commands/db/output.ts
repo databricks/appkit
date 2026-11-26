@@ -95,17 +95,17 @@ export function printMigrateReport(report: MigrateReport): void {
 export function printCleanReport(report: CleanReport): void {
   ok(
     report.schemaName === "public"
-      ? `Removed your objects in schema public on ${shortName(report.branch)}`
-      : `Dropped schema ${report.schemaName} on ${shortName(report.branch)}`,
+      ? `Removed your objects in schema public on ${resourceId(report.branch)}`
+      : `Dropped schema ${report.schemaName} on ${resourceId(report.branch)}`,
   );
   if (report.dependents.length > 0) {
     warn(
       `Also removed, because they depended on it: ${report.dependents.join(", ")}`,
     );
   }
-  if (report.kept.length > 0) {
+  if (report.keptOwnedByOthers.length > 0) {
     warn(
-      `Kept in schema public, with their rows, because other roles own them: ${report.kept.join(", ")}`,
+      `Kept in schema public, with their rows, because other roles own them: ${report.keptOwnedByOthers.join(", ")}`,
     );
   }
 }

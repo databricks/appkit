@@ -11,7 +11,6 @@ test-results/
 playwright-report/
 
 config/database/.appkit-db.lock
-# `appkit db init` writes .env through this file; a killed run can leave it, secrets included
 ..env.*.tmp
 
 # Auto-generated types (endpoint-specific, varies per developer)

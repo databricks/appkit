@@ -481,7 +481,6 @@ function divergence(history: MigrationHistory): HistoryRefusal {
   };
 }
 
-/** The relation at the journal's name, as pg_catalog describes it; null when there is none. */
 export async function readJournalRelation(
   client: QueryClient,
   schemaName: string,
