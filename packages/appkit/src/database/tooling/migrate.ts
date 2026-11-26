@@ -44,11 +44,9 @@ function requireSchemaFile(root: string): void {
 
 const TYPES_DIR = "shared/appkit-types";
 
-/** What migrate and introspect regenerate from schema.ts and server/database/routes. */
 interface GeneratedTypes {
   readonly typesFile: string;
   readonly operationsTypesFile: string;
-  /** The routes registry main's operation generator writes next to the routes. */
   readonly routesFile: string;
 }
 
@@ -64,7 +62,6 @@ export function generatedTypesOf(root: string): GeneratedTypes {
   };
 }
 
-/** Regenerate database.d.ts, then the operation contracts, as `appkit generate-types` does. */
 export async function writeGeneratedTypes(
   root: string,
   schema: Schema,
@@ -131,10 +128,6 @@ class UnappliedMigrationError extends Error implements MigrationWarnings {
   }
 }
 
-/**
- * An interrupted `appkit db introspect` leaves its migration written but not
- * recorded, and running it fails on what the branch already has.
- */
 function withIntrospectRecovery(error: unknown): unknown {
   if (
     !(error instanceof MigrationApplyError) ||
