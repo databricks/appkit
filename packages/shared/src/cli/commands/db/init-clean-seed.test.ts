@@ -126,13 +126,15 @@ afterEach(() => {
 });
 
 describe("appkit db init", () => {
-  test("registers init, migrate, introspect, clean and seed", () => {
+  test("registers init, migrate, introspect, clean, seed, verify and check", () => {
     expect(dbCommand.commands.map((c) => c.name())).toEqual([
       "init",
       "migrate",
       "introspect",
       "clean",
       "seed",
+      "verify",
+      "check",
     ]);
   });
 
