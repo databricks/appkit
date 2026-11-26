@@ -5,7 +5,6 @@ import pc from "picocolors";
 
 import type { MigrateReport } from "./tooling-contract";
 
-/** Prompts only when a human can answer them. */
 export function isInteractive(): boolean {
   return Boolean(process.stdin.isTTY && process.stdout.isTTY);
 }
@@ -21,7 +20,6 @@ export const info = (message: string) =>
 export const warn = (message: string) =>
   console.log(`${pc.yellow("!")} ${message}`);
 
-/** Innermost message: drizzle wraps the driver error, whose text names the failing object. */
 function rootCause(error: unknown): string | undefined {
   let current = (error as { cause?: unknown } | undefined)?.cause;
   let message: string | undefined;
@@ -32,7 +30,6 @@ function rootCause(error: unknown): string | undefined {
   return message;
 }
 
-/** Print the error and its root cause, and fail the process. */
 export function fail(error: unknown): void {
   const message = error instanceof Error ? error.message : String(error);
   console.error(`${pc.red("✖")} ${message}`);

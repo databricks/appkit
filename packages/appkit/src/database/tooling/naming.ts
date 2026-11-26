@@ -8,8 +8,8 @@ import {
   SESSION_PREFIX,
 } from "../branch-names";
 
-// Branch names AppKit creates. Branch IDs: 1-63 chars, start with a
-// lowercase letter, lowercase letters, digits and hyphens only.
+// Branch IDs: 1-63 chars, start with a lowercase letter, lowercase letters,
+// digits and hyphens only.
 
 const SESSION_ID = new RegExp(`^[a-z0-9]{1,${SESSION_ID_LENGTH}}$`);
 
@@ -24,7 +24,6 @@ function normalized(userName: string): string {
   return userName.trim().toLowerCase();
 }
 
-/** sha256(userName)[0:6]: the part of a branch name that says whose it is. */
 function userHash(userName: string): string {
   return createHash("sha256")
     .update(normalized(userName))
@@ -32,10 +31,6 @@ function userHash(userName: string): string {
     .slice(0, USER_HASH_HEX_LENGTH);
 }
 
-/**
- * dev-<slug(local part)>-<userHash>. The hash keeps users who share a local
- * part apart; the name is the same on every machine.
- */
 export function devBranchId(userName: string): string {
   const room =
     LAKEBASE_MAX_BRANCH_ID_LENGTH -
@@ -52,10 +47,6 @@ export function isValidSessionId(sessionId: string): boolean {
   return SESSION_ID.test(sessionId);
 }
 
-/**
- * session-<userHash>-<sessionId>. The id lives in this checkout's .env; the
- * hash makes a copied .env name a branch only its creator passes the guard on.
- */
 export function sessionBranchId(userName: string, sessionId: string): string {
   if (!isValidSessionId(sessionId)) {
     throw new Error(

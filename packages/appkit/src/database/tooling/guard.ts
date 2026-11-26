@@ -10,7 +10,6 @@ import {
   resourceId,
 } from "./targets";
 
-/** What a branch is to this developer, checked in this order. */
 type BranchKind =
   | "default"
   | "protected"
@@ -21,14 +20,9 @@ type BranchKind =
 
 interface Classification {
   readonly kind: BranchKind;
-  /** Why the branch takes no writes; undefined for dev and session branches. */
   readonly reason?: string;
 }
 
-/**
- * Why databricks.yml makes a branch one it deploys to; null when it does not.
- * A reference the files cannot resolve may name any branch, so it refuses all.
- */
 function deployRefusal(
   boundary: DeployBoundary,
   branch: string,
@@ -60,7 +54,6 @@ export function classifyBranch(input: {
   branch: LakebaseBranch;
   userName: string;
   sessionId: string | null;
-  /** What databricks.yml deploys to; the deployed app migrates those branches itself. */
   boundary: DeployBoundary;
 }): Classification {
   const { branch, userName, sessionId, boundary } = input;
@@ -84,28 +77,18 @@ export function classifyBranch(input: {
   };
 }
 
-/**
- * Commands write only to branches `appkit db init` created for this developer
- * (dev-…) or this checkout (session-…).
- */
 export function takesWrites(kind: BranchKind): boolean {
   return kind === "dev" || kind === "session";
 }
 
-/** The .env branch and what it is to this developer. */
 interface EnvBranch extends Classification {
   readonly branch: LakebaseBranch;
 }
 
-/** Why a command does not write to the branch. */
 export function notYourBranch(env: EnvBranch): string {
   return `${resourceId(env.branch.name)} is not your dev or session branch (${env.reason})`;
 }
 
-/**
- * Classify the .env branch through the API, without connecting. null when .env
- * does not name a branch to connect to (see NO_ENV_BRANCH).
- */
 export async function resolveEnvBranch(
   ctx: DbContext,
 ): Promise<EnvBranch | null> {

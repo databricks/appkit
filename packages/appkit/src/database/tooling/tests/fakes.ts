@@ -9,7 +9,6 @@ import type {
   LakebaseEndpoint,
 } from "../lakebase-api";
 
-/** In-memory Lakebase: the branches the guard looks up, and their endpoints. */
 export class FakeLakebase {
   readonly branches = new Map<string, LakebaseBranch>();
   readonly endpoints = new Map<string, LakebaseEndpoint[]>();
@@ -57,7 +56,6 @@ export class FakeLakebase {
 
 const roots: string[] = [];
 
-/** A temp app root with optional files (relative path → contents). */
 export function tempApp(files: Record<string, string> = {}): string {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "appkit-db-tooling-"));
   roots.push(root);
@@ -96,7 +94,6 @@ export function fakeContext(options: {
   };
 }
 
-/** The bundle `databricks apps init` writes for a database app. */
 export function databricksYml(branch: string, database: string): string {
   return `bundle:
   name: my-app
