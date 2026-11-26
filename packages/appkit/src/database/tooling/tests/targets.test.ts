@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, test } from "vitest";
 
-import { classifyBranch } from "../guard";
+import { classifyBranch, everyBranchRefusal } from "../guard";
 import { devBranchId } from "../naming";
 import {
   parseProject,
   parseResourceName,
+  readBundle,
   readDeployBoundary,
   readDeployTarget,
   readLocalTarget,
@@ -407,9 +408,10 @@ resources:
         userName: "alice@example.com",
         sessionId: null,
         boundary,
-      }).reason,
-    ).toBe(
-      'databricks.yml may deploy to it: the files do not resolve resources.apps.app.resources[0].postgres.branch in target default with BUNDLE_VAR_postgres_branch ("${var.postgres_branch}"), variables.postgres_branch in target default with BUNDLE_VAR_postgres_branch (no value); give them values in databricks.yml or the BUNDLE_VAR_ variable named',
+      }).kind,
+    ).toBe("deploy-target");
+    expect(everyBranchRefusal(boundary)).toBe(
+      'The files do not resolve resources.apps.app.resources[0].postgres.branch in target default with BUNDLE_VAR_postgres_branch ("${var.postgres_branch}"), variables.postgres_branch in target default with BUNDLE_VAR_postgres_branch (no value), so `appkit db migrate` applies migrations to no branch, and `init`, `introspect`, `clean` and `seed` refuse every branch. Give them values in databricks.yml or the BUNDLE_VAR_ variable named',
     );
   });
 
@@ -595,4 +597,150 @@ targets:
       ),
     ).toBeNull();
   });
+
+  test("null when several targets mark no default; a lone target is the default", () => {
+    const variables =
+      "variables:\n  postgres_branch:\n    default: projects/p/branches/main\n";
+    expect(
+      readDeployTarget(
+        tempApp({
+          "databricks.yml": `${variables}targets:\n  dev: {}\n  prod: {}\n`,
+        }),
+        {},
+      ),
+    ).toBeNull();
+    expect(
+      readDeployTarget(
+        tempApp({ "databricks.yml": `${variables}targets:\n  dev: {}\n` }),
+        {},
+      ),
+    ).toEqual({ branch: "projects/p/branches/main", database: null });
+  });
+});
+
+describe("readBundle", () => {
+  test("resolves each target's app name and host; a name only a deploy resolves is null, and so is a host no file declares", () => {
+    const root = tempApp({
+      "databricks.yml": `bundle:
+  name: shop
+variables:
+  suffix:
+    default: dev
+  host:
+    description: workspace host, set per deploy
+workspace:
+  host: https://dev.cloud.databricks.com
+resources:
+  apps:
+    app:
+      name: \${bundle.name}-\${var.suffix}
+targets:
+  default:
+    default: true
+  prod:
+    workspace:
+      host: https://prod.cloud.databricks.com
+    variables:
+      suffix: \${bundle.target}
+  mine:
+    resources:
+      apps:
+        app:
+          name: shop-\${workspace.current_user.short_name}
+  elsewhere:
+    workspace:
+      host: \${var.host}
+`,
+    });
+
+    const bundle = readBundle(root, {});
+
+    expect(bundle?.file).toBe("databricks.yml");
+    expect(
+      bundle?.targets.map((target) => ({
+        name: target.name,
+        host: target.host,
+        apps: target.apps.map(({ declaredName, name }) => ({
+          declaredName,
+          name,
+        })),
+      })),
+    ).toEqual([
+      {
+        name: "default",
+        host: { kind: "resolved", name: "https://dev.cloud.databricks.com" },
+        apps: [
+          { declaredName: "${bundle.name}-${var.suffix}", name: "shop-dev" },
+        ],
+      },
+      {
+        name: "prod",
+        host: { kind: "resolved", name: "https://prod.cloud.databricks.com" },
+        apps: [
+          { declaredName: "${bundle.name}-${var.suffix}", name: "shop-prod" },
+        ],
+      },
+      {
+        name: "mine",
+        host: { kind: "resolved", name: "https://dev.cloud.databricks.com" },
+        apps: [
+          {
+            declaredName: "shop-${workspace.current_user.short_name}",
+            name: null,
+          },
+        ],
+      },
+      {
+        name: "elsewhere",
+        host: { kind: "unresolved", written: "${var.host}" },
+        apps: [
+          { declaredName: "${bundle.name}-${var.suffix}", name: "shop-dev" },
+        ],
+      },
+    ]);
+
+    const noHost = tempApp({
+      "databricks.yml": "resources:\n  apps:\n    app:\n      name: my-app\n",
+    });
+    expect(
+      readBundle(noHost, {})?.targets.map((target) => target.host),
+    ).toEqual([null]);
+  });
+
+  test.each([
+    [
+      "an absolute path, which stays as it is",
+      "/Workspace/Shared/shop",
+      { kind: "resolved", name: "/Workspace/Shared/shop" },
+    ],
+    [
+      "a relative path, which is relative to the included file",
+      "../app",
+      { kind: "resolved", name: "app" },
+    ],
+    [
+      "nothing, which stays unresolved as written",
+      undefined,
+      { kind: "unresolved", written: "${var.source}" },
+    ],
+  ])(
+    "an included file's source_code_path whose variable resolves to %s",
+    (_label, source, expected) => {
+      const root = tempApp({
+        "databricks.yml": `include:
+  - resources/*.yml
+${source === undefined ? "" : `variables:\n  source:\n    default: ${source}\n`}`,
+        "resources/app.yml": `resources:
+  apps:
+    app:
+      name: shop
+      source_code_path: \${var.source}
+`,
+      });
+
+      expect(readBundle(root, {})?.targets[0]?.apps[0]?.sourceCodePath).toEqual(
+        expected,
+      );
+    },
+  );
 });

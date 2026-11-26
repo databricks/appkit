@@ -8,6 +8,7 @@ const toolingMatchesCliContract: DatabaseTooling<DbContext> = tooling;
 
 const contractKeys = {
   createDbContext: true,
+  runCheck: true,
   deleteSessionBranch: true,
   previewClean: true,
   runClean: true,
@@ -15,6 +16,7 @@ const contractKeys = {
   runIntrospect: true,
   runMigrate: true,
   runSeed: true,
+  runVerify: true,
 } satisfies Record<keyof DatabaseTooling, true>;
 
 test("every function the CLI is typed with is exported", () => {

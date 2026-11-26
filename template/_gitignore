@@ -10,6 +10,9 @@ build/
 test-results/
 playwright-report/
 
+# `appkit db introspect` keeps the previous schema.ts here
+config/database/*.bak
+
 config/database/.appkit-db.lock
 ..env.*.tmp
 

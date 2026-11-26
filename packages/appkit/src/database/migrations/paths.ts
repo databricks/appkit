@@ -61,14 +61,19 @@ export function readJsonFile<T>(file: string): T {
   }
 }
 
-export function readJournal(folder: string): Journal | null {
-  const file = journalFile(folder);
-  if (!fs.existsSync(file)) return null;
-  const parsed = readJsonFile<Partial<Journal>>(file);
-  if (parsed.dialect !== "postgresql" || !Array.isArray(parsed.entries)) {
+/** A parsed meta/_journal.json, checked to be drizzle-kit's PostgreSQL journal; label names it in the error. */
+export function parseJournal(json: unknown, label: string): Journal {
+  const parsed = json as Partial<Journal> | null;
+  if (parsed?.dialect !== "postgresql" || !Array.isArray(parsed.entries)) {
     throw new MigrationFilesError(
-      `${file} is not a drizzle-kit PostgreSQL migration journal`,
+      `${label} is not a drizzle-kit PostgreSQL migration journal`,
     );
   }
   return parsed as Journal;
+}
+
+export function readJournal(folder: string): Journal | null {
+  const file = journalFile(folder);
+  if (!fs.existsSync(file)) return null;
+  return parseJournal(readJsonFile<unknown>(file), file);
 }

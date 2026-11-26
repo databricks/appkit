@@ -47,8 +47,23 @@ export interface DeployTarget {
 
 type Yaml = Record<string, unknown> | undefined;
 
+/**
+ * An included file's source_code_path as written, with that file's folder
+ * relative to databricks.yml's: the CLI resolves the path against the file
+ * that declares it, after its references. Merged as a single value.
+ */
+class IncludedSourcePath {
+  constructor(
+    readonly folder: string,
+    readonly written: string,
+  ) {}
+}
+
 function record(value: unknown): Yaml {
-  return value && typeof value === "object" && !Array.isArray(value)
+  return value &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    !(value instanceof IncludedSourcePath)
     ? (value as Record<string, unknown>)
     : undefined;
 }
@@ -64,18 +79,28 @@ interface PostgresBinding {
   readonly whole?: true;
 }
 
-interface BundleApp {
+export interface BundleApp {
   readonly key: string;
+  /** Its name as written; null when it has none. */
+  readonly declaredName: string | null;
+  /** Its name with bundle references resolved; null when one needs a deploy to resolve. */
+  readonly name: string | null;
+  /** Its source_code_path, relative to databricks.yml's folder; null when it declares none. */
+  readonly sourceCodePath: BundleValue | null;
   readonly postgres: readonly PostgresBinding[];
 }
 
 interface TargetBindings {
+  /** workspace.host of the target, else of the bundle; null when neither declares one. */
+  readonly host: BundleValue | null;
+  /** workspace.profile of the target, else of the bundle; null when neither declares one. */
+  readonly profile: BundleValue | null;
   readonly apps: readonly BundleApp[];
   readonly postgresBranch: BundleValue | null;
   readonly postgresDatabase: BundleValue | null;
 }
 
-interface BundleTarget extends TargetBindings {
+export interface BundleTarget extends TargetBindings {
   readonly name: string;
   readonly isDefault: boolean;
   readonly overridden: (TargetBindings & { readonly file: string }) | null;
@@ -93,6 +118,8 @@ interface BundleTarget extends TargetBindings {
 }
 
 interface Bundle {
+  /** databricks.yml or databricks.yaml. */
+  readonly file: string;
   readonly targets: readonly BundleTarget[];
 }
 
@@ -294,6 +321,38 @@ function bundleValue(
   };
 }
 
+/** null when the value is not declared; unresolved when it is and the files cannot resolve it. */
+function declaredValue(
+  written: unknown,
+  resolve: (value: unknown) => string | null,
+): BundleValue | null {
+  if (written === undefined) return null;
+  const name = resolve(written);
+  if (name) return { kind: "resolved", name };
+  return {
+    kind: "unresolved",
+    written: typeof written === "string" ? written : "",
+  };
+}
+
+/** An app's source_code_path, relative to databricks.yml's folder once resolved; an absolute one stays as it is. */
+function sourcePathValue(
+  written: unknown,
+  resolve: (value: unknown) => string | null,
+): BundleValue | null {
+  if (!(written instanceof IncludedSourcePath)) {
+    return declaredValue(written, resolve);
+  }
+  const value = declaredValue(written.written, resolve);
+  if (value?.kind !== "resolved" || path.posix.isAbsolute(value.name)) {
+    return value;
+  }
+  return {
+    kind: "resolved",
+    name: path.posix.join(written.folder, value.name),
+  };
+}
+
 function unresolvedAt(at: string, written: unknown): PostgresBinding {
   return {
     at,
@@ -337,14 +396,29 @@ function bundleApps(
   apps: Record<string, unknown>,
   resolve: (value: unknown) => string | null,
 ): BundleApp[] {
-  return Object.entries(apps).map(([key, value]) => ({
-    key,
-    postgres: appPostgres(
-      `resources.apps.${key}.resources`,
-      record(value)?.resources,
-      resolve,
-    ),
-  }));
+  return Object.entries(apps).map(([key, value]) => {
+    const app = record(value);
+    const declared = app?.name;
+    return {
+      key,
+      declaredName: typeof declared === "string" && declared ? declared : null,
+      name: resolve(declared),
+      sourceCodePath: sourcePathValue(app?.source_code_path, resolve),
+      postgres: appPostgres(
+        `resources.apps.${key}.resources`,
+        app?.resources,
+        resolve,
+      ),
+    };
+  });
+}
+
+/** The target `databricks bundle deploy` picks without -t: the one marked default, else the only one. */
+export function defaultBundleTarget(bundle: Bundle): BundleTarget | null {
+  return (
+    bundle.targets.find((target) => target.isDefault) ??
+    (bundle.targets.length === 1 ? (bundle.targets[0] ?? null) : null)
+  );
 }
 
 export function readDeployTarget(
@@ -352,10 +426,8 @@ export function readDeployTarget(
   env: NodeJS.ProcessEnv,
   project?: string,
 ): DeployTarget | null {
-  const targets = readBundle(root, env)?.targets ?? [];
-  const target =
-    targets.find((candidate) => candidate.isDefault) ??
-    targets.find((candidate) => candidate.name === "default");
+  const bundle = readBundle(root, env);
+  const target = bundle ? defaultBundleTarget(bundle) : null;
   if (!target) return null;
   const bindings: TargetBindings =
     target.environment ?? target.overridden ?? target;
@@ -386,8 +458,39 @@ export function readDeployTarget(
   };
 }
 
+/**
+ * An included file's app source_code_paths, kept with the file's folder so
+ * they resolve against it once their references are resolved.
+ */
+function rebaseSourcePaths(
+  file: Record<string, unknown>,
+  folder: string,
+): Record<string, unknown> {
+  if (!folder) return file;
+  const rebase = (resources: unknown) => {
+    for (const app of Object.values(record(record(resources)?.apps) ?? {})) {
+      const declared = record(app);
+      const source = declared?.source_code_path;
+      if (declared && typeof source === "string") {
+        declared.source_code_path = new IncludedSourcePath(
+          folder.split(path.sep).join("/"),
+          source,
+        );
+      }
+    }
+  };
+  rebase(file.resources);
+  for (const target of Object.values(record(file.targets) ?? {})) {
+    rebase(record(target)?.resources);
+  }
+  return file;
+}
+
 /** Without `targets:` the bundle has one target, "default". */
-function readBundle(root: string, env: NodeJS.ProcessEnv): Bundle | null {
+export function readBundle(
+  root: string,
+  env: NodeJS.ProcessEnv,
+): Bundle | null {
   const file = ["databricks.yml", "databricks.yaml"]
     .map((name) => path.join(root, name))
     .find((candidate) => fs.existsSync(candidate));
@@ -399,7 +502,14 @@ function readBundle(root: string, env: NodeJS.ProcessEnv): Bundle | null {
       .filter((pattern): pattern is string => typeof pattern === "string")
       .flatMap((pattern) => includedFiles(root, pattern))
       .reduce<unknown>(
-        (merged, included) => merge(merged, parseYaml(included)),
+        (merged, included) =>
+          merge(
+            merged,
+            rebaseSourcePaths(
+              parseYaml(included),
+              path.relative(root, path.dirname(included)),
+            ),
+          ),
         main,
       ),
   ) as Record<string, unknown>;
@@ -411,6 +521,7 @@ function readBundle(root: string, env: NodeJS.ProcessEnv): Bundle | null {
       ? declared.map(([name, target]) => [name, record(target)])
       : [["default", { default: true }]];
   return {
+    file: path.basename(file),
     targets: targets.map(([name, target]) => {
       const apps = record(
         merge(
@@ -437,6 +548,15 @@ function readBundle(root: string, env: NodeJS.ProcessEnv): Bundle | null {
               )
             : null;
         return {
+          host: declaredValue(
+            record(target?.workspace)?.host ?? record(bundle.workspace)?.host,
+            resolve,
+          ),
+          profile: declaredValue(
+            record(target?.workspace)?.profile ??
+              record(bundle.workspace)?.profile,
+            resolve,
+          ),
           apps: bundleApps(apps ?? {}, resolve),
           postgresBranch: variable("postgres_branch", "branch"),
           postgresDatabase: variable("postgres_database", "database"),

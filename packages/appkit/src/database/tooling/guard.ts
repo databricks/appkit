@@ -28,26 +28,53 @@ export function deployRefusal(
   branch: string,
 ): string | null {
   if (boundary.unresolved.length > 0) {
-    const references = boundary.unresolved
-      .map(({ target, at, written, file, environment }) => {
-        const values = [file, environment].filter(Boolean).join(" and ");
-        return `${at} in target ${target}${values ? ` with ${values}` : ""} (${written ? JSON.stringify(written) : "no value"})`;
-      })
-      .join(", ");
-    const where = [
-      "databricks.yml",
-      ...(boundary.unresolved.some(({ file }) => file)
-        ? ["the variable-overrides.json named"]
-        : []),
-      ...(boundary.unresolved.some(({ environment }) => environment)
-        ? ["the BUNDLE_VAR_ variable named"]
-        : []),
-    ].join(" or ");
-    return `databricks.yml may deploy to it: the files do not resolve ${references}; give ${boundary.unresolved.length > 1 ? "them values" : "it a value"} in ${where}`;
+    return "databricks.yml may deploy to it through a reference this checkout's files do not resolve";
   }
   return boundary.branches.has(branch)
     ? "it is a branch databricks.yml deploys to"
     : null;
+}
+
+/**
+ * While databricks.yml has a reference this checkout's files cannot resolve,
+ * any branch may be one it deploys to: `migrate` applies migrations to no
+ * branch, and `init`, `introspect`, `clean` and `seed` refuse every branch.
+ * This says so, names the references and where to give them values; null when
+ * every reference resolves.
+ */
+export function everyBranchRefusal(boundary: DeployBoundary): string | null {
+  if (boundary.unresolved.length === 0) return null;
+  const references = boundary.unresolved
+    .map(({ target, at, written, file, environment }) => {
+      const values = [file, environment].filter(Boolean).join(" and ");
+      return `${at} in target ${target}${values ? ` with ${values}` : ""} (${written ? JSON.stringify(written) : "no value"})`;
+    })
+    .join(", ");
+  const where = [
+    "databricks.yml",
+    ...(boundary.unresolved.some(({ file }) => file)
+      ? ["the variable-overrides.json named"]
+      : []),
+    ...(boundary.unresolved.some(({ environment }) => environment)
+      ? ["the BUNDLE_VAR_ variable named"]
+      : []),
+  ].join(" or ");
+  return `The files do not resolve ${references}, so \`appkit db migrate\` applies migrations to no branch, and \`init\`, \`introspect\`, \`clean\` and \`seed\` refuse every branch. Give ${boundary.unresolved.length > 1 ? "them values" : "it a value"} in ${where}`;
+}
+
+/**
+ * Why a command writes nothing to a branch: `why`, then `advice` when it
+ * applies. While every branch is refused (see everyBranchRefusal), advice that
+ * leads to `appkit db init` or another branch cannot help, so the text names
+ * the references to resolve instead.
+ */
+export function writeRefusal(
+  why: string,
+  boundary: DeployBoundary,
+  advice?: string,
+): string {
+  const next = everyBranchRefusal(boundary) ?? advice;
+  return next ? `${why}. ${next}` : why;
 }
 
 export function classifyBranch(input: {
@@ -83,10 +110,15 @@ export function takesWrites(kind: BranchKind): boolean {
 
 interface EnvBranch extends Classification {
   readonly branch: LakebaseBranch;
+  readonly boundary: DeployBoundary;
 }
 
-export function notYourBranch(env: EnvBranch): string {
-  return `${resourceId(env.branch.name)} is not your dev or session branch (${env.reason})`;
+export function notYourBranch(env: EnvBranch, advice?: string): string {
+  return writeRefusal(
+    `${resourceId(env.branch.name)} is not your dev or session branch (${env.reason})`,
+    env.boundary,
+    advice,
+  );
 }
 
 export async function resolveEnvBranch(
@@ -102,11 +134,16 @@ export async function resolveEnvBranch(
   ]);
   if (!branch) {
     throw new Error(
-      `The .env branch ${name} does not exist (deleted or expired). Run \`appkit db init\` to create or pick one.`,
+      `${writeRefusal(
+        `The .env branch ${name} does not exist (deleted or expired)`,
+        boundary,
+        "Run `appkit db init` to create or pick one",
+      )}.`,
     );
   }
   return {
     branch,
+    boundary,
     ...classifyBranch({
       branch,
       userName,
