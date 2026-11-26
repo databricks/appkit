@@ -20,6 +20,27 @@ export interface MigrateReport {
   readonly operationsTypesFile: string;
 }
 
+export interface Skip {
+  readonly table: string;
+  readonly column?: string;
+  readonly reason: string;
+}
+
+export interface IntrospectReport {
+  readonly branch: string;
+  readonly schemaName: string;
+  readonly tables: readonly string[];
+  readonly schemaFile: string;
+  readonly backupFile: string | null;
+  readonly skipped: readonly Skip[];
+  readonly warnings: readonly string[];
+  readonly approximated: readonly string[];
+  readonly migration: GeneratedMigration | null;
+  readonly recorded: readonly string[];
+  readonly typesFile: string;
+  readonly operationsTypesFile: string;
+}
+
 export interface UnappliedMigrationError {
   readonly generated: GeneratedMigration;
   readonly breaking: readonly string[];
@@ -39,4 +60,8 @@ export interface DatabaseTooling<Ctx extends DbContext = DbContext> {
     ctx: Ctx,
     options: { interactive: boolean },
   ) => Promise<MigrateReport>;
+  readonly runIntrospect: (
+    ctx: Ctx,
+    options: { interactive: boolean; schemaName?: string },
+  ) => Promise<IntrospectReport>;
 }
