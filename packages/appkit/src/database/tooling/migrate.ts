@@ -30,12 +30,10 @@ import {
   generateMigrationFiles,
 } from "./migrations";
 
-/** Whether the checkout has a config/database/schema.ts yet. */
 function hasSchemaFile(root: string): boolean {
   return fs.existsSync(path.join(root, DEFAULT_SCHEMA_FILE));
 }
 
-/** Without schema.ts, point to introspect instead of a load error. */
 function requireSchemaFile(root: string): void {
   if (hasSchemaFile(root)) return;
   throw new Error(
@@ -46,23 +44,17 @@ function requireSchemaFile(root: string): void {
 const TYPES_DIR = "shared/appkit-types";
 
 export interface MigrateReport {
-  /** The migration written by this run; null when schema.ts matches the latest snapshot. */
   readonly generated: GeneratedMigration | null;
-  /** Tags applied to the `.env` branch by this run. */
   readonly applied: readonly string[];
-  /** Tags recorded without running because their tables already existed (0000_baseline). */
   readonly adopted?: readonly string[];
-  /** Statements of the generated migration that break instances still running the previous release. */
   readonly breaking?: readonly string[];
   readonly dataDependent?: readonly string[];
-  /** Why nothing was applied, when applying was skipped. */
   readonly notApplied?: string;
   readonly typesFile: string;
   readonly operationsTypesFile: string;
 }
 
 export interface MigrateOptions {
-  /** false: an ambiguous rename throws instead of prompting. */
   readonly interactive: boolean;
 }
 
@@ -110,7 +102,6 @@ class UnappliedMigrationError extends Error implements MigrationWarnings {
  */
 const RETRYABLE_AS_WRITTEN: ReadonlySet<string> = new Set(["55P03", "57014"]);
 
-/** Applying was refused before anything ran: a migration would shadow tables left in public. */
 class TablesLeftInPublicError extends Error {
   constructor(reason: string) {
     super(`Did not apply: ${reason}`);
@@ -126,7 +117,6 @@ async function applyBlocker(ctx: DbContext): Promise<string | undefined> {
   return `${notYourBranch(env)}. Migrations are applied only to branches \`appkit db init\` created for you; the deployed app applies committed migrations to its own branch. The check for tables left in public was skipped too; the deployed app runs it before it migrates`;
 }
 
-/** Apply pending migrations to the `.env` branch, or say why they were not. */
 async function applyToEnvBranch(
   ctx: DbContext,
   folder: string,
@@ -137,7 +127,6 @@ async function applyToEnvBranch(
     : "no migrations to apply — schema.ts declares no tables yet";
   if (blocker) return { applied: [], notApplied: blocker };
   return withBranchPool(ctx, async (pool) => {
-    // The deployed app refuses this case on start; refuse it here first.
     const leftInPublic = await detectTablesLeftInPublic(
       catalogSqlOf(pool),
       schema,
@@ -151,12 +140,6 @@ async function applyToEnvBranch(
   });
 }
 
-/**
- * `appkit db migrate`: generate a migration when schema.ts changed, regenerate
- * database.d.ts and database-operations.d.ts, and apply pending migrations to
- * the `.env` branch (only AppKit dev/session branches). One command at a time
- * owns the checkout's history.
- */
 export async function runMigrate(
   ctx: DbContext,
   options: MigrateOptions,
@@ -167,6 +150,19 @@ export async function runMigrate(
   );
 }
 
+function shouldDiscardGenerated(
+  error: unknown,
+  generated: GeneratedMigration,
+): error is TablesLeftInPublicError | MigrationApplyError {
+  if (error instanceof TablesLeftInPublicError) return true;
+  return (
+    error instanceof MigrationApplyError &&
+    error.failed === generated.tag &&
+    !!error.code &&
+    !RETRYABLE_AS_WRITTEN.has(error.code)
+  );
+}
+
 async function migrateHolding(
   ctx: DbContext,
   lock: HistoryLock,
@@ -174,11 +170,8 @@ async function migrateHolding(
 ): Promise<MigrateReport> {
   const schema = await loadDatabaseSchema(
     path.join(ctx.root, DEFAULT_SCHEMA_FILE),
-    { showImportError: true },
+    { keepImportErrorAsCause: true },
   );
-  // The types follow schema.ts and server/database/routes alone, so they are
-  // current even if applying fails. Written first, so a route module that
-  // fails to load stops migrate before it writes a migration.
   const typesFile = path.join(ctx.root, TYPES_DIR, DATABASE_TYPES_FILE);
   await writeDatabaseTypes(schema, typesFile);
   const operationsTypesFile = path.join(
@@ -202,28 +195,16 @@ async function migrateHolding(
     outcome = await applyToEnvBranch(ctx, lock.folder, schema);
   } catch (error) {
     if (!generated) throw error;
-    // Nothing ran. A kept migration would create the empty copies the refusal
-    // warns about, and the next run would diff schema.ts against it.
-    if (error instanceof TablesLeftInPublicError) {
-      await discardMigrationFiles(lock, generated);
-      throw error;
+    if (!shouldDiscardGenerated(error, generated)) {
+      throw new UnappliedMigrationError(ctx.root, generated, warnings, error);
     }
+    await discardMigrationFiles(lock, generated);
+    if (error instanceof TablesLeftInPublicError) throw error;
     const file = path.relative(ctx.root, generated.file);
-    // A failed migration left in the journal runs first on every later try, so a
-    // fix in schema.ts would stack behind it and never apply.
-    if (
-      error instanceof MigrationApplyError &&
-      error.failed === generated.tag &&
-      error.code &&
-      !RETRYABLE_AS_WRITTEN.has(error.code)
-    ) {
-      await discardMigrationFiles(lock, generated);
-      throw new Error(
-        `${error.message} Removed ${file}, so the next run writes it again from ${DEFAULT_SCHEMA_FILE}. Change ${DEFAULT_SCHEMA_FILE} or the branch's data, then rerun \`appkit db migrate\`.`,
-        { cause: error },
-      );
-    }
-    throw new UnappliedMigrationError(ctx.root, generated, warnings, error);
+    throw new Error(
+      `${error.message} Removed ${file}, so the next run writes it again from ${DEFAULT_SCHEMA_FILE}. Change ${DEFAULT_SCHEMA_FILE} or the branch's data, then rerun \`appkit db migrate\`.`,
+      { cause: error },
+    );
   }
   return {
     generated,

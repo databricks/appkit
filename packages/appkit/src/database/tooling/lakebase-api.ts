@@ -2,9 +2,6 @@ import { z } from "zod";
 
 import type { ToolingRequest, ToolingWorkspaceClient } from "./context";
 
-// Lakebase Postgres REST API through the workspace client's raw requests. Paths,
-// query parameters and bodies mirror the Go SDK (service/postgres/impl.go).
-
 export interface LakebaseBranch {
   name: string;
   status?: {
@@ -22,9 +19,7 @@ export interface LakebaseEndpoint {
 }
 
 export class LakebaseApiError extends Error {
-  /** HTTP status of the failing call. */
   readonly statusCode?: number;
-  /** What was being done, e.g. "create branch projects/p/branches/b". */
   readonly operation: string;
 
   constructor(
@@ -43,9 +38,7 @@ export class LakebaseApiError extends Error {
 
 const API = "/api/2.0/postgres";
 
-// The guard decides from `default` and `is_protected` whether a command may
-// write to a branch. proto3 JSON omits false values, so a missing one reads as
-// false. A response without `status`, or with a non-boolean value, fails.
+// proto3 JSON omits false values, so a missing one reads as false.
 const branchResponse = z.looseObject({
   name: z.string(),
   status: z.looseObject({
@@ -75,7 +68,6 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Workspace requests take string query values; unset ones are left out. */
 function encodeQuery(
   query: ToolingRequest["query"],
 ): Record<string, string> | undefined {
