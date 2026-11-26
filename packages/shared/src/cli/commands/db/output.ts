@@ -13,8 +13,7 @@ export function relative(file: string): string {
   return path.relative(process.cwd(), file) || file;
 }
 
-/** The last segment of a Lakebase resource name: projects/p/branches/dev-a → dev-a. */
-function shortName(name: string): string {
+function resourceId(name: string): string {
   return name.slice(name.lastIndexOf("/") + 1);
 }
 
@@ -92,7 +91,7 @@ export function printMigrateReport(report: MigrateReport): void {
 export function printIntrospectReport(report: IntrospectReport): void {
   const count = report.tables.length;
   ok(
-    `Wrote ${relative(report.schemaFile)} from schema ${report.schemaName} on ${shortName(report.branch)} (${count} table${count === 1 ? "" : "s"})${report.backupFile ? `; the previous file is ${relative(report.backupFile)}` : ""}`,
+    `Wrote ${relative(report.schemaFile)} from schema ${report.schemaName} on ${resourceId(report.branch)} (${count} table${count === 1 ? "" : "s"})${report.backupFile ? `; the previous file is ${relative(report.backupFile)}` : ""}`,
   );
   for (const skip of report.skipped) {
     warn(
@@ -124,7 +123,7 @@ export function printIntrospectReport(report: IntrospectReport): void {
   }
   if (report.recorded.length > 0) {
     ok(
-      `Recorded ${report.recorded.join(", ")} as applied on ${shortName(report.branch)}: the branch already has ${report.recorded.length === 1 ? "what it describes" : "what they describe"}`,
+      `Recorded ${report.recorded.join(", ")} as applied on ${resourceId(report.branch)}: the branch already has ${report.recorded.length === 1 ? "what it describes" : "what they describe"}`,
     );
   }
   ok(`Generated ${relative(report.typesFile)}`);

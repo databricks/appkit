@@ -23,26 +23,19 @@ export const DRIZZLE_KIT_VERSION = "0.31.10";
 
 interface GenerateOptions {
   readonly schema: Schema;
-  /** Default "migration" → "NNNN_migration". */
   readonly tag?: string;
   readonly interactive: boolean;
-  /** Sees the migration before anything is written; throwing writes nothing. */
   readonly beforeWrite?: (migration: PlannedMigration) => void;
 }
 
-/** An object of the app schema, by raw catalog name. */
 export interface SchemaObject {
   readonly kind: "table" | "column" | "default" | "constraint" | "type";
-  /** The table, or the enum type for "type". */
   readonly name: string;
-  /** The column for "column" and "default", the constraint for "constraint". */
   readonly member?: string;
 }
 
-/** A migration generateMigrationFiles is about to write. */
 export interface PlannedMigration {
   readonly statements: readonly string[];
-  /** Whether it removes the object: the latest snapshot has it and the new one does not. */
   removes(object: SchemaObject): boolean;
 }
 
@@ -156,7 +149,6 @@ function originSnapshot(): Snapshot {
   };
 }
 
-/** The snapshot after `entry`; the origin before the first migration. */
 function snapshotAfter(
   folder: string,
   entry: JournalEntry | undefined,
@@ -361,7 +353,6 @@ export function dataDependentStatements(
   return statementsWhere(MAY_FAIL_ON_EXISTING_ROWS, statements);
 }
 
-/** drizzle-kit's diff from `prev` to the schema: the new snapshot and its SQL. */
 async function diffSchema(
   prev: Snapshot,
   schema: Schema,
@@ -385,10 +376,6 @@ async function diffSchema(
   return { cur, statements };
 }
 
-/**
- * Whether the files of `tags`, the newest committed migrations, hold the SQL
- * generation writes for the schema on top of the migrations before them.
- */
 export async function generatesPending(
   folder: string,
   schema: Schema,
