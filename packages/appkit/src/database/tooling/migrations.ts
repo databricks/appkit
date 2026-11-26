@@ -440,7 +440,6 @@ async function diffSchema(
   return { cur, statements };
 }
 
-/** Whether `appkit db migrate` would write a migration for the schema. Writes nothing. */
 export async function hasUnmigratedChanges(
   folder: string,
   schema: Schema,

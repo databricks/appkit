@@ -96,7 +96,7 @@ export interface LocalVerifyReport {
   readonly notYours: string | null;
   readonly refusesEveryBranch: string | null;
   readonly schemaProblems: readonly string[];
-  readonly schemaAdvice: string | null;
+  readonly tablesInPublicAdvice: string | null;
   readonly pendingMigrations: readonly string[];
   readonly strandedMigrations: readonly string[];
   readonly editedMigrations: readonly string[];

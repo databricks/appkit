@@ -61,12 +61,11 @@ export function readJsonFile<T>(file: string): T {
   }
 }
 
-/** A parsed meta/_journal.json, checked to be drizzle-kit's PostgreSQL journal; label names it in the error. */
-export function parseJournal(json: unknown, label: string): Journal {
+export function parseJournal(json: unknown, nameInError: string): Journal {
   const parsed = json as Partial<Journal> | null;
   if (parsed?.dialect !== "postgresql" || !Array.isArray(parsed.entries)) {
     throw new MigrationFilesError(
-      `${label} is not a drizzle-kit PostgreSQL migration journal`,
+      `${nameInError} is not a drizzle-kit PostgreSQL migration journal`,
     );
   }
   return parsed as Journal;

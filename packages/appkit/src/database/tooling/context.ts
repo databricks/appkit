@@ -67,7 +67,6 @@ export function createDbContext(
   return ctx;
 }
 
-/** The workspace host a Databricks config profile names, as the SDK resolves it; no API call. */
 export function profileHost(profile: string): Promise<string> {
   return createWorkspaceClient({
     profile,

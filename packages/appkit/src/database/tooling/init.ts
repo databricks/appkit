@@ -242,7 +242,6 @@ function branchLimitError(
   return new Error(message, { cause });
 }
 
-/** What init says after refusing a branch, unless every branch is refused. */
 const INIT_SETS_UP =
   "`appkit db init` only sets up your dev branch or this checkout's session branch";
 

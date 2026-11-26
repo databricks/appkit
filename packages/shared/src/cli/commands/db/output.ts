@@ -118,10 +118,8 @@ export function printCleanReport(report: CleanReport): void {
 const REBUILD =
   "`appkit db clean` and then `appkit db migrate` rebuild the branch from this checkout's migrations, in order";
 
-/** The one next step for a failed local verify, most fundamental gap first. */
 function localVerifyHint(report: LocalVerifyReport): string {
-  // Tables left in public: migrating would create empty copies in the app schema.
-  if (report.schemaAdvice) return report.schemaAdvice;
+  if (report.tablesInPublicAdvice) return report.tablesInPublicAdvice;
   if (report.editedMigrations.length > 0) {
     return "Restore the edited migrations from version control, and put the change in a new migration.";
   }
@@ -129,14 +127,13 @@ function localVerifyHint(report: LocalVerifyReport): string {
     return `${REBUILD}. If the branch ran migrations you have not pulled yet, pull them instead.`;
   }
   if (report.strandedMigrations.length > 0) return MIGRATION_HISTORY_REWRITE;
-  // Pending migrations explain the gap; without them, schema.ts changed or the branch was edited.
   return report.pendingMigrations.length > 0
     ? "Run `appkit db migrate` to apply the pending migrations."
     : "If you changed schema.ts, run `appkit db migrate`; if the branch was changed by hand, `appkit db clean` and then `appkit db migrate` rebuild it from the migrations.";
 }
 
 function printLocalVerifyReport(report: LocalVerifyReport): void {
-  const branch = shortName(report.branch);
+  const branch = resourceId(report.branch);
   if (report.notYours) {
     warn(
       report.refusesEveryBranch
@@ -182,7 +179,7 @@ function printLocalVerifyReport(report: LocalVerifyReport): void {
 function printDeployVerifyReport(report: DeployVerifyReport): void {
   const where = `target ${report.target}${report.host ? ` on ${report.host}` : ""}`;
   const app = report.app ? `app ${report.app}` : "The deployed app";
-  const branch = shortName(report.branch);
+  const branch = resourceId(report.branch);
   if (report.ok) {
     ok(
       `${app} (${where}) is running, bound to ${branch} with CAN_CONNECT_AND_CREATE, and its service principal has a role there`,

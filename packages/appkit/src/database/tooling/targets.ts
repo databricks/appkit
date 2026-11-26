@@ -81,19 +81,14 @@ interface PostgresBinding {
 
 export interface BundleApp {
   readonly key: string;
-  /** Its name as written; null when it has none. */
   readonly declaredName: string | null;
-  /** Its name with bundle references resolved; null when one needs a deploy to resolve. */
   readonly name: string | null;
-  /** Its source_code_path, relative to databricks.yml's folder; null when it declares none. */
   readonly sourceCodePath: BundleValue | null;
   readonly postgres: readonly PostgresBinding[];
 }
 
 interface TargetBindings {
-  /** workspace.host of the target, else of the bundle; null when neither declares one. */
   readonly host: BundleValue | null;
-  /** workspace.profile of the target, else of the bundle; null when neither declares one. */
   readonly profile: BundleValue | null;
   readonly apps: readonly BundleApp[];
   readonly postgresBranch: BundleValue | null;
@@ -118,7 +113,6 @@ export interface BundleTarget extends TargetBindings {
 }
 
 interface Bundle {
-  /** databricks.yml or databricks.yaml. */
   readonly file: string;
   readonly targets: readonly BundleTarget[];
 }
@@ -321,7 +315,6 @@ function bundleValue(
   };
 }
 
-/** null when the value is not declared; unresolved when it is and the files cannot resolve it. */
 function declaredValue(
   written: unknown,
   resolve: (value: unknown) => string | null,
@@ -335,7 +328,6 @@ function declaredValue(
   };
 }
 
-/** An app's source_code_path, relative to databricks.yml's folder once resolved; an absolute one stays as it is. */
 function sourcePathValue(
   written: unknown,
   resolve: (value: unknown) => string | null,
@@ -458,10 +450,6 @@ export function readDeployTarget(
   };
 }
 
-/**
- * An included file's app source_code_paths, kept with the file's folder so
- * they resolve against it once their references are resolved.
- */
 function rebaseSourcePaths(
   file: Record<string, unknown>,
   folder: string,
