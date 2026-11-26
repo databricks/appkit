@@ -9,6 +9,7 @@ import {
   loadDatabaseSchema,
   writeDatabaseTypes,
 } from "../../type-generator/database";
+import { ROUTES_FILE } from "../../type-generator/database/generate-operations";
 import {
   applyPendingMigrations,
   MigrationApplyError,
@@ -42,6 +43,40 @@ function requireSchemaFile(root: string): void {
 }
 
 const TYPES_DIR = "shared/appkit-types";
+
+/** What migrate and introspect regenerate from schema.ts and server/database/routes. */
+interface GeneratedTypes {
+  readonly typesFile: string;
+  readonly operationsTypesFile: string;
+  /** The routes registry main's operation generator writes next to the routes. */
+  readonly routesFile: string;
+}
+
+export function generatedTypesOf(root: string): GeneratedTypes {
+  return {
+    typesFile: path.join(root, TYPES_DIR, DATABASE_TYPES_FILE),
+    operationsTypesFile: path.join(
+      root,
+      TYPES_DIR,
+      DATABASE_OPERATIONS_TYPES_FILE,
+    ),
+    routesFile: path.join(root, ROUTES_FILE),
+  };
+}
+
+/** Regenerate database.d.ts, then the operation contracts, as `appkit generate-types` does. */
+export async function writeGeneratedTypes(
+  root: string,
+  schema: Schema,
+): Promise<GeneratedTypes> {
+  const generated = generatedTypesOf(root);
+  await writeDatabaseTypes(schema, generated.typesFile);
+  await generateDatabaseOperations({
+    appRoot: root,
+    outFile: generated.operationsTypesFile,
+  });
+  return generated;
+}
 
 export interface MigrateReport {
   readonly generated: GeneratedMigration | null;
@@ -94,6 +129,24 @@ class UnappliedMigrationError extends Error implements MigrationWarnings {
     this.breaking = warnings.breaking;
     this.dataDependent = warnings.dataDependent;
   }
+}
+
+/**
+ * An interrupted `appkit db introspect` leaves its migration written but not
+ * recorded, and running it fails on what the branch already has.
+ */
+function withIntrospectRecovery(error: unknown): unknown {
+  if (
+    !(error instanceof MigrationApplyError) ||
+    !error.failed ||
+    !/^\d{4}_introspect$/.test(error.failed)
+  ) {
+    return error;
+  }
+  return new Error(
+    `${error.message} If an interrupted \`appkit db introspect\` wrote ${error.failed}, the branch already has what it does: rerun \`appkit db introspect\` to record it.`,
+    { cause: error },
+  );
 }
 
 // Lock contention, cancellation, deadlock and serialization failure do not invalidate the generated SQL.
@@ -174,17 +227,10 @@ async function migrateHolding(
     path.join(ctx.root, DEFAULT_SCHEMA_FILE),
     { keepImportErrorAsCause: true },
   );
-  const typesFile = path.join(ctx.root, TYPES_DIR, DATABASE_TYPES_FILE);
-  await writeDatabaseTypes(schema, typesFile);
-  const operationsTypesFile = path.join(
+  const { typesFile, operationsTypesFile } = await writeGeneratedTypes(
     ctx.root,
-    TYPES_DIR,
-    DATABASE_OPERATIONS_TYPES_FILE,
+    schema,
   );
-  await generateDatabaseOperations({
-    appRoot: ctx.root,
-    outFile: operationsTypesFile,
-  });
 
   const generated = await generateMigrationFiles(lock, {
     schema,
@@ -196,9 +242,14 @@ async function migrateHolding(
   try {
     outcome = await applyToEnvBranch(ctx, lock.folder, schema);
   } catch (error) {
-    if (!generated) throw error;
+    if (!generated) throw withIntrospectRecovery(error);
     if (!shouldDiscardGenerated(error, generated)) {
-      throw new UnappliedMigrationError(ctx.root, generated, warnings, error);
+      throw new UnappliedMigrationError(
+        ctx.root,
+        generated,
+        warnings,
+        withIntrospectRecovery(error),
+      );
     }
     await discardMigrationFiles(lock, generated);
     if (error instanceof TablesLeftInPublicError) throw error;
