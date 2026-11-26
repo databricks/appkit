@@ -15,8 +15,8 @@ The DatabasePlugin (`@databricks/appkit/beta`) provides typed server access to L
 operations. Table declarations alone expose no HTTP endpoint.
 
 This design covers branch ownership, migrations and deployment. [Design 002](./002_DatabaseRouteOperations.md) defines
-the operation contract. The migration implementation in #654–#678 and the operation implementation in #687–#692 are
-separate PR chains; integrating them is required before both flows ship together. The operation stack alone checks
+the operation contract. The migration implementation (#654, #666, #761, #762, #763, #675) and the operation implementation (#687–#692)
+are separate PR chains; integrating them is required before both flows ship together. The operation stack alone checks
 existing tables at startup and never creates or migrates them. This design adds the opt-in migration step before that
 check.
 
@@ -592,7 +592,7 @@ object, says why introspect left it out, and says the deployed app would drop it
 
 Not flagged:
 
-- The `app` default (#655). The plugin is beta, which allows API changes in a minor release, and the startup hint
+- The `app` default (#654). The plugin is beta, which allows API changes in a minor release, and the startup hint
   plus the upgrade note cover existing apps.
 - `appkit db check`, `verify` and `introspect` on your own branch. They are read-only or write only local files and
   your own branch.
@@ -800,7 +800,7 @@ start and the schema check passes. Keep the expand and contract migration checks
 2. **Runtime, dark.** Land #654 with the flag, the `app` default, the per-migration transactions, the reconcile states
    and the bounded lock. Done when a real-Postgres test suite passes in CI, and a throwaway app scaffolded from the
    template, with the plugin and the flag added by hand, deploys and applies `0000` and then `0001`.
-3. **Commands, hidden.** Land #666, #CLI2, #CLI3 and #CLI4 in that order. They keep `appkit db` hidden from
+3. **Commands, hidden.** Land #666, #761, #762 and #763 in that order. They keep `appkit db` hidden from
    `appkit --help`. Done when two checks pass on a throwaway app scaffolded from the template. A developer runs `init`,
    `migrate` and `verify` on their own branch, and the deployed app applies the migration. Two people add migrations on
    parallel git branches, `appkit db check` fails a merge that keeps both, and the documented fix passes.
@@ -819,7 +819,7 @@ start and the schema check passes. Keep the expand and contract migration checks
 
 Six PRs follow this doc, each on the one before. Each is safe to deploy alone. #654 migrates only an app that sets
 `APPKIT_DB_MIGRATE_ON_START`. Its one unflagged change, the `app` default, makes an app whose tables are in `public`
-fail setup with an error that says so, and the upgrade note covers that case. #666, #CLI2, #CLI3 and #CLI4 add local
+fail setup with an error that says so, and the upgrade note covers that case. #666, #761, #762 and #763 add local
 commands, hidden from `appkit --help`, that change only your own dev and session branches. Their runtime changes are
 startup errors that name the command to run, and exports the commands use. #675 changes only what a scaffolded app gets
 and the template's smoke test, and `apps init` does not offer the plugin until the reveal.
@@ -846,9 +846,9 @@ and the template's smoke test, and `apps init` does not offer the plugin until t
    history lock, the drizzle-kit version check, the warning for statements that break the previous release, a second
    warning class for statements that may fail on existing rows, and a checked tooling contract. When Postgres rejects
    the migration the run wrote, migrate removes it, so the next run writes it again.
-4. #CLI2 `introspect`: compare-and-set recording, only on your own branch, the old `schema.ts`'s private columns kept,
+4. #761 `introspect`: compare-and-set recording, only on your own branch, the old `schema.ts`'s private columns kept,
    and catalog tests that run SQL.
-5. #CLI3 `init`, `clean`, `seed`: dev and session branches with no prompts, forked from the branch the default
+5. #762 `init`, `clean`, `seed`: dev and session branches with no prompts, forked from the branch the default
    `databricks.yml` target binds or else the project default, an untouched copy rebuilt without its app rows by
    default, decided from the schema owner and a fork-copy tag in the copied journal, a branch created in the same run
    rebuilt even when its schema was already yours, the tag written only into a journal the migrator trusts with a
@@ -857,7 +857,7 @@ and the template's smoke test, and `apps init` does not offer the plugin until t
    objects outside it, the 2BP01 dependency report, the refusal of a bound database the fork lacks, the 5-minute scale
    to zero, the branch-limit stop that names a project owner when no branch is yours, `--ttl` and `--delete-branch`,
    atomic `.env` writes with `PGSSLMODE=require`, and the drizzle-kit install for every start except `none`.
-6. #CLI4 `verify`, `check` and the plugin docs:
+6. #763 `verify`, `check` and the plugin docs:
    - `verify`: the local check, including `ahead` rows and the warning for a `.env` branch that is not yours, and
      `--deployed` with `-t, --target`. The deployed check reads only the Databricks API. It reads the target with the
      same `databricks.yml` reader as the deploy guard, and uses the values in `variable-overrides.json` when that file
