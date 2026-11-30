@@ -234,6 +234,38 @@ All notable changes to this project will be documented in this file.
 
 # Changelog
 
+# Changelog
+
+# Changelog
+
+# Changelog
+
+## [0.106.0](https://github.com/databricks/appkit/compare/v0.105.0...v0.106.0) (2026-11-26)
+
+### appkit
+
+* **appkit:** add cache option to analytics plugin ([#751](https://github.com/databricks/appkit/issues/751)) ([5fb33a4](https://github.com/databricks/appkit/commit/5fb33a42d36b06bb9aca63392dbed122ff9d7e07))
+* **appkit:** replace React Router's default error page with an AppKit error page ([#749](https://github.com/databricks/appkit/issues/749)) ([b32da8e](https://github.com/databricks/appkit/commit/b32da8e0ef5c6f0179c5bf4573fff395052e25b8))
+
+
+## [0.105.0](https://github.com/databricks/appkit/compare/v0.104.2...v0.105.0) (2026-11-25)
+
+### appkit
+
+* **appkit:** serve named database operations instead of AutoCRUD ([#692](https://github.com/databricks/appkit/issues/692)) ([79fcd2e](https://github.com/databricks/appkit/commit/79fcd2e897f7995100131994f7be542ebc0335da))
+
+
+## [0.104.2](https://github.com/databricks/appkit/compare/v0.104.1...v0.104.2) (2026-11-25)
+
+### appkit
+
+* **appkit:** drop legacy execution span attributes and fix telemetry doc anchor ([#748](https://github.com/databricks/appkit/issues/748)) ([1d13834](https://github.com/databricks/appkit/commit/1d13834ce77c46856d2c8897d95aabfb9e63d009))
+
+### appkit-ui
+
+* **appkit-ui:** describe chat-mode Genie charts by their query ([#736](https://github.com/databricks/appkit/issues/736)) ([7e6f0f1](https://github.com/databricks/appkit/commit/7e6f0f1e8046942208f76bf74a06c0cf62a172ac))
+
+
 ## [0.104.1](https://github.com/databricks/appkit/compare/v0.104.0...v0.104.1) (2026-11-24)
 
 ### appkit
