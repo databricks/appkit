@@ -1172,8 +1172,10 @@ export function buildCartesianOption(
       trigger: isScatter ? "item" : "axis",
       // Scatter: both measures, named, not just y.
       ...(isScatter ? { formatter: scatterTooltip(ctx, isTimeScatter) } : {}),
-      // Stacked bars: every series and the total, top band first.
-      ...(stacked && hasMultipleSeries && chartType === "bar"
+      // Stacked bars and areas: every series and the total, top band first.
+      ...(stacked &&
+      hasMultipleSeries &&
+      (chartType === "bar" || chartType === "area")
         ? { formatter: stackedTooltip(ctx, true) }
         : {}),
     },
@@ -1300,7 +1302,12 @@ export function buildCartesianOption(
         // Fire click events along the whole line stroke, not only on symbols,
         // when the chart is interactive. No effect on non-line series.
         triggerLineEvent: ownLineLike && interactive ? true : undefined,
-        areaStyle: own === "area" ? { opacity: 0.3 } : undefined,
+        // Unstacked overlapping fills blend into a third color; keep them
+        // faint so the lines carry the series.
+        areaStyle:
+          own === "area"
+            ? { opacity: stacked || !hasMultipleSeries ? 0.3 : 0.12 }
+            : undefined,
         label:
           own === "bar" || isScatter
             ? valueLabel(ctx, key, own === "bar" && stacked ? "inside" : "top")

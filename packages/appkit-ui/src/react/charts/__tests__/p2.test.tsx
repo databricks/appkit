@@ -116,3 +116,52 @@ describe("line P2 (LINE-P2)", () => {
     expect(warn).toHaveBeenCalled();
   });
 });
+
+describe("area P2 (AREA-P2)", () => {
+  const areaCtx = {
+    ...stackCtx,
+    chartType: "area" as const,
+    isTimeSeries: false,
+    smooth: false,
+    showSymbol: false,
+    symbolSize: 8,
+  };
+  type AreaOpt = WithTooltip & { series: { areaStyle: { opacity: number } }[] };
+
+  test("a stacked area tooltip lists the top band first and the total", () => {
+    const opt = buildCartesianOption({
+      ...areaCtx,
+      stacked: true,
+    }) as unknown as AreaOpt;
+    const text = opt.tooltip.formatter(items);
+    expect(text.indexOf("B: 20")).toBeLessThan(text.indexOf("A: 30"));
+    expect(text).toContain("Total: 50");
+  });
+
+  test("unstacked overlapping fills are faint", () => {
+    const opt = buildCartesianOption({
+      ...areaCtx,
+      stacked: false,
+    }) as unknown as AreaOpt;
+    expect(opt.series[0].areaStyle.opacity).toBe(0.12);
+  });
+
+  test("a stack that mixes signs warns", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { AreaChart } = await import("../area");
+    render(
+      <AreaChart
+        data={[
+          { m: "Jan", a: 10, b: -5 },
+          { m: "Feb", a: 12, b: 4 },
+        ]}
+        xKey="m"
+        yKey={["a", "b"]}
+        stacked
+      />,
+    );
+    expect(
+      warn.mock.calls.some(([m]) => String(m).includes("bands cross")),
+    ).toBe(true);
+  });
+});
