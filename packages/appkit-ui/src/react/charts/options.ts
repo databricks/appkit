@@ -534,6 +534,14 @@ function scatterTooltip(ctx: OptionBuilderContext, xIsTime = false) {
   };
 }
 
+/** Point opacity for a scatter with `count` points. */
+function scatterOpacity(count: number): number {
+  if (count <= 50) return 0.8;
+  if (count <= 500) return 0.6;
+  if (count <= 5000) return 0.35;
+  return 0.2;
+}
+
 function scatterPoints(
   xData: (string | number)[],
   yData: ChartValue[],
@@ -720,6 +728,7 @@ export function buildCartesianOption(
         ? { barMaxWidth: SINGLE_BAR_MAX_WIDTH }
         : {}),
       symbol: isScatter ? "circle" : undefined,
+
       // Symbol size applies to line/area as well as scatter, so an interactive
       // line can present a clickable point, not just a hairline.
       symbolSize: isScatter || isLineLike ? symbolSize : undefined,
@@ -732,7 +741,12 @@ export function buildCartesianOption(
           ? "total"
           : undefined,
       itemStyle:
-        chartType === "bar" ? { borderRadius: [4, 4, 0, 0] } : undefined,
+        chartType === "bar"
+          ? { borderRadius: [4, 4, 0, 0] }
+          : isScatter
+            ? // Overlapping points stay visible: opacity falls with the count.
+              { opacity: scatterOpacity(ctx.xData.length) }
+            : undefined,
       color: ctx.colors[idx % ctx.colors.length],
       tooltip: ctx.valueFormatter
         ? {
