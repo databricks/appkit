@@ -429,6 +429,48 @@ function pivotLongRows(
   return { rows: Array.from(byX.values()), seriesNames };
 }
 
+/** Key that carries source row indices through the x sorts. */
+const ROW_INDEX_KEY = "\u0000row";
+
+/**
+ * Sorts a time axis chronologically and a numeric axis ascending; category
+ * values keep their row order and their text ("007" stays "007"). Also
+ * returns, for each x position, the index of its source row.
+ */
+function sortByXAxis(
+  xData: (string | number)[],
+  yDataMap: Record<string, ChartValue[]>,
+  yFields: string[],
+  chartType: "timeseries" | "categorical",
+  xAxisType: XAxisType,
+): {
+  xData: (string | number)[];
+  yDataMap: Record<string, ChartValue[]>;
+  rowIndex: number[];
+} {
+  const tracked: Record<string, ChartValue[]> = {
+    ...yDataMap,
+    [ROW_INDEX_KEY]: xData.map((_, i) => i),
+  };
+  const fields = [...yFields, ROW_INDEX_KEY];
+  let sorted = { xData, yDataMap: tracked };
+  if (chartType === "timeseries") {
+    sorted = sortTimeSeriesAscending(xData, tracked, fields);
+  } else if (
+    xAxisType === "value" &&
+    xData.length > 0 &&
+    xData.every(isNumericValue)
+  ) {
+    sorted = sortNumericAscending(xData, tracked, fields);
+  }
+  const { [ROW_INDEX_KEY]: rowIndex, ...rest } = sorted.yDataMap;
+  return {
+    xData: sorted.xData,
+    yDataMap: rest,
+    rowIndex: rowIndex as number[],
+  };
+}
+
 function isArrowTemporalField(table: Table, key: string): boolean {
   const field = table.schema.fields.find((f) => f.name === key);
   if (!field) return false;
@@ -464,7 +506,7 @@ export function normalizeChartData(
       seriesKey,
       resolvedYKeys[0],
     );
-    return normalizeChartData(
+    const pivoted = normalizeChartData(
       pivot.rows,
       resolvedXKey,
       pivot.seriesNames,
@@ -474,6 +516,8 @@ export function normalizeChartData(
         seriesKey: undefined,
       },
     );
+    // Row indices point at the pivoted rows, not the caller's rows.
+    return { ...pivoted, rowIndex: undefined };
   }
 
   if (isArrowTable(data)) {
@@ -505,28 +549,17 @@ export function normalizeChartData(
       yDataMap[key] = toChartArray(rawYDataMap[key] ?? [], keepNulls);
     }
 
-    if (chartType === "timeseries") {
-      ({ xData, yDataMap } = sortTimeSeriesAscending(
-        xData,
-        yDataMap,
-        resolvedYKeys,
-      ));
-    } else if (
-      xAxisType === "value" &&
-      xData.length > 0 &&
-      xData.every(isNumericValue)
-    ) {
-      // Only a numeric axis is sorted; category values keep their row order
-      // and their text ("007" stays "007").
-
-      ({ xData, yDataMap } = sortNumericAscending(
-        xData,
-        yDataMap,
-        resolvedYKeys,
-      ));
-    }
+    let rowIndex: number[];
+    ({ xData, yDataMap, rowIndex } = sortByXAxis(
+      xData,
+      yDataMap,
+      resolvedYKeys,
+      chartType,
+      xAxisType,
+    ));
 
     return {
+      rowIndex,
       xData,
       yDataMap,
       xField: resolvedXKey,
@@ -568,28 +601,17 @@ export function normalizeChartData(
     );
   }
 
-  if (chartType === "timeseries") {
-    ({ xData, yDataMap } = sortTimeSeriesAscending(
-      xData,
-      yDataMap,
-      resolvedYKeys,
-    ));
-  } else if (
-    xAxisType === "value" &&
-    xData.length > 0 &&
-    xData.every(isNumericValue)
-  ) {
-    // Only a numeric axis is sorted; category values keep their row order
-    // and their text ("007" stays "007").
-
-    ({ xData, yDataMap } = sortNumericAscending(
-      xData,
-      yDataMap,
-      resolvedYKeys,
-    ));
-  }
+  let rowIndex: number[];
+  ({ xData, yDataMap, rowIndex } = sortByXAxis(
+    xData,
+    yDataMap,
+    resolvedYKeys,
+    chartType,
+    xAxisType,
+  ));
 
   return {
+    rowIndex,
     xData,
     yDataMap,
     xField: resolvedXKey,
@@ -616,6 +638,8 @@ export interface NormalizedHeatmapData extends NormalizedChartDataBase {
   yAxisData: (string | number)[];
   /** Heatmap data as [xIndex, yIndex, value] tuples */
   heatmapData: [number, number, number][];
+  /** Source row index of each `heatmapData` cell. */
+  cellRowIndex: number[];
   /** Min value in the data */
   min: number;
   /** Max value in the data */
@@ -651,6 +675,7 @@ export function normalizeHeatmapData(
       chartType: "categorical",
       yAxisData: [],
       heatmapData: [],
+      cellRowIndex: [],
       min: 0,
       max: 0,
     };
@@ -692,11 +717,12 @@ export function normalizeHeatmapData(
 
   // Build heatmap data and track min/max
   const heatmapData: [number, number, number][] = [];
+  const cellRowIndex: number[] = [];
   const nonNumeric: unknown[] = [];
   let min = Number.POSITIVE_INFINITY;
   let max = Number.NEGATIVE_INFINITY;
 
-  for (const row of jsonData) {
+  for (const [rowIdx, row] of jsonData.entries()) {
     const xVal = jsonValueToChartValue(row[resolvedXKey], false, false);
     const yVal = jsonValueToChartValue(row[resolvedYAxisKey], false, false);
     const rawValue = row[resolvedValueKey];
@@ -720,6 +746,7 @@ export function normalizeHeatmapData(
 
     if (xIdx !== undefined && yIdx !== undefined) {
       heatmapData.push([xIdx, yIdx, numValue]);
+      cellRowIndex.push(rowIdx);
       min = Math.min(min, numValue);
       max = Math.max(max, numValue);
     }
@@ -744,6 +771,7 @@ export function normalizeHeatmapData(
     chartType: "categorical",
     yAxisData,
     heatmapData,
+    cellRowIndex,
     min,
     max,
   };

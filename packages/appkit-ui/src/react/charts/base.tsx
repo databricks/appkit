@@ -30,6 +30,7 @@ import { LegacyGridContainLabel } from "echarts/features";
 import { CanvasRenderer } from "echarts/renderers";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { type ClickContext, resolveClickDatum } from "./click";
 import { chartSizeStyle } from "./constants";
 import {
   normalizeChartData,
@@ -61,7 +62,12 @@ import type {
   Orientation,
   XAxisType,
 } from "./types";
-import { formatCompactNumber, formatFullNumber, mapToDatum } from "./utils";
+import {
+  formatCompactNumber,
+  formatFullNumber,
+  formatLabel,
+  mapToDatum,
+} from "./utils";
 
 // ============================================================================
 // ECharts Registration (modular imports for tree-shaking)
@@ -143,6 +149,29 @@ function scatterXError(normalized: {
   );
   if (numeric) return null;
   return `xKey "${normalized.xField}" holds text (such as ${JSON.stringify(values[0])}). A scatter chart needs numbers or dates on x; use a BarChart for categories.`;
+}
+
+/** Size and radar layout of a chart instance, for radar click hit-testing. */
+function radarGeometry(instance: ECharts) {
+  try {
+    const option = instance.getOption() as {
+      radar?: {
+        center?: [string | number, string | number];
+        startAngle?: number;
+        clockwise?: boolean;
+      }[];
+    };
+    const radar = option.radar?.[0];
+    return {
+      width: instance.getWidth(),
+      height: instance.getHeight(),
+      center: radar?.center,
+      startAngle: radar?.startAngle,
+      clockwise: radar?.clockwise,
+    };
+  } catch {
+    return undefined;
+  }
 }
 
 // ============================================================================
@@ -604,6 +633,27 @@ export function BaseChart({
   const axisLabelsRef = useRef(axisLabels);
   axisLabelsRef.current = axisLabels;
 
+  // What a click resolves against: the source rows and x positions.
+  const clickContext = useMemo<ClickContext>(
+    () => ({
+      chartType,
+      data,
+      xField: normalized.xField,
+      yFields: normalized.yFields,
+      xData: normalized.xData,
+      yDataMap: "yDataMap" in normalized ? normalized.yDataMap : undefined,
+      rowIndex: normalized.rowIndex,
+      cellRowIndex:
+        "cellRowIndex" in normalized
+          ? (normalized.cellRowIndex as number[])
+          : undefined,
+      seriesLabels: normalized.yFields.map((f) => formatLabel(f)),
+    }),
+    [chartType, data, normalized],
+  );
+  const clickContextRef = useRef(clickContext);
+  clickContextRef.current = clickContext;
+
   // Memoize by handler presence because echarts-for-react re-subscribes whenever
   // `onEvents` changes, while callers commonly pass a new inline callback on
   // every render. This also avoids churn during frequently changing data such
@@ -613,8 +663,21 @@ export function BaseChart({
       interactive
         ? {
             click: (params: unknown, instance: ECharts) => {
+              const datum = mapToDatum(params, axisLabelsRef.current, instance);
+              const event = (params as { event?: Record<string, unknown> })
+                ?.event;
+              const pointer =
+                typeof event?.offsetX === "number" &&
+                typeof event?.offsetY === "number"
+                  ? { x: event.offsetX, y: event.offsetY }
+                  : undefined;
               const result = onDataClickRef.current?.(
-                mapToDatum(params, axisLabelsRef.current, instance),
+                resolveClickDatum(
+                  datum,
+                  clickContextRef.current,
+                  radarGeometry(instance),
+                  pointer,
+                ),
               ) as void | Promise<void>;
               if (
                 result &&

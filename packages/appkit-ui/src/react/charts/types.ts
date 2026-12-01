@@ -198,7 +198,11 @@ export interface ChartBaseProps {
  * dimension value of the clicked element.
  */
 export interface ChartClickDatum {
-  /** Category label of the clicked element — the dimension value in the common cross-filter case. */
+  /**
+   * The dimension value of the clicked element, as it is in the data: the
+   * category, the original date string on a time axis, the slice name, the
+   * heatmap column, or the radar metric nearest the click.
+   */
   name: string;
   /**
    * The datum's scalar value:
@@ -215,7 +219,14 @@ export interface ChartClickDatum {
   value: number | string | null;
   x?: number | string;
   y?: number | string;
+  /** Series label (the `yKey`, formatted). Radar: the clicked polygon's series. */
   seriesName?: string;
+  /**
+   * The source row behind the clicked element (Arrow rows as plain objects).
+   * Absent for synthetic marks such as a pie's "Other" slice, and for long
+   * rows pivoted with `seriesKey`.
+   */
+  row?: Record<string, unknown>;
   dataIndex: number;
   seriesIndex: number;
   // Untouched ECharts event params.
@@ -448,6 +459,11 @@ export interface NormalizedChartDataBase {
   xAxisType?: XAxisType;
   /** True when x holds DATE values (no time of day). */
   xDateOnly?: boolean;
+  /**
+   * For each `xData` position, the index of the source row it came from
+   * (normalization sorts time and numeric axes). Absent for pivoted long rows.
+   */
+  rowIndex?: number[];
 }
 
 /** Normalized chart data for rendering (standard charts) */
