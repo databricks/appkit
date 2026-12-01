@@ -530,6 +530,7 @@ export function normalizeHeatmapData(
 
   // Build heatmap data and track min/max
   const heatmapData: [number, number, number][] = [];
+  const nonNumeric: unknown[] = [];
   let min = Number.POSITIVE_INFINITY;
   let max = Number.NEGATIVE_INFINITY;
 
@@ -543,13 +544,29 @@ export function normalizeHeatmapData(
 
     const xIdx = xIndexMap.get(xVal);
     const yIdx = yIndexMap.get(yVal);
-    const numValue = typeof value === "number" ? value : 0;
+    let numValue: number;
+    if (typeof value === "number" && Number.isFinite(value)) {
+      numValue = value;
+    } else if (isMissing(rawValue)) {
+      numValue = 0;
+    } else {
+      // Text such as "high", booleans or "1,234.5" are not values: leave the
+      // cell empty instead of drawing 0 and dragging the color scale to 0.
+      nonNumeric.push(rawValue);
+      continue;
+    }
 
     if (xIdx !== undefined && yIdx !== undefined) {
       heatmapData.push([xIdx, yIdx, numValue]);
       min = Math.min(min, numValue);
       max = Math.max(max, numValue);
     }
+  }
+
+  if (nonNumeric.length > 0) {
+    console.warn(
+      `[appkit-ui] heatmap: ${nonNumeric.length} value(s) in "${resolvedValueKey}" are not numbers and were left empty (first: ${JSON.stringify(nonNumeric[0])}).`,
+    );
   }
 
   // Handle edge case where no valid data was found

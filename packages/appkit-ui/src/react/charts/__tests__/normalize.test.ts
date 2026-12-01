@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import { normalizeChartData, normalizeHeatmapData } from "../normalize";
 
@@ -672,5 +672,27 @@ describe("missing measures (C2, v3)", () => {
     ]);
     expect(v3.min).toBe(2);
     expect(v3.xData).toEqual(["a", "b", "c"]);
+  });
+});
+
+describe("heatmap non-numeric values (HM-03)", () => {
+  test("text and booleans are empty cells with a warning, not 0", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const rows = [
+      { x: "a", y: "r", v: 10 },
+      { x: "b", y: "r", v: "high" },
+      { x: "c", y: "r", v: true },
+      { x: "d", y: "r", v: "1,234.5" },
+      { x: "e", y: "r", v: 20 },
+    ];
+    const result = normalizeHeatmapData(rows, "x", "y", "v");
+    expect(result.heatmapData).toEqual([
+      [0, 0, 10],
+      [4, 0, 20],
+    ]);
+    expect(result.min).toBe(10);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][0])).toContain("3 value(s)");
+    warn.mockRestore();
   });
 });
