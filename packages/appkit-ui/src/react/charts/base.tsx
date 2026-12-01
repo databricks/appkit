@@ -57,7 +57,7 @@ import type {
   Orientation,
   XAxisType,
 } from "./types";
-import { mapToDatum } from "./utils";
+import { formatCompactNumber, formatFullNumber, mapToDatum } from "./utils";
 
 // ============================================================================
 // ECharts Registration (modular imports for tree-shaking)
@@ -423,7 +423,10 @@ export function BaseChart({
       showLegend,
       xField,
       ui,
-      valueFormatter,
+      // v3 without a formatter: compact ticks, full values in tooltips.
+      valueFormatter: valueFormatter ?? (v3 ? formatFullNumber : undefined),
+      axisValueFormatter:
+        valueFormatter ?? (v3 ? formatCompactNumber : undefined),
       xIsTime: detectedChartType === "timeseries",
       xDateOnly,
       v3,

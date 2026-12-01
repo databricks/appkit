@@ -450,3 +450,26 @@ export function sortTimeSeriesAscending(
 
   return { xData: sortedXData, yDataMap: sortedYDataMap };
 }
+
+const compactNumber = new Intl.NumberFormat(undefined, {
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
+const fullNumber = new Intl.NumberFormat(undefined, {
+  maximumFractionDigits: 2,
+});
+
+function formatNumberWith(format: Intl.NumberFormat) {
+  return (value: string | number): string => {
+    const n = typeof value === "number" ? value : Number(value);
+    return value !== "" && Number.isFinite(n)
+      ? format.format(n)
+      : String(value);
+  };
+}
+
+/** `defaults="v3"` axis ticks: compact numbers ("18M", "2.5K"). */
+export const formatCompactNumber = formatNumberWith(compactNumber);
+
+/** `defaults="v3"` tooltips: the full value with grouping ("15,234,567.89"). */
+export const formatFullNumber = formatNumberWith(fullNumber);

@@ -28,6 +28,8 @@ export interface OptionBuilderContext {
   xField?: string;
   ui?: ChartUITokens;
   valueFormatter?: ChartValueFormatter;
+  /** Formats value-axis ticks and color-scale labels. Falls back to `valueFormatter`. */
+  axisValueFormatter?: ChartValueFormatter;
   /** x holds timestamps drawn on a category axis (horizontal bars). */
   xIsTime?: boolean;
   /** x holds DATE values (no time of day). */
@@ -165,7 +167,7 @@ function tooltipValueFormatter(formatter: ChartValueFormatter, field: string) {
 
 function valueAxisLabel(ctx: OptionBuilderContext) {
   const field = ctx.yFields[0];
-  const formatter = ctx.valueFormatter;
+  const formatter = ctx.axisValueFormatter ?? ctx.valueFormatter;
   return formatter && field
     ? { formatter: (value: string | number) => formatter(value, field) }
     : {};
@@ -404,6 +406,7 @@ export function buildHeatmapOption(
   const ui = ctx.ui ?? FALLBACK_UI_TOKENS;
   const valueField = ctx.yFields[0];
   const formatter = ctx.valueFormatter;
+  const axisFormatter = ctx.axisValueFormatter ?? formatter;
   const formatHeatmapValue = (value: number) =>
     formatter && valueField ? formatter(value, valueField) : String(value);
   return {
@@ -452,8 +455,8 @@ export function buildHeatmapOption(
       top: "center",
       textStyle: { color: ui.axisTitle },
       formatter:
-        formatter && valueField
-          ? (value: number) => formatter(value, valueField)
+        axisFormatter && valueField
+          ? (value: number) => axisFormatter(value, valueField)
           : undefined,
       inRange: {
         // A visualMap gradient needs at least two stops; with a single-color

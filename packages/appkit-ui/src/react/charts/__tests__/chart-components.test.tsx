@@ -84,3 +84,50 @@ describe("smooth default (C24)", () => {
     expect(option?.series[0].smooth).toBe(true);
   });
 });
+
+describe("default number format (C22)", () => {
+  const big = [
+    { month: "Jan", revenue: 15234567.891 },
+    { month: "Feb", revenue: 18000000 },
+  ];
+  type Fmt = {
+    yAxis: { axisLabel: { formatter?: (v: number) => string } }[];
+    series: { tooltip?: { valueFormatter?: (v: unknown) => string } }[];
+  };
+
+  test("v3: compact ticks and full-value tooltips", async () => {
+    const { container } = render(
+      <LineChart data={big} xKey="month" yKey="revenue" defaults="v3" />,
+    );
+    await waitFor(() => expect(chartOption(container)).toBeDefined());
+    const option = chartOption<Fmt>(container);
+    expect(option?.yAxis[0].axisLabel.formatter?.(18000000)).toBe("18M");
+    expect(option?.series[0].tooltip?.valueFormatter?.(15234567.891)).toBe(
+      "15,234,567.89",
+    );
+  });
+
+  test("without v3 ticks stay raw", async () => {
+    const { container } = render(
+      <LineChart data={big} xKey="month" yKey="revenue" />,
+    );
+    await waitFor(() => expect(chartOption(container)).toBeDefined());
+    const option = chartOption<Fmt>(container);
+    expect(option?.yAxis[0].axisLabel.formatter).toBeUndefined();
+  });
+
+  test("a valueFormatter wins under v3", async () => {
+    const { container } = render(
+      <LineChart
+        data={big}
+        xKey="month"
+        yKey="revenue"
+        defaults="v3"
+        valueFormatter={(v) => "USD " + String(v)}
+      />,
+    );
+    await waitFor(() => expect(chartOption(container)).toBeDefined());
+    const option = chartOption<Fmt>(container);
+    expect(option?.yAxis[0].axisLabel.formatter?.(5)).toBe("USD 5");
+  });
+});
