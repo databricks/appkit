@@ -32,6 +32,8 @@ export interface OptionBuilderContext {
   xIsTime?: boolean;
   /** x holds DATE values (no time of day). */
   xDateOnly?: boolean;
+  /** Build with the `defaults="v3"` defaults. */
+  v3?: boolean;
 }
 
 export interface CartesianContext extends OptionBuilderContext {
@@ -287,6 +289,9 @@ export function buildHorizontalBarOption(
     yAxis: {
       type: "category",
       data: ctx.xData,
+      // v3: the first row is the top bar, so `ORDER BY value DESC` reads
+      // largest first.
+      ...(ctx.v3 ? { inverse: true } : {}),
       ...mergeAxisLabel(ui, {
         width: 100,
         overflow: "truncate",
