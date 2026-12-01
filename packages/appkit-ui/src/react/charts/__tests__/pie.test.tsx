@@ -139,3 +139,23 @@ describe("v3 pie defaults (C17)", () => {
     expect(option.series[0].label.show).toBe(true);
   });
 });
+
+describe("small and zero slices (PIE-03)", () => {
+  test("zero and null slices are not drawn; tiny slices keep their true size", async () => {
+    const { container } = render(
+      <PieChart
+        data={[
+          { seg: "Ok", v: 999 },
+          { seg: "Failed", v: 1 },
+          { seg: "Zero", v: 0 },
+          { seg: "Null", v: null },
+        ]}
+        xKey="seg"
+        yKey="v"
+      />,
+    );
+    const option = await pieOption(container);
+    expect(option.series[0].data.map((d) => d.name)).toEqual(["Ok", "Failed"]);
+    expect(option.series[0].minAngle ?? 0).toBe(0);
+  });
+});

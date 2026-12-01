@@ -636,14 +636,15 @@ describe("buildPieOption", () => {
     expect(opt.series[0].radius).toEqual(["50%", "70%"]);
   });
 
-  test("keeps tiny pie and donut slices pointer-selectable", () => {
+  test("draws tiny slices at their true size and leaves zero slices out", () => {
     const ctx = createBaseContext({
-      yDataMap: { value: [99.6, 0.4] },
-      xData: ["Large", "Tiny"],
+      yDataMap: { value: [99.6, 0.4, 0] },
+      xData: ["Large", "Tiny", "Zero"],
     });
     const opt = asOption(buildPieOption(ctx, "donut", 50, true, "outside"));
 
-    expect(opt.series[0].minAngle).toBe(3);
+    expect(opt.series[0].minAngle).toBeUndefined();
+    expect(opt.series[0].data).toHaveLength(2);
   });
 
   test("uses default inner radius for donut type", () => {
