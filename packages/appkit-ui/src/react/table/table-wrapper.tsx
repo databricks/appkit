@@ -14,7 +14,7 @@ import {
 } from "@tanstack/react-table";
 import type { Table as ArrowTable } from "apache-arrow";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useAnalyticsQuery } from "..";
 import type { ChartData, ChartDataInput } from "../charts/types";
@@ -164,16 +164,20 @@ function TableCore<TRaw, TProcessed>(props: TableCoreProps<TRaw, TProcessed>) {
   const hasData = data && data.length > 0;
 
   // TanStack resets the page index (and re-renders) whenever `data` changes
-  // identity, so a fresh array per render loops forever.
-  const processedData = useMemo(
-    () =>
-      hasData
-        ? transformer
-          ? transformer(data)
-          : (data as unknown as TProcessed[])
-        : (EMPTY_DATA as TProcessed[]),
-    [hasData, data, transformer],
-  );
+  // identity, so a fresh array per render loops forever. An inline transformer
+  // is a new function each render; keep the previous output when the new one
+  // holds the same rows, so the page and the column set survive re-renders.
+  const previousRef = useRef<TProcessed[] | null>(null);
+  const processedData = useMemo(() => {
+    const next = hasData
+      ? transformer
+        ? transformer(data)
+        : (data as unknown as TProcessed[])
+      : (EMPTY_DATA as TProcessed[]);
+    const previous = previousRef.current;
+    return previous && sameRows(previous, next) ? previous : next;
+  }, [hasData, data, transformer]);
+  previousRef.current = processedData;
 
   const tableColumns = useMemo(() => {
     // An empty result still has headers when `columns` names them.
@@ -399,4 +403,21 @@ function matchesAnyText<TData>(
   const text =
     typeof value === "object" ? JSON.stringify(value) : String(value);
   return text.toLowerCase().includes(needle);
+}
+
+/** Same length and every row has the same keys and values (shallow). */
+function sameRows<T>(a: readonly T[], b: readonly T[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i] as Record<string, unknown>;
+    const y = b[i] as Record<string, unknown>;
+    if (x === y) continue;
+    if (!x || !y || typeof x !== "object" || typeof y !== "object")
+      return false;
+    const keys = Object.keys(x);
+    if (keys.length !== Object.keys(y).length) return false;
+    for (const key of keys) if (!Object.is(x[key], y[key])) return false;
+  }
+  return true;
 }

@@ -79,10 +79,8 @@ interface TableWrapperOptions<TRaw, TProcessed> {
   /** Columns to show, in order. Defaults to every key of the first row. */
   columns?: DataTableColumn<TProcessed>[];
   /**
-   * Optional function to transform raw data before creating table.
-   * A new function reference re-runs it and resets the table to the first page,
-   * so keep it stable: define it outside the component, or rely on the React Compiler
-   * (enabled in the AppKit template); without the compiler, wrap it in `useCallback`.
+   * Optional function to transform raw data before creating table (rows in, rows out).
+   * An inline function is fine: when it returns the same rows the table keeps its page and columns.
    */
   transformer?: (data: TRaw[]) => TProcessed[];
   /** Render function that receives the TanStack Table instance */
@@ -124,12 +122,12 @@ interface DataTableOptions {
   /** Optional placeholder for the filter input */
   filterPlaceholder?: string;
   /**
-   * Optional function to transform data before creating table.
-   * A new function reference re-runs it and resets the table to the first page,
-   * so keep it stable: define it outside the component, or rely on the React Compiler
-   * (enabled in the AppKit template); without the compiler, wrap it in `useCallback`.
+   * Optional function to transform data before creating table (rows in, rows out).
+   * An inline function is fine: when it returns the same rows the table keeps its page and columns.
    */
   transform?: (data: any[]) => any[];
+  /** Same as `transform`, under the name charts use. */
+  transformer?: (data: any[]) => any[];
   /** Optional labels for the DataTable component */
   labels?: DataTableLabels;
   /** Optional accessibility label for the DataTable component */
