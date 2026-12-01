@@ -3,7 +3,7 @@ import type { Table } from "apache-arrow";
 import { ArrowClient } from "@/js";
 import { getTypeIdSets } from "@/js/arrow/lazy-arrow";
 
-import { NAME_FIELD_PATTERNS } from "./constants";
+import { METADATA_DATE_PATTERNS, NAME_FIELD_PATTERNS } from "./constants";
 import type {
   ChartData,
   ChartValue,
@@ -86,57 +86,85 @@ function columnValues(data: Record<string, unknown>[], key: string): unknown[] {
 // Field Detection
 // ============================================================================
 
+/** What a column holds, when its type is known (Arrow schema). */
+type FieldKind = "time" | "numeric" | "string" | "other";
+
+interface FieldSource {
+  keys: string[];
+  /** All values of a column. */
+  values: (key: string) => unknown[];
+  /** The column's declared type, when known (Arrow); JSON has none. */
+  kind?: (key: string) => FieldKind;
+}
+
+function firstPresent(values: unknown[]): unknown {
+  for (const value of values) if (!isMissing(value)) return value;
+  return undefined;
+}
+
 /**
- * Detects fields from JSON data for charting
+ * Detects the x and y fields. This is the one detection path for JSON rows
+ * and Arrow tables: an Arrow column's declared type is used when known, and
+ * otherwise the same value rules apply to both. Column names only rank
+ * candidates (a `name` column before other text, metadata dates such as
+ * `created_at` last); they never decide whether a column is a date.
  */
-function detectFieldsFromJson(
-  data: Record<string, unknown>[],
+function detectFields(
+  source: FieldSource,
   orientation?: Orientation,
 ): {
   xField: string;
   yFields: string[];
   chartType: "timeseries" | "categorical";
 } {
-  if (!data || data.length === 0) {
+  const { keys } = source;
+  if (keys.length === 0) {
     return { xField: "x", yFields: ["y"], chartType: "categorical" };
   }
+  const kindOf = (key: string) => source.kind?.(key);
 
-  const firstRow = data[0];
-  const keys = Object.keys(firstRow);
+  // Date fields are decided by their values (or declared type), never by
+  // their names: a measure named `avg_response_time` is not a date.
+  const isMetadataDate = (key: string) =>
+    METADATA_DATE_PATTERNS.some((p) => key.toLowerCase().includes(p));
+  const dateFields = keys
+    .filter((key) => {
+      const kind = kindOf(key);
+      if (kind === "time") return true;
+      if (kind === "numeric") return false;
+      return inferXType(source.values(key)) === "time";
+    })
+    .sort((a, b) => Number(isMetadataDate(a)) - Number(isMetadataDate(b)));
 
-  // Date fields are decided by their values, never by their names: a measure
-  // named `avg_response_time` is not a date.
-  const dateFields = keys.filter(
-    (key) => inferXType(columnValues(data, key)) === "time",
-  );
+  const isCategoryField = (key: string) => {
+    const kind = kindOf(key);
+    if (kind !== undefined && kind !== "string") return false;
+    return (
+      !dateFields.includes(key) &&
+      isCategoryValue(firstPresent(source.values(key)))
+    );
+  };
 
   // Detect name/category fields by pattern AND value type
-  let nameFields = keys.filter((key) => {
-    const value = firstRow[key];
-    return (
-      isCategoryValue(value) &&
-      !isDateString(value) &&
-      NAME_FIELD_PATTERNS.some((p) => key.toLowerCase().includes(p))
-    );
-  });
+  let nameFields = keys.filter(
+    (key) =>
+      isCategoryField(key) &&
+      NAME_FIELD_PATTERNS.some((p) => key.toLowerCase().includes(p)),
+  );
 
-  // Fallback: any string field that isn't a date or ID
+  // Fallback: any text field that isn't a date or ID
   if (nameFields.length === 0) {
-    nameFields = keys.filter((key) => {
-      const value = firstRow[key];
-      return (
-        isCategoryValue(value) &&
-        !isDateString(value) &&
-        !dateFields.includes(key) &&
-        !key.toLowerCase().endsWith("_id")
-      );
-    });
+    nameFields = keys.filter(
+      (key) => isCategoryField(key) && !key.toLowerCase().endsWith("_id"),
+    );
   }
 
   // Detect numeric fields
   const numericFields = keys.filter((key) => {
-    const value = firstRow[key];
-    return isNumericValue(value) && !dateFields.includes(key);
+    if (dateFields.includes(key)) return false;
+    const kind = kindOf(key);
+    if (kind !== undefined) return kind === "numeric";
+    return isNumericValue(firstPresent(source.values(key)));
   });
 
   const isHorizontal = orientation === "horizontal";
@@ -158,6 +186,50 @@ function detectFieldsFromJson(
     yFields,
     chartType: dateFields.length > 0 ? "timeseries" : "categorical",
   };
+}
+
+/** Detects fields from JSON rows. */
+function detectFieldsFromJson(
+  data: Record<string, unknown>[],
+  orientation?: Orientation,
+): ReturnType<typeof detectFields> {
+  if (!data || data.length === 0) {
+    return { xField: "x", yFields: ["y"], chartType: "categorical" };
+  }
+  return detectFields(
+    { keys: Object.keys(data[0]), values: (key) => columnValues(data, key) },
+    orientation,
+  );
+}
+
+/** Detects fields from an Arrow table with the same rules as JSON rows. */
+function detectFieldsFromTable(
+  table: Table,
+  orientation?: Orientation,
+): ReturnType<typeof detectFields> {
+  const ids = getTypeIdSets();
+  const fields = table.schema.fields;
+  const byName = new Map(fields.map((f) => [f.name, f]));
+  return detectFields(
+    {
+      keys: fields.map((f) => f.name),
+      values: (key) => {
+        const col = table.getChild(key);
+        const out: unknown[] = [];
+        if (col) for (let i = 0; i < col.length; i++) out.push(col.get(i));
+        return out;
+      },
+      kind: (key) => {
+        const typeId = byName.get(key)?.typeId;
+        if (typeId === undefined) return "other";
+        if (ids.temporal.has(typeId)) return "time";
+        if (ids.numeric.has(typeId)) return "numeric";
+        if (ids.string.has(typeId)) return "string";
+        return "other";
+      },
+    },
+    orientation,
+  );
 }
 
 // ============================================================================
@@ -406,7 +478,7 @@ export function normalizeChartData(
 
   if (isArrowTable(data)) {
     const table = data as Table;
-    const detected = ArrowClient.detectFieldsFromArrow(table, orientation);
+    const detected = detectFieldsFromTable(table, orientation);
     const { resolvedXKey, resolvedYKeys } = resolveKeys(
       detected,
       table.schema.fields.map((f) => f.name),
