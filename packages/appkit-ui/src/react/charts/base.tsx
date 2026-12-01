@@ -362,6 +362,9 @@ export interface BaseChartProps {
   showValues?: boolean;
   /** Per-`yKey` series type and value axis (bar, line, area). */
   series?: Record<string, ChartSeriesConfig>;
+  /** Heatmap column and row order overrides. */
+  xOrder?: readonly (string | number)[];
+  yOrder?: readonly (string | number)[];
   /** Radar: metric columns of one-row-per-entity data. */
   metrics?: readonly string[];
 }
@@ -411,6 +414,8 @@ export function BaseChart({
   showValues = false,
   series: seriesConfig,
   metrics,
+  xOrder,
+  yOrder,
 }: BaseChartProps) {
   // Radar with `metrics`: rows are entities; pivot to one row per metric.
   const radarPivot = useMemo(
@@ -522,7 +527,11 @@ export function BaseChart({
   const normalized = useMemo(
     () =>
       chartType === "heatmap"
-        ? normalizeHeatmapData(data, xKey, yAxisKey, yKey, { keepNulls: v3 })
+        ? normalizeHeatmapData(data, xKey, yAxisKey, yKey, {
+            keepNulls: v3,
+            xOrder,
+            yOrder,
+          })
         : normalizeChartData(data, xKey, yKey, orientation, {
             // Pie slices and radar spokes are names: never turn them into
             // timestamps or numbers.
@@ -537,7 +546,19 @@ export function BaseChart({
             keepNulls: v3 || chartType === "scatter",
             seriesKey,
           }),
-    [data, xKey, yKey, yAxisKey, orientation, chartType, xType, v3, seriesKey],
+    [
+      data,
+      xKey,
+      yKey,
+      yAxisKey,
+      orientation,
+      chartType,
+      xType,
+      v3,
+      seriesKey,
+      xOrder,
+      yOrder,
+    ],
   );
 
   // Data a chart can't draw is reported instead of drawing an empty plot.

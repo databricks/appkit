@@ -107,6 +107,8 @@ const CHART_PROPS: Record<ChartType, readonly string[]> = {
     "min",
     "max",
     "showLabels",
+    "xOrder",
+    "yOrder",
   ]),
 };
 
