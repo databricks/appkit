@@ -35,6 +35,7 @@ const segments = ["Retail", "Online", "Partner"].map((segment, i) => ({
   segment,
   v: i + 1,
 }));
+const years = [2021, 2022, 2023].map((year, i) => ({ year, v: i + 1 }));
 const manyLabels = Array.from({ length: 9 }, (_, i) => ({
   segment: `S${i}`,
   v: i,
@@ -65,5 +66,11 @@ describe("bar orientation without the prop (C12)", () => {
 
   test("v3: dates stay vertical", async () => {
     expect(await isHorizontal(days, "day", "v3")).toBe(false);
+  });
+});
+
+describe("numeric x such as years (BAR-07)", () => {
+  test("v3: years render vertical", async () => {
+    expect(await isHorizontal(years, "year", "v3")).toBe(false);
   });
 });
