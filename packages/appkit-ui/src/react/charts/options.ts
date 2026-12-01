@@ -296,7 +296,10 @@ export function buildPieOption(
     value: ctx.yDataMap[valueField]?.[i] ?? 0,
     sourceIndex: i,
   }));
-  const pieData = ctx.v3 ? v3Slices(rawSlices) : rawSlices;
+  // Zero and missing values have no share: drawing them (as a 3-degree sliver
+  // labelled "0%") misstates the data.
+  const drawn = rawSlices.filter((slice) => sliceValue(slice) > 0);
+  const pieData = ctx.v3 ? v3Slices(drawn) : drawn;
 
   const isDonut = chartType === "donut" || innerRadius > 0;
   const formatter = ctx.valueFormatter;
@@ -387,10 +390,6 @@ export function buildPieOption(
         ...(valueField ? { name: formatLabel(valueField) } : {}),
         radius: isDonut ? [`${innerRadius || 40}%`, "70%"] : "70%",
         center,
-        // Keep very small categories pointer-selectable. ECharts still reports
-        // labels/tooltips from the true values, while a three-degree sector is
-        // wide enough to survive CSS-pixel rounding on typical card sizes.
-        minAngle: 3,
         data: pieData,
         label: {
           show: showLabels,
