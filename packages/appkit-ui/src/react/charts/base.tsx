@@ -405,6 +405,7 @@ export function BaseChart({
   // the space they have. Unknown until mounted (and where ResizeObserver is
   // missing), in which case labels are cut at a character count.
   const [chartWidth, setChartWidth] = useState<number>();
+  const [chartHeight, setChartHeight] = useState<number>();
   const resizeObserverRef = useRef<ResizeObserver | null>(null);
 
   // Callback ref pattern: captures the ECharts instance when ReactECharts mounts
@@ -427,7 +428,9 @@ export function BaseChart({
       if (node.ele && typeof ResizeObserver !== "undefined") {
         const observer = new ResizeObserver((entries) => {
           const width = entries[0]?.contentRect.width ?? 0;
+          const boxHeight = entries[0]?.contentRect.height ?? 0;
           if (width > 0) setChartWidth(Math.round(width / 10) * 10);
+          if (boxHeight > 0) setChartHeight(Math.round(boxHeight / 10) * 10);
         });
         observer.observe(node.ele);
         resizeObserverRef.current = observer;
@@ -549,6 +552,7 @@ export function BaseChart({
       xDateOnly,
       v3,
       chartWidth,
+      chartHeight,
       referenceLines,
       zoom,
       showValues,
@@ -645,6 +649,7 @@ export function BaseChart({
     interactive,
     v3,
     chartWidth,
+    chartHeight,
     referenceLines,
     zoom,
     showValues,

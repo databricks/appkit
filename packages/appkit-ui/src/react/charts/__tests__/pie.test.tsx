@@ -1,6 +1,7 @@
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 
+import { buildPieOption } from "../options";
 import { DonutChart, PieChart } from "../pie";
 import { chartOption, installEChartsEnv } from "./helpers/echarts-env";
 
@@ -180,5 +181,59 @@ describe("hole radius (PIE-05)", () => {
       "40%",
       "70%",
     ]);
+  });
+});
+
+describe("legend layout (PIE-06)", () => {
+  const ctx = (over: Record<string, unknown>) => ({
+    xData: ["Critical - customer facing outage", "Low"],
+    yDataMap: { v: [3, 7] },
+    yFields: ["v"],
+    colors: ["#111", "#222"],
+    showLegend: true,
+    ...over,
+  });
+  type Built = {
+    legend: { orient: string; textStyle: { width: number; overflow: string } };
+    series: { center: string[] }[];
+  };
+
+  test("a wide chart gets a width-limited side legend and the pie centred in the rest", () => {
+    const opt = buildPieOption(
+      ctx({ chartWidth: 600, chartHeight: 300 }),
+      "donut",
+      undefined,
+      false,
+      "outside",
+    ) as unknown as Built;
+    expect(opt.legend.orient).toBe("vertical");
+    expect(opt.legend.textStyle).toMatchObject({
+      width: 150,
+      overflow: "truncate",
+    });
+    expect(opt.series[0].center).toEqual(["65%", "50%"]);
+  });
+
+  test("a narrow chart puts the legend underneath", () => {
+    const opt = buildPieOption(
+      ctx({ chartWidth: 240, chartHeight: 240 }),
+      "pie",
+      undefined,
+      false,
+      "outside",
+    ) as unknown as Built;
+    expect(opt.legend.orient).toBe("horizontal");
+    expect(opt.series[0].center).toEqual(["50%", "44%"]);
+  });
+
+  test("without a legend the pie is centred", () => {
+    const opt = buildPieOption(
+      ctx({ showLegend: false, chartWidth: 480 }),
+      "donut",
+      undefined,
+      false,
+      "outside",
+    ) as unknown as Built;
+    expect(opt.series[0].center).toEqual(["50%", "50%"]);
   });
 });
