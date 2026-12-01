@@ -153,3 +153,28 @@ describe("narrow radar (RAD-08)", () => {
     expect(opt.radar.radius).toBe(58);
   });
 });
+
+describe("dark theme (RAD-09)", () => {
+  test("ring bands use the theme grid color", () => {
+    const grid = "hsla(240, 4%, 20%, 1)";
+    const opt = buildRadarOption(
+      {
+        xData: ["a", "b", "c"],
+        yDataMap: { v: [1, 2, 3] },
+        yFields: ["v"],
+        colors: ["#111"],
+        showLegend: false,
+        ui: {
+          axisLabel: "#aaa",
+          axisTitle: "#eee",
+          grid,
+          tooltipBg: "#000",
+        },
+      },
+      true,
+    ) as unknown as {
+      radar: { splitArea: { areaStyle: { color: string[] } } };
+    };
+    expect(opt.radar.splitArea.areaStyle.color).toEqual([grid, "transparent"]);
+  });
+});

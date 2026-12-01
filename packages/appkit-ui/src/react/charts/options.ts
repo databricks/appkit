@@ -321,6 +321,11 @@ export function buildRadarOption(
       ...radarLayout(ctx),
       axisLine: { lineStyle: { color: ui.grid } },
       splitLine: { lineStyle: { color: ui.grid } },
+      // Ring bands from the theme's grid color; ECharts' default light grey
+      // bands stayed light in the dark theme.
+      splitArea: {
+        areaStyle: { color: [ui.grid, "transparent"], opacity: 0.35 },
+      },
     },
     series: [
       {
