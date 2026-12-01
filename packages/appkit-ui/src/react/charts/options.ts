@@ -11,6 +11,7 @@ import {
   formatLabel,
   formatLocalDate,
   formatTimeLabel,
+  toChronologicalValue,
   truncateLabel,
 } from "./utils";
 
@@ -867,6 +868,43 @@ function emphasizeSeries(
   return { ...s, data };
 }
 
+/** Whether any pie slice or bar category of the option is in `selected`. */
+function selectionMatches(
+  series: unknown[],
+  selected: Set<string>,
+  categoryNames: (string | number)[] | null,
+): boolean {
+  if (categoryNames?.some((name) => selected.has(String(name)))) {
+    return series.some(
+      (s) => isPlainObject(s) && s.type === "bar" && Array.isArray(s.data),
+    );
+  }
+  return series.some(
+    (s) =>
+      isPlainObject(s) &&
+      s.type === "pie" &&
+      Array.isArray(s.data) &&
+      s.data.some(
+        (d) => isPlainObject(d) && "name" in d && selected.has(String(d.name)),
+      ),
+  );
+}
+
+/**
+ * Adds the timestamp form of date selections ("2026-01-01"), so `selected`
+ * matches bars whose category axis holds dates.
+ */
+function withDateForms(selected: Set<string>): Set<string> {
+  const out = new Set(selected);
+  for (const name of selected) {
+    const timestamp = toChronologicalValue(name);
+    if (timestamp !== null) {
+      out.add(String(timestamp));
+    }
+  }
+  return out;
+}
+
 /**
  * Pure, declarative selection-emphasis transform for a built ECharts `option`.
  *
@@ -898,15 +936,16 @@ export function applySelectionEmphasis<T>(
   const dimmedOpacity = opts.dimmedOpacity ?? DIMMED_OPACITY;
   const selectedOpacity = opts.selectedOpacity ?? SELECTED_OPACITY;
   const categoryNames = categoryNamesFromAxes(opt);
+  const names = withDateForms(selectedSet);
+
+  // A selection that matches nothing (e.g. after a filter removed the row)
+  // leaves the chart as is instead of dimming every mark.
+  if (!selectionMatches(opt.series as unknown[], names, categoryNames)) {
+    return option;
+  }
 
   const series = (opt.series as unknown[]).map((s) =>
-    emphasizeSeries(
-      s,
-      selectedSet,
-      dimmedOpacity,
-      selectedOpacity,
-      categoryNames,
-    ),
+    emphasizeSeries(s, names, dimmedOpacity, selectedOpacity, categoryNames),
   );
 
   return { ...opt, series } as T;

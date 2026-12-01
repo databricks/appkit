@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import {
+  applySelectionEmphasis,
   buildCartesianOption,
   buildHorizontalBarOption,
   type CartesianContext,
@@ -233,5 +234,47 @@ describe("bars over dates (C25)", () => {
       isTimeSeries: true,
     }) as unknown as { xAxis: { type: string } };
     expect(option.xAxis.type).toBe("time");
+  });
+});
+
+describe("selection that matches nothing, and date bars (X4)", () => {
+  const bars = {
+    xAxis: { type: "category", data: ["East", "West"] },
+    series: [{ type: "bar", data: [1, 2] }],
+  };
+
+  test("a selected name not in the data leaves the chart undimmed", () => {
+    expect(applySelectionEmphasis(bars, "North")).toBe(bars);
+  });
+
+  test("a matching name still dims the rest", () => {
+    const out = applySelectionEmphasis(bars, "West") as unknown as {
+      series: { data: { itemStyle: { opacity: number } }[] }[];
+    };
+    expect(out.series[0].data.map((d) => d.itemStyle.opacity)).toEqual([
+      0.3, 1,
+    ]);
+  });
+
+  test("a date selection matches bars over dates", () => {
+    const jan1 = new Date(2026, 0, 1).getTime();
+    const jan2 = new Date(2026, 0, 2).getTime();
+    const dateBars = {
+      xAxis: { type: "category", data: [jan1, jan2] },
+      series: [{ type: "bar", data: [1, 2] }],
+    };
+    const out = applySelectionEmphasis(dateBars, "2026-01-02") as unknown as {
+      series: { data: { itemStyle: { opacity: number } }[] }[];
+    };
+    expect(out.series[0].data.map((d) => d.itemStyle.opacity)).toEqual([
+      0.3, 1,
+    ]);
+  });
+
+  test("a pie selection not in the slices leaves the pie undimmed", () => {
+    const pie = {
+      series: [{ type: "pie", data: [{ name: "A", value: 1 }] }],
+    };
+    expect(applySelectionEmphasis(pie, "Z")).toBe(pie);
   });
 });
