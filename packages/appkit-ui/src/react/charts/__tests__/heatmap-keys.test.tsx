@@ -90,3 +90,41 @@ describe("diverging heatmap (HM-04)", () => {
     expect(option.visualMap[0]).toMatchObject({ min: -40, max: 40 });
   });
 });
+
+describe("heatmap P2 (HEATMAP-P2)", () => {
+  async function visualMap(container: HTMLElement) {
+    return waitFor(() => {
+      const o = chartOption<{
+        visualMap: { min: number; max: number; inRange: { color: string[] } }[];
+      }>(container);
+      expect(o).toBeDefined();
+      return (o as NonNullable<typeof o>).visualMap[0];
+    });
+  }
+
+  test("all-equal values get a padded scale", async () => {
+    const { container } = render(
+      <HeatmapChart
+        data={[
+          { d: "Mon", h: 1, n: 7 },
+          { d: "Tue", h: 1, n: 7 },
+        ]}
+        xKey="h"
+        yAxisKey="d"
+        yKey="n"
+      />,
+    );
+    expect(await visualMap(container)).toMatchObject({ min: 6, max: 8 });
+  });
+
+  test("a categorical palette falls back to sequential with a warning", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const props = { data: rows, xKey: "hour", yAxisKey: "day", yKey: "orders" };
+    const cat = render(<HeatmapChart {...props} colorPalette="categorical" />);
+    const seq = render(<HeatmapChart {...props} colorPalette="sequential" />);
+    const a = await visualMap(cat.container);
+    const b = await visualMap(seq.container);
+    expect(a.inRange.color).toEqual(b.inRange.color);
+    expect(warn).toHaveBeenCalled();
+  });
+});
