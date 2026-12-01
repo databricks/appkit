@@ -125,3 +125,31 @@ describe("one row per entity (RAD-06)", () => {
     expect(getByRole("alert").textContent).toContain('metrics "power"');
   });
 });
+
+describe("narrow radar (RAD-08)", () => {
+  test("names are truncated to their space and the radius fills the rest", () => {
+    const opt = buildRadarOption(
+      {
+        xData: [
+          "Customer satisfaction score",
+          "Net revenue retention",
+          "Uptime",
+        ],
+        yDataMap: { v: [1, 2, 3] },
+        yFields: ["v"],
+        colors: ["#111"],
+        showLegend: false,
+        chartWidth: 280,
+        chartHeight: 240,
+      },
+      true,
+    ) as unknown as {
+      radar: { radius: number; axisName: { width: number; overflow: string } };
+    };
+    expect(opt.radar.axisName).toMatchObject({
+      width: 70,
+      overflow: "truncate",
+    });
+    expect(opt.radar.radius).toBe(58);
+  });
+});
