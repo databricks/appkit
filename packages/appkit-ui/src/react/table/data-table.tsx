@@ -95,6 +95,7 @@ export function DataTable(props: DataTableProps) {
     columns,
     defaultSort,
     toolbar = true,
+    maxHeight,
     children,
     pageSize = 10,
     pageSizeOptions = [10, 25, 50, 100],
@@ -204,7 +205,10 @@ export function DataTable(props: DataTableProps) {
               </div>
             )}
             <div className="overflow-hidden rounded-md border border-border">
-              <div className="max-h-[600px] overflow-y-auto">
+              <div
+                className="overflow-y-auto"
+                style={{ maxHeight: maxHeight ?? 600 }}
+              >
                 <Table>
                   <TableHeader className="sticky top-0 bg-background z-10">
                     {table.getHeaderGroups().map((headerGroup) => (
