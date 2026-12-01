@@ -276,6 +276,8 @@ export interface BarChartSpecificProps {
 
 /** Props specific to line charts */
 export interface LineChartSpecificProps {
+  /** Size of the data point symbols @default 8 */
+  symbolSize?: number;
   /** Show data point symbols @default false */
   showSymbol?: boolean;
   /** Smooth line curves @default true */
@@ -289,6 +291,8 @@ export interface LineChartSpecificProps {
 
 /** Props specific to area charts */
 export interface AreaChartSpecificProps {
+  /** Size of the data point symbols @default 8 */
+  symbolSize?: number;
   /** Show data point symbols @default false */
   showSymbol?: boolean;
   /** Smooth line curves @default true */
