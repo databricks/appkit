@@ -308,8 +308,15 @@ interface ZoomProps {
   zoom?: boolean;
 }
 
+/** Props of charts that can label each mark with its value (bar, scatter). */
+interface ShowValuesProps {
+  /** Print each bar's (or point's) value next to it. @default false */
+  showValues?: boolean;
+}
+
 /** Props specific to bar charts */
-export interface BarChartSpecificProps extends ReferenceLineProps, ZoomProps {
+export interface BarChartSpecificProps
+  extends ReferenceLineProps, ZoomProps, ShowValuesProps {
   /**
    * Bar orientation. When unset, dates are vertical and category labels are
    * horizontal. With `defaults="v3"`: dates, numbers (such as years) and up
@@ -354,7 +361,8 @@ export interface AreaChartSpecificProps extends ReferenceLineProps, ZoomProps {
 }
 
 /** Props specific to scatter charts */
-export interface ScatterChartSpecificProps extends ReferenceLineProps {
+export interface ScatterChartSpecificProps
+  extends ReferenceLineProps, ShowValuesProps {
   /** Symbol size @default 8 */
   symbolSize?: number;
 }
