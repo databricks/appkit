@@ -1,15 +1,41 @@
 import type { RowSelectionState, Table } from "@tanstack/react-table";
 
+import type { ChartDataInput } from "../charts/types";
+
+/** Where a table's rows come from: an analytics query, or rows you already have. */
+export type TableDataSource =
+  | {
+      /** The query key to fetch the data */
+      queryKey: string;
+      /** The parameters to pass to the query */
+      parameters: Record<string, any>;
+      data?: never;
+      loading?: never;
+      error?: never;
+    }
+  | {
+      /**
+       * Rows to show, or an Arrow Table: the same contract as a chart's `data`. Use it for stub rows while building
+       * the UI, Lakebase rows, or a result already fetched with `useAnalyticsQuery` for a chart on the same screen.
+       */
+      data: ChartDataInput;
+      /** Show the loading state (data mode). */
+      loading?: boolean;
+      /** Show an error state (data mode). */
+      error?: string | Error | null;
+      queryKey?: never;
+      parameters?: never;
+    };
+
 /**
  * Props for the TableWrapper component
  * @template TRaw - The raw data type returned by the analytics query
  * @template TProcessed - The processed data type after transformation
  */
-export interface TableWrapperProps<TRaw = any, TProcessed = any> {
-  /** The query key to fetch the data */
-  queryKey: string;
-  /** The parameters to pass to the query */
-  parameters: Record<string, any>;
+export type TableWrapperProps<TRaw = any, TProcessed = any> = TableDataSource &
+  TableWrapperOptions<TRaw, TProcessed>;
+
+interface TableWrapperOptions<TRaw, TProcessed> {
   /**
    * Optional function to transform raw data before creating table.
    * A new function reference re-runs it and resets the table to the first page,
@@ -33,12 +59,10 @@ export interface TableWrapperProps<TRaw = any, TProcessed = any> {
   pageSize?: number;
 }
 
-/** Props for the DataTable component */
-export interface DataTableProps {
-  /** The query key to fetch the data */
-  queryKey: string;
-  /** The parameters to pass to the query */
-  parameters: Record<string, any>;
+/** Props for the DataTable component: a data source (`queryKey` or `data`) plus options. */
+export type DataTableProps = TableDataSource & DataTableOptions;
+
+interface DataTableOptions {
   /** The column to filter by */
   filterColumn?: string;
   /** Optional placeholder for the filter input */

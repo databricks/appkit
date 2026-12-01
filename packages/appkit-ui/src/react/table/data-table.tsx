@@ -26,7 +26,7 @@ import {
   TableRow,
 } from "../ui/table";
 import { TableWrapper } from "./table-wrapper";
-import type { DataTableLabels, DataTableProps } from "./types";
+import type { DataTableLabels, DataTableProps, TableDataSource } from "./types";
 
 /**
  * Production-ready data table with automatic data fetching and state management
@@ -63,6 +63,9 @@ import type { DataTableLabels, DataTableProps } from "./types";
  *  filterPlaceholder="Filter by email..."
  * />
  * @example
+ * // Data mode: rows you already have (stub rows, Lakebase rows, or a result shared with a chart)
+ * <DataTable data={rows} />
+ * @example
  * // full control mode
  * <DataTable queryKey="users-list" parameters={{ status: "active" }}>
  *   {(table) => (
@@ -77,8 +80,6 @@ import type { DataTableLabels, DataTableProps } from "./types";
  */
 export function DataTable(props: DataTableProps) {
   const {
-    parameters,
-    queryKey,
     filterColumn,
     filterPlaceholder,
     transform,
@@ -107,8 +108,7 @@ export function DataTable(props: DataTableProps) {
 
   return (
     <TableWrapper
-      queryKey={queryKey}
-      parameters={parameters}
+      {...dataSource(props)}
       ariaLabel={ariaLabel}
       testId={testId}
       className={className}
@@ -321,4 +321,10 @@ export function DataTable(props: DataTableProps) {
       }}
     </TableWrapper>
   );
+}
+
+function dataSource(props: DataTableProps): TableDataSource {
+  return props.data !== undefined
+    ? { data: props.data, loading: props.loading, error: props.error }
+    : { queryKey: props.queryKey, parameters: props.parameters };
 }

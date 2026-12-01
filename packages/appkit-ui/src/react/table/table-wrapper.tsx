@@ -12,10 +12,13 @@ import {
   useReactTable,
   type VisibilityState,
 } from "@tanstack/react-table";
+import type { Table as ArrowTable } from "apache-arrow";
 import { ArrowUpDown } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { useAnalyticsQuery } from "..";
+import type { ChartData, ChartDataInput } from "../charts/types";
+import { isArrowTable } from "../charts/types";
 import { formatFieldLabel, SAFE_KEY_REGEX } from "../lib/format";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
@@ -54,9 +57,70 @@ const EMPTY_DATA: never[] = [];
 export function TableWrapper<TRaw = any, TProcessed = any>(
   props: TableWrapperProps<TRaw, TProcessed>,
 ) {
-  const {
+  if (props.data !== undefined) {
+    return <RowsTable<TRaw, TProcessed> {...props} data={props.data} />;
+  }
+  return <QueryTable<TRaw, TProcessed> {...props} />;
+}
+
+function RowsTable<TRaw, TProcessed>(
+  props: TableWrapperProps<TRaw, TProcessed> & { data: ChartDataInput },
+) {
+  const { data, loading, error, ...rest } = props;
+  // A fresh array per render would reset the table and loop; convert once per input.
+  const rows = useMemo(() => toRows<TRaw>(data), [data]);
+  return (
+    <TableCore<TRaw, TProcessed>
+      {...rest}
+      data={rows}
+      loading={loading ?? false}
+      error={error ?? null}
+    />
+  );
+}
+
+function toRows<T>(data: ChartDataInput): T[] {
+  return isArrowTable(data as ChartData)
+    ? Array.from(data as ArrowTable, (row) => ({ ...row.toJSON() }) as T)
+    : (data as T[]);
+}
+
+type QueryTableProps<TRaw, TProcessed> = TableWrapperProps<TRaw, TProcessed> & {
+  queryKey: string;
+};
+
+function QueryTable<TRaw, TProcessed>(
+  props: QueryTableProps<TRaw, TProcessed>,
+) {
+  const { queryKey, parameters, ...rest } = props;
+  const { data, loading, error } = useAnalyticsQuery<TRaw[]>(
     queryKey,
     parameters,
+  );
+  return (
+    <TableCore<TRaw, TProcessed>
+      {...rest}
+      data={data ?? null}
+      loading={loading}
+      error={error}
+    />
+  );
+}
+
+type TableCoreProps<TRaw, TProcessed> = Omit<
+  TableWrapperProps<TRaw, TProcessed>,
+  "data" | "loading" | "error" | "queryKey" | "parameters"
+> & {
+  data: TRaw[] | null;
+  loading: boolean;
+  error: string | Error | null | undefined;
+};
+
+function TableCore<TRaw, TProcessed>(props: TableCoreProps<TRaw, TProcessed>) {
+  const {
+    data,
+    loading,
+    error,
     transformer,
     children,
     className,
@@ -71,11 +135,6 @@ export function TableWrapper<TRaw = any, TProcessed = any>(
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
-
-  const { data, loading, error } = useAnalyticsQuery<TRaw[]>(
-    queryKey,
-    parameters,
-  );
 
   useEffect(() => {
     if (onRowSelectionChange && enableRowSelection) {
@@ -209,7 +268,15 @@ export function TableWrapper<TRaw = any, TProcessed = any>(
   if (loading) return <LoadingSkeleton />;
   if (error)
     return (
-      <ErrorState error={typeof error === "string" ? error : "Unknown error"} />
+      <ErrorState
+        error={
+          typeof error === "string"
+            ? error
+            : error instanceof Error
+              ? error.message
+              : "Unknown error"
+        }
+      />
     );
 
   if (!hasData) return <EmptyState />;
