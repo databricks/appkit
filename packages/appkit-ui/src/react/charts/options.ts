@@ -200,15 +200,46 @@ function valueAxisLabel(
 // Radar Chart Option
 // ============================================================================
 
+/** Steps a radar rim rounds up to, times a power of ten. */
+const NICE_STEPS = [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10];
+/** Radar metrics whose largest values differ by more than this get their own scale. */
+const RADAR_MIXED_SCALE_RATIO = 10;
+
+/** The smallest "nice" number (1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8 x 10^k) >= `value`. */
+function niceCeil(value: number): number {
+  if (!(value > 0)) return 1;
+  const magnitude = 10 ** Math.floor(Math.log10(value));
+  const step = NICE_STEPS.find((m) => m * magnitude >= value * (1 - 1e-9));
+  return (step ?? 10) * magnitude;
+}
+
+/**
+ * One rim value per radar spoke. Metrics on one scale share a rim (the
+ * largest value rounded up to a nice number, so scores out of 100 get 100,
+ * not 120). When the largest values of the metrics differ by more than 10x,
+ * each spoke gets its own rim, so small-scale metrics don't collapse to the
+ * centre.
+ */
+function radarAxisMaxima(ctx: OptionBuilderContext): number[] {
+  const perAxis = ctx.xData.map((_, i) =>
+    Math.max(0, ...ctx.yFields.map((f) => Number(ctx.yDataMap[f]?.[i]) || 0)),
+  );
+  const positive = perAxis.filter((v) => v > 0);
+  const mixed =
+    positive.length > 1 &&
+    Math.max(...positive) / Math.min(...positive) > RADAR_MIXED_SCALE_RATIO;
+  if (mixed) return perAxis.map(niceCeil);
+  const shared = niceCeil(Math.max(0, ...perAxis));
+  return perAxis.map(() => shared);
+}
+
 export function buildRadarOption(
   ctx: OptionBuilderContext,
   showArea = true,
 ): Record<string, unknown> {
   const ui = ctx.ui ?? FALLBACK_UI_TOKENS;
   const formatter = ctx.valueFormatter;
-  const maxValue = Math.max(
-    ...ctx.yFields.flatMap((f) => ctx.yDataMap[f].map((v) => Number(v) || 0)),
-  );
+  const axisMax = radarAxisMaxima(ctx);
 
   return {
     ...buildBaseOption(ctx),
@@ -218,9 +249,9 @@ export function buildRadarOption(
         ? { top: "bottom", ...seriesLegend(ui) }
         : undefined,
     radar: {
-      indicator: ctx.xData.map((name) => ({
+      indicator: ctx.xData.map((name, i) => ({
         name: String(name),
-        max: maxValue * 1.2,
+        max: axisMax[i],
       })),
       shape: "polygon",
       axisName: { color: ui.axisTitle },
