@@ -266,6 +266,8 @@ export interface BaseChartProps {
   referenceLines?: ChartReferenceLine[];
   /** Zoom along the category or time axis (bar, line, area). */
   zoom?: boolean;
+  /** Label each bar or scatter point with its value. */
+  showValues?: boolean;
 }
 
 // ============================================================================
@@ -309,6 +311,7 @@ export function BaseChart({
   defaults,
   referenceLines,
   zoom = false,
+  showValues = false,
 }: BaseChartProps) {
   const v3 = defaults === "v3";
   // v3: straight lines. Smoothing invents values between points (a one-day
@@ -477,6 +480,7 @@ export function BaseChart({
       chartWidth,
       referenceLines,
       zoom,
+      showValues,
     };
     const isPie = chartType === "pie" || chartType === "donut";
     const isRadar = chartType === "radar";
@@ -571,6 +575,7 @@ export function BaseChart({
     chartWidth,
     referenceLines,
     zoom,
+    showValues,
   ]);
 
   // Heatmap data uses axis indexes; preserve labels for click results instead

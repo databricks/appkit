@@ -378,3 +378,64 @@ describe("scatter point opacity (SCAT-08)", () => {
     expect(opacityFor(10000)).toBe(0.2);
   });
 });
+
+describe("value labels (C35)", () => {
+  type Label = {
+    show: boolean;
+    position: string;
+    formatter: (p: { value: unknown }) => string;
+  };
+
+  test("bars print their values on top", () => {
+    const option = cartesian({ yFields: ["a"], showValues: true });
+    const label = option.series[0].label as Label;
+    expect(label.position).toBe("top");
+    expect(label.formatter({ value: 3 })).toBe("3");
+  });
+
+  test("stacked bars print inside, formatted like the axis", () => {
+    const option = cartesian({
+      showValues: true,
+      stacked: true,
+      axisValueFormatter: (v) => `${v} pts`,
+    });
+    const label = option.series[0].label as Label;
+    expect(label.position).toBe("inside");
+    expect(label.formatter({ value: 4 })).toBe("4 pts");
+  });
+
+  test("scatter points print y", () => {
+    const option = cartesian({
+      chartType: "scatter",
+      xData: [1, 2],
+      yDataMap: { a: [3, 4] },
+      yFields: ["a"],
+      showValues: true,
+    });
+    expect((option.series[0].label as Label).formatter({ value: [1, 3] })).toBe(
+      "3",
+    );
+  });
+
+  test("off by default and never on lines", () => {
+    expect(cartesian().series[0].label).toBeUndefined();
+    expect(
+      cartesian({ chartType: "line", showValues: true }).series[0].label,
+    ).toBeUndefined();
+  });
+
+  test("horizontal bars print to the right", () => {
+    const option = buildHorizontalBarOption(
+      {
+        xData: ["A"],
+        yDataMap: { a: [1] },
+        yFields: ["a"],
+        colors: ["#ff0000"],
+        showLegend: false,
+        showValues: true,
+      },
+      false,
+    ) as { series: { label: Label }[] };
+    expect(option.series[0].label.position).toBe("right");
+  });
+});

@@ -44,6 +44,8 @@ export interface OptionBuilderContext {
   referenceLines?: ChartReferenceLine[];
   /** Add zoom (wheel/drag plus a slider) along the category or time axis. */
   zoom?: boolean;
+  /** Label each bar (or scatter point) with its value. */
+  showValues?: boolean;
 }
 
 export interface CartesianContext extends OptionBuilderContext {
@@ -380,6 +382,7 @@ export function buildHorizontalBarOption(
         type: "bar",
         data: ctx.yDataMap[key],
         stack: stacked ? "total" : undefined,
+        label: valueLabel(ctx, key, stacked ? "inside" : "right"),
         itemStyle: { borderRadius: [0, 4, 4, 0] },
         color: ctx.colors[idx % ctx.colors.length],
         tooltip: ctx.valueFormatter
@@ -582,6 +585,29 @@ function singleDateRange(
 ): { min: number; max: number } {
   const pad = dateOnly ? DAY_MS : HOUR_MS;
   return { min: timestamp - pad, max: timestamp + pad };
+}
+
+/**
+ * Series `label` that prints each mark's value, formatted like the value axis.
+ * Stacked bars put it inside the segment.
+ */
+function valueLabel(
+  ctx: OptionBuilderContext,
+  field: string,
+  position: "top" | "right" | "inside",
+): Record<string, unknown> | undefined {
+  if (!ctx.showValues) return undefined;
+  const ui = ctx.ui ?? FALLBACK_UI_TOKENS;
+  const format = ctx.axisValueFormatter ?? ctx.valueFormatter;
+  return {
+    show: true,
+    position,
+    color: position === "inside" ? undefined : ui.axisLabel,
+    formatter: (params: { value: unknown }) => {
+      const value = toMeasureValue(params.value);
+      return format && value !== "" ? format(value, field) : String(value);
+    },
+  };
 }
 
 /** Height (or width, on horizontal bars) of the zoom slider, in px. */
@@ -821,6 +847,14 @@ export function buildCartesianOption(
       // when the chart is interactive. No effect on non-line series.
       triggerLineEvent: isLineLike && interactive ? true : undefined,
       areaStyle: chartType === "area" ? { opacity: 0.3 } : undefined,
+      label:
+        chartType === "bar" || isScatter
+          ? valueLabel(
+              ctx,
+              key,
+              chartType === "bar" && stacked ? "inside" : "top",
+            )
+          : undefined,
       stack:
         stacked && (chartType === "area" || chartType === "bar")
           ? "total"

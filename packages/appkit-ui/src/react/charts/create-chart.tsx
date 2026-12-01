@@ -69,6 +69,7 @@ const CHART_PROPS: Record<ChartType, readonly string[]> = {
     "stacked",
     "referenceLines",
     "zoom",
+    "showValues",
   ]),
   line: allKeys<LineChartSpecificProps>()([
     "orientation",
@@ -92,6 +93,7 @@ const CHART_PROPS: Record<ChartType, readonly string[]> = {
   scatter: allKeys<ScatterChartSpecificProps>()([
     "symbolSize",
     "referenceLines",
+    "showValues",
   ]),
   pie: PIE_PROPS,
   donut: PIE_PROPS,
