@@ -65,3 +65,28 @@ describe("heatmap keys (HM-02)", () => {
     expect(norm.xField).toBe("day");
   });
 });
+
+describe("diverging heatmap (HM-04)", () => {
+  test("the color scale is centred on zero", async () => {
+    const { container } = render(
+      <HeatmapChart
+        data={[
+          { d: "Mon", h: 1, delta: -40 },
+          { d: "Tue", h: 1, delta: 10 },
+        ]}
+        xKey="h"
+        yAxisKey="d"
+        yKey="delta"
+        colorPalette="diverging"
+      />,
+    );
+    const option = await waitFor(() => {
+      const o = chartOption<{ visualMap: { min: number; max: number }[] }>(
+        container,
+      );
+      expect(o).toBeDefined();
+      return o as NonNullable<typeof o>;
+    });
+    expect(option.visualMap[0]).toMatchObject({ min: -40, max: 40 });
+  });
+});
