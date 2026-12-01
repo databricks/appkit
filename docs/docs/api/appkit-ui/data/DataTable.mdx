@@ -49,6 +49,15 @@ export default function DataTableExample() {
 
 Production-ready data table with automatic data fetching and state management
 
+**Use when:** readers need the exact records (detail rows, a top N with a link column).
+
+**Not when:** one number (a KPI tile) or a trend (a chart). On a dashboard, pick at most 8 columns with `columns`.
+
+**Rows:** detail rows with aliased snake_case columns; pass `queryKey` or `data`.
+
+**Gotchas:** formats come from the values, so cast in SQL what should read as a number, and use `columns` for
+labels, money and percent formats, widths and link cells.
+
 Features:
  - Automatic column generation from data structure
  - Integrated with useAnalyticsQuery for data fetching

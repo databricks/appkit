@@ -48,6 +48,14 @@ export default function RadarChartExample() {
 
 Radar Chart component for multi-dimensional data comparison.
 
+**Use when:** asked to show how one or two entities score on 4 to 8 metrics on one scale.
+
+**Not when:** metrics in different units (DataTable); more than 3 entities (grouped BarChart).
+
+**Rows:** one per entity as SQL returns them, with `metrics` naming the spokes; or one row per metric with a `yKey` per entity.
+
+**Gotchas:** pass `max` when the scale is known (`max=&#123;100&#125;` for scores). Negative values show an error.
+
 **Important:** This component uses Apache ECharts architecture. Configure it via props, not by passing child components.
 
 **Data:** pass `queryKey` (and `parameters`) when the chart owns its query. Pass `data=&#123;rows&#125;` when several
