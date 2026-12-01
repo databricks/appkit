@@ -682,6 +682,32 @@ export function BaseChart({
     }
   }, [colorCount, chartType]);
 
+  // ECharts stacks positive and negative values separately, so a stack with
+  // both signs draws bands that cross; say so.
+  const mixedSignStack = useMemo(() => {
+    if (!stacked || chartType !== "area" || !("yDataMap" in normalized)) {
+      return false;
+    }
+    let positive = false;
+    let negative = false;
+    for (const field of normalized.yFields) {
+      for (const v of normalized.yDataMap[field] ?? []) {
+        const n = Number(v);
+        if (v === null || !Number.isFinite(n)) continue;
+        if (n > 0) positive = true;
+        if (n < 0) negative = true;
+      }
+    }
+    return positive && negative;
+  }, [stacked, chartType, normalized]);
+  useEffect(() => {
+    if (mixedSignStack) {
+      console.warn(
+        "[appkit-ui] area chart: the stack mixes positive and negative values, so its bands cross. Stack values of one sign, or use a line or bar chart.",
+      );
+    }
+  }, [mixedSignStack]);
+
   // Long rows without a seriesKey draw a sawtooth; say how to fix it.
   const repeatedX = useMemo(() => {
     if (seriesKey || !["bar", "line", "area"].includes(chartType)) return null;
