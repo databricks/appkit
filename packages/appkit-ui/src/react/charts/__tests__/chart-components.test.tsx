@@ -1,0 +1,57 @@
+import { cleanup, render, waitFor } from "@testing-library/react";
+import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+
+import { AreaChart } from "../area";
+import { LineChart } from "../line";
+import { RadarChart } from "../radar";
+import { chartOption, installEChartsEnv } from "./helpers/echarts-env";
+
+beforeAll(installEChartsEnv);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const rows = [
+  { month: "Jan", revenue: 100 },
+  { month: "Feb", revenue: 120 },
+];
+
+describe("chart-specific props (X8)", () => {
+  test.each([
+    ["LineChart", LineChart],
+    ["AreaChart", AreaChart],
+  ] as const)("%s accepts symbolSize", async (_name, Chart) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { container } = render(
+      <Chart data={rows} xKey="month" yKey="revenue" symbolSize={3} />,
+    );
+    await waitFor(() => expect(chartOption(container)).toBeDefined());
+    const option = chartOption<{ series: { symbolSize: number }[] }>(container);
+    expect(option?.series[0].symbolSize).toBe(3);
+    expect(warn.mock.calls.some((c) => String(c[0]).includes("ignores"))).toBe(
+      false,
+    );
+  });
+
+  test("a prop the chart type ignores warns in development", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const props = { min: 0, max: 100 } as Record<string, unknown>;
+    render(
+      <RadarChart
+        data={[
+          { metric: "Speed", a: 80 },
+          { metric: "Power", a: 60 },
+        ]}
+        xKey="metric"
+        yKey="a"
+        {...props}
+      />,
+    );
+    expect(
+      warn.mock.calls.some((c) =>
+        String(c[0]).includes("RadarChart ignores `min`, `max`"),
+      ),
+    ).toBe(true);
+  });
+});

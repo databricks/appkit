@@ -272,6 +272,8 @@ export interface BarChartSpecificProps {
 export interface LineChartSpecificProps {
   /** Chart orientation @default "vertical" */
   orientation?: Orientation;
+  /** Size of the data point symbols @default 8 */
+  symbolSize?: number;
   /** Show data point symbols @default false */
   showSymbol?: boolean;
   /** Smooth line curves @default true */
@@ -287,6 +289,8 @@ export interface LineChartSpecificProps {
 export interface AreaChartSpecificProps {
   /** Chart orientation @default "vertical" */
   orientation?: Orientation;
+  /** Size of the data point symbols @default 8 */
+  symbolSize?: number;
   /** Show data point symbols @default false */
   showSymbol?: boolean;
   /** Smooth line curves @default true */

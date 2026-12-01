@@ -1,6 +1,119 @@
 import { BaseChart } from "./base";
-import type { ChartData, ChartType, UnifiedChartProps } from "./types";
+import type {
+  AreaChartSpecificProps,
+  BarChartSpecificProps,
+  ChartBaseProps,
+  ChartData,
+  ChartType,
+  HeatmapChartSpecificProps,
+  LineChartSpecificProps,
+  PieChartSpecificProps,
+  RadarChartSpecificProps,
+  ScatterChartSpecificProps,
+  UnifiedChartProps,
+} from "./types";
 import { ChartWrapper } from "./wrapper";
+
+/**
+ * Lists every key of `T`. The argument fails to type-check when a key of `T`
+ * is missing, so these lists can't drift from the prop interfaces.
+ */
+function allKeys<T>() {
+  return <const K extends readonly (keyof T)[]>(
+    keys: K & ([keyof T] extends [K[number]] ? unknown : never),
+  ): readonly string[] => keys as readonly string[];
+}
+
+const SHARED_PROPS = [
+  ...allKeys<ChartBaseProps>()([
+    "title",
+    "showLegend",
+    "colorPalette",
+    "colors",
+    "height",
+    "className",
+    "xKey",
+    "yKey",
+    "seriesKey",
+    "xType",
+    "defaults",
+    "ariaLabel",
+    "testId",
+    "options",
+    "valueFormatter",
+    "onDataClick",
+    "selected",
+  ]),
+  // Query and data mode props.
+  "queryKey",
+  "parameters",
+  "format",
+  "transformer",
+  "data",
+];
+
+const PIE_PROPS = allKeys<PieChartSpecificProps>()([
+  "innerRadius",
+  "showLabels",
+  "labelPosition",
+]);
+
+/** Props each chart type reads, beyond the shared ones. */
+const CHART_PROPS: Record<ChartType, readonly string[]> = {
+  bar: allKeys<BarChartSpecificProps>()(["orientation", "stacked"]),
+  line: allKeys<LineChartSpecificProps>()([
+    "orientation",
+    "symbolSize",
+    "showSymbol",
+    "smooth",
+    "connectNulls",
+  ]),
+  area: allKeys<AreaChartSpecificProps>()([
+    "orientation",
+    "symbolSize",
+    "showSymbol",
+    "smooth",
+    "connectNulls",
+    "stacked",
+  ]),
+  scatter: allKeys<ScatterChartSpecificProps>()(["symbolSize"]),
+  pie: PIE_PROPS,
+  donut: PIE_PROPS,
+  radar: allKeys<RadarChartSpecificProps>()(["showArea"]),
+  heatmap: allKeys<HeatmapChartSpecificProps>()([
+    "yAxisKey",
+    "min",
+    "max",
+    "showLabels",
+  ]),
+};
+
+const warnedUnknownProps = new Set<string>();
+
+/**
+ * In development, warns once per chart type and prop set about props this chart type ignores
+ * (e.g. `min` on a radar), which TypeScript only catches without casts.
+ */
+function warnUnknownProps(
+  chartType: ChartType,
+  displayName: string,
+  props: object,
+) {
+  if (!import.meta.env?.DEV) return;
+  const known = new Set([...SHARED_PROPS, ...CHART_PROPS[chartType]]);
+  const unknown = Object.entries(props)
+    .filter(([key, value]) => !known.has(key) && value !== undefined)
+    .map(([key]) => key);
+  const message = unknown.length
+    ? `${displayName} ignores ${unknown.join(",")}`
+    : "";
+  if (message && !warnedUnknownProps.has(message)) {
+    warnedUnknownProps.add(message);
+    console.warn(
+      `[appkit-ui] ${displayName} ignores ${unknown.map((k) => `\`${k}\``).join(", ")}.`,
+    );
+  }
+}
 
 /**
  * Factory function to create chart components.
@@ -21,6 +134,7 @@ export function createChart<TProps extends UnifiedChartProps>(
   displayName: string,
 ) {
   const Component = (props: TProps) => {
+    warnUnknownProps(chartType, displayName, props);
     const {
       // Query props
       queryKey,
