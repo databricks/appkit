@@ -287,7 +287,8 @@ export interface BaseChartProps {
   /** Min value for heatmap color scale */
   min?: number;
   /** Max value for heatmap color scale */
-  max?: number;
+  /** Max value for the heatmap color scale; radar rim (one or per metric). */
+  max?: number | readonly number[];
   /**
    * Additional ECharts options to merge.
    *
@@ -614,11 +615,11 @@ export function BaseChart({
         yAxisData: heatmapNorm.yAxisData,
         heatmapData: heatmapNorm.heatmapData,
         min: min ?? heatmapNorm.min,
-        max: max ?? heatmapNorm.max,
+        max: typeof max === "number" ? max : heatmapNorm.max,
         showLabels,
       });
     } else if (isRadar) {
-      opt = buildRadarOption(baseCtx, showArea);
+      opt = buildRadarOption(baseCtx, showArea, max);
     } else if (isPie) {
       opt = buildPieOption(
         baseCtx,
