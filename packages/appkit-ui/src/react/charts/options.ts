@@ -746,6 +746,11 @@ export interface HeatmapContext extends OptionBuilderContext {
   showLabels?: boolean;
 }
 
+/** Width of the heatmap color scale bar, in px. */
+const SCALE_BAR_WIDTH = 14;
+/** Approximate width of one character of a scale label, in px. */
+const SCALE_CHAR_WIDTH = 7;
+
 /** Most cells a heatmap labels by default. */
 const HEATMAP_MAX_LABELLED_CELLS = 100;
 /** Narrowest cell that gets a label, in px. */
@@ -776,6 +781,16 @@ export function buildHeatmapOption(
   const axisFormatter = ctx.axisValueFormatter ?? formatter;
   const formatHeatmapValue = (value: number) =>
     formatter && valueField ? formatter(value, valueField) : String(value);
+  const formatScaleValue = (value: number) =>
+    axisFormatter && valueField
+      ? axisFormatter(value, valueField)
+      : String(value);
+  // The color scale bar plus its widest end label.
+  const scaleLabel = Math.max(
+    formatScaleValue(ctx.min).length,
+    formatScaleValue(ctx.max).length,
+  );
+  const scaleWidth = SCALE_BAR_WIDTH + 8 + scaleLabel * SCALE_CHAR_WIDTH;
   return {
     ...buildBaseOption(ctx),
     tooltip: {
@@ -791,10 +806,13 @@ export function buildHeatmapOption(
       },
     },
     grid: {
-      left: "15%",
-      right: "15%",
-      top: ctx.title ? "15%" : "10%",
-      bottom: "15%",
+      // Pixel margins with the label space reserved by containLabel; the
+      // right margin holds the color scale and its widest label.
+      left: 8,
+      right: ctx.showLegend ? scaleWidth + 16 : 16,
+      top: ctx.title ? 40 : 12,
+      bottom: 8,
+      containLabel: true,
     },
     xAxis: {
       type: "category",
@@ -816,10 +834,14 @@ export function buildHeatmapOption(
     visualMap: {
       min: ctx.min,
       max: ctx.max,
-      calculable: true,
+      // Drag handles filtered cells out of the chart; off by default.
+      calculable: false,
+      // showLegend hides the scale; the colors still apply.
+      show: ctx.showLegend,
       orient: "vertical",
-      right: "2%",
+      right: 4,
       top: "center",
+      itemWidth: SCALE_BAR_WIDTH,
       textStyle: { color: ui.axisTitle },
       formatter:
         axisFormatter && valueField

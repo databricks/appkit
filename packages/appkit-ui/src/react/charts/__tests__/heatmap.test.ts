@@ -86,3 +86,38 @@ describe("heatmap labels (HM-01)", () => {
     );
   });
 });
+
+describe("heatmap color scale (HM-05)", () => {
+  const base = {
+    xData: ["a", "b"],
+    yAxisData: ["r"],
+    heatmapData: [[0, 0, 1]] as [number, number, number][],
+    yDataMap: {},
+    yFields: ["n"],
+    colors: ["#eee", "#111"],
+    showLegend: true,
+    min: 0,
+    max: 12000,
+  };
+  type Opt = {
+    grid: { right: number; containLabel: boolean };
+    visualMap: { show: boolean; calculable: boolean };
+  };
+
+  test("space is reserved for the scale and its labels; no drag handles", () => {
+    const opt = buildHeatmapOption(base) as unknown as Opt;
+    expect(opt.grid.containLabel).toBe(true);
+    // 14 bar + 8 gap + 5 chars x 7 + 16
+    expect(opt.grid.right).toBe(73);
+    expect(opt.visualMap.calculable).toBe(false);
+  });
+
+  test("showLegend={false} hides the scale", () => {
+    const opt = buildHeatmapOption({
+      ...base,
+      showLegend: false,
+    }) as unknown as Opt;
+    expect(opt.visualMap.show).toBe(false);
+    expect(opt.grid.right).toBe(16);
+  });
+});
