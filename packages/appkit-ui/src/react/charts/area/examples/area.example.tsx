@@ -1,22 +1,37 @@
-"use client";
-
 import { AreaChart } from "@databricks/appkit-ui/react";
+
+// Long rows as `config/queries/revenue_by_channel.sql` returns them, one row
+// per month and channel; `seriesKey` turns each channel into a stacked band.
+//   SELECT DATE_TRUNC('MONTH', order_date) AS month, channel,
+//          CAST(SUM(amount) AS DOUBLE) AS revenue
+//   FROM orders GROUP BY 1, 2 ORDER BY 1
+const rows = [
+  { month: "2026-01-01", channel: "Online", revenue: 412000 },
+  { month: "2026-01-01", channel: "Retail", revenue: 268000 },
+  { month: "2026-02-01", channel: "Online", revenue: 451000 },
+  { month: "2026-02-01", channel: "Retail", revenue: 259000 },
+  { month: "2026-03-01", channel: "Online", revenue: 498000 },
+  { month: "2026-03-01", channel: "Retail", revenue: 281000 },
+  { month: "2026-04-01", channel: "Online", revenue: 530000 },
+  { month: "2026-04-01", channel: "Retail", revenue: 274000 },
+];
+
+const usd = (value: string | number) =>
+  new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    notation: "compact",
+  }).format(Number(value));
 
 export default function AreaChartExample() {
   return (
     <AreaChart
-      data={[
-        { month: "Jan", visitors: 1000, revenue: 5000 },
-        { month: "Feb", visitors: 1500, revenue: 7000 },
-        { month: "Mar", visitors: 2000, revenue: 9000 },
-        { month: "Apr", visitors: 1800, revenue: 8500 },
-        { month: "May", visitors: 2200, revenue: 10000 },
-        { month: "Jun", visitors: 2500, revenue: 11000 },
-      ]}
+      data={rows}
       xKey="month"
-      yKey={["visitors", "revenue"]}
+      yKey="revenue"
+      seriesKey="channel"
       stacked
-      showLegend
+      valueFormatter={usd}
       height={300}
     />
   );
