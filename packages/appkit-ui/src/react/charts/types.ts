@@ -289,7 +289,7 @@ export interface LineChartSpecificProps {
   symbolSize?: number;
   /** Show data point symbols @default false */
   showSymbol?: boolean;
-  /** Smooth line curves @default true */
+  /** Smooth line curves. @default true (false with `defaults="v3"`) */
   smooth?: boolean;
   /**
    * Draw the line across missing values instead of leaving a gap. Only applies
@@ -304,7 +304,7 @@ export interface AreaChartSpecificProps {
   symbolSize?: number;
   /** Show data point symbols @default false */
   showSymbol?: boolean;
-  /** Smooth line curves @default true */
+  /** Smooth line curves. @default true (false with `defaults="v3"`) */
   smooth?: boolean;
   /**
    * Draw the line across missing values instead of leaving a gap. Only applies

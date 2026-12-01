@@ -179,7 +179,7 @@ export interface BaseChartProps {
   colors?: string[];
   /** Show data point symbols (line/area charts) @default false */
   showSymbol?: boolean;
-  /** Smooth line curves (line/area charts) @default true */
+  /** Smooth line curves (line/area charts). @default true (false with `defaults="v3"`) */
   smooth?: boolean;
   /** Connect line/area across missing values (v3 only) @default false */
   connectNulls?: boolean;
@@ -259,7 +259,7 @@ export function BaseChart({
   colorPalette,
   colors: customColors,
   showSymbol = false,
-  smooth = true,
+  smooth: smoothProp,
   connectNulls = false,
   stacked = false,
   symbolSize = 8,
@@ -278,6 +278,9 @@ export function BaseChart({
   defaults,
 }: BaseChartProps) {
   const v3 = defaults === "v3";
+  // v3: straight lines. Smoothing invents values between points (a one-day
+  // spike draws as a bell weeks wide).
+  const smooth = smoothProp ?? !v3;
   const sizeStyle = chartSizeStyle(height, { className, defaults });
   // Only bars have an orientation. Line and area ignore it (it used to turn
   // them into bar charts).
