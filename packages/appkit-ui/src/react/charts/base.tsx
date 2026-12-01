@@ -255,6 +255,28 @@ function heatmapScale(
   return { min: min ?? dataMin, max: max ?? dataMax };
 }
 
+/**
+ * Strips a line or area option down to a sparkline: no axes, legend, title or
+ * grid margins, and a y range fitted to the data so small changes show.
+ */
+function toSparkline(opt: Record<string, unknown>): Record<string, unknown> {
+  const hidden = (axis: unknown, extra: Record<string, unknown> = {}) => ({
+    ...(axis as Record<string, unknown>),
+    show: false,
+    name: "",
+    ...extra,
+  });
+  const { legend: _legend, title: _title, dataZoom: _zoom, ...rest } = opt;
+  return {
+    ...rest,
+    grid: { left: 2, right: 2, top: 4, bottom: 4, containLabel: false },
+    xAxis: hidden(opt.xAxis),
+    yAxis: Array.isArray(opt.yAxis)
+      ? opt.yAxis.map((axis) => hidden(axis, { scale: true }))
+      : hidden(opt.yAxis, { scale: true }),
+  };
+}
+
 /** Colors in the categorical palette before they repeat. */
 const MAX_DISTINCT_COLORS = 8;
 
@@ -394,6 +416,8 @@ export interface BaseChartProps {
   /** Heatmap column and row order overrides. */
   xOrder?: readonly (string | number)[];
   yOrder?: readonly (string | number)[];
+  /** Line/area: draw as a sparkline (no axes, legend or margins). */
+  sparkline?: boolean;
   /** Radar: metric columns of one-row-per-entity data. */
   metrics?: readonly string[];
 }
@@ -446,6 +470,7 @@ export function BaseChart({
   showValues = false,
   series: seriesConfig,
   metrics,
+  sparkline: sparklineProp = false,
   xOrder,
   yOrder,
 }: BaseChartProps) {
@@ -463,6 +488,8 @@ export function BaseChart({
   const yKey = radarPivot ? radarPivot.entities : (valueKey ?? yKeyProp);
   const yAxisKey = rowKey ?? yAxisKeyProp;
   const v3 = defaults === "v3";
+  const sparkline =
+    sparklineProp && (chartType === "line" || chartType === "area");
   // v3 pies and donuts carry name, value and share in the legend instead of
   // slice labels, which overlap and get cut.
   const showLabels =
@@ -588,7 +615,8 @@ export function BaseChart({
                 ? "category"
                 : undefined),
             // Scatter drops points with a missing value instead of plotting 0.
-            keepNulls: v3 || chartType === "scatter",
+            // Sparklines leave a gap at a missing day instead of a cliff to 0.
+            keepNulls: v3 || sparkline || chartType === "scatter",
             seriesKey,
           }),
     [
@@ -603,6 +631,7 @@ export function BaseChart({
       seriesKey,
       xOrder,
       yOrder,
+      sparkline,
     ],
   );
 
@@ -785,6 +814,7 @@ export function BaseChart({
     }
 
     // Apply selection after custom options; empty selection is a no-op.
+    if (sparkline) opt = toSparkline(opt);
     const merged = mergeChartOptions(opt, customOptions);
     return applySelectionEmphasis(merged, selected);
   }, [
@@ -818,6 +848,7 @@ export function BaseChart({
     zoom,
     showValues,
     seriesConfig,
+    sparkline,
   ]);
 
   // Heatmap data uses axis indexes; preserve labels for click results instead

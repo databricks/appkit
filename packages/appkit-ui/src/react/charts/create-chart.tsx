@@ -74,6 +74,7 @@ const CHART_PROPS: Record<ChartType, readonly string[]> = {
     "series",
   ]),
   line: allKeys<LineChartSpecificProps>()([
+    "sparkline",
     "referenceLines",
     "zoom",
     "series",
@@ -83,6 +84,7 @@ const CHART_PROPS: Record<ChartType, readonly string[]> = {
     "connectNulls",
   ]),
   area: allKeys<AreaChartSpecificProps>()([
+    "sparkline",
     "referenceLines",
     "zoom",
     "series",
@@ -205,7 +207,7 @@ export function createChart<TProps extends UnifiedChartProps>(
       loading,
       error,
       // Common props
-      height,
+      height: heightProp,
       className,
       ariaLabel,
       testId,
@@ -226,6 +228,11 @@ export function createChart<TProps extends UnifiedChartProps>(
       testId?: string;
       defaults?: ChartDefaults;
     };
+
+    // A sparkline is a 48 px strip unless told otherwise.
+    const height =
+      heightProp ??
+      ((chartProps as { sparkline?: boolean }).sparkline ? 48 : undefined);
 
     const label =
       ariaLabel ??
