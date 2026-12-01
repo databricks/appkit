@@ -108,11 +108,11 @@ describe("inferChartType — Rule 1: timeseries", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Rule 2: STRING + 1 numeric, ≤7 categories → pie
+// Rule 2: STRING + 1 numeric, few categories → bar, never pie (C30)
 // ---------------------------------------------------------------------------
 
-describe("inferChartType — Rule 2: pie", () => {
-  test("string + 1 numeric, 3 categories → pie", () => {
+describe("inferChartType — Rule 2: few categories → bar", () => {
+  test("string + 1 numeric, 3 categories → bar", () => {
     const columns = cols(["region", "string"], ["sales", "numeric"]);
     const rows = makeRows(
       ["region", "sales"],
@@ -124,25 +124,25 @@ describe("inferChartType — Rule 2: pie", () => {
     );
     const result = inferChartType(rows, columns);
     expect(result).toEqual({
-      chartType: "pie",
+      chartType: "bar",
       xKey: "region",
       yKey: "sales",
     });
   });
 
-  test("string + 1 numeric, exactly 7 categories → pie", () => {
+  test("string + 1 numeric, exactly 7 categories → bar", () => {
     const columns = cols(["cat", "string"], ["val", "numeric"]);
     const rows = makeRows(
       ["cat", "val"],
       Array.from({ length: 7 }, (_, i) => [`cat${i}`, i * 10]),
     );
     const result = inferChartType(rows, columns);
-    expect(result?.chartType).toBe("pie");
+    expect(result?.chartType).toBe("bar");
   });
 });
 
 // ---------------------------------------------------------------------------
-// Rule 3: STRING + 1 numeric, ≤100 categories → bar
+// Rule 3: STRING + 1 numeric, ≤50 categories → bar
 // ---------------------------------------------------------------------------
 
 describe("inferChartType — Rule 3: bar", () => {
@@ -172,22 +172,17 @@ describe("inferChartType — Rule 3: bar", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Rule 4: STRING + 1 numeric, >100 categories → line
+// STRING + 1 numeric, >50 categories → no chart (a table)
 // ---------------------------------------------------------------------------
 
-describe("inferChartType — Rule 4: many categories → line", () => {
-  test("string + 1 numeric, 150 categories → line", () => {
+describe("inferChartType — many categories → table", () => {
+  test("string + 1 numeric, 150 categories → null", () => {
     const columns = cols(["city", "string"], ["population", "numeric"]);
     const rows = makeRows(
       ["city", "population"],
       Array.from({ length: 150 }, (_, i) => [`city${i}`, i * 1000]),
     );
-    const result = inferChartType(rows, columns);
-    expect(result).toEqual({
-      chartType: "line",
-      xKey: "city",
-      yKey: "population",
-    });
+    expect(inferChartType(rows, columns)).toBeNull();
   });
 });
 
@@ -216,11 +211,11 @@ describe("inferChartType — Rule 5: grouped bar", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Rule 6: STRING + N numerics, >50 categories → line
+// STRING + N numerics, >50 categories → no chart (a table)
 // ---------------------------------------------------------------------------
 
-describe("inferChartType — Rule 6: multi-series line", () => {
-  test("string + 2 numerics, 60 categories → line", () => {
+describe("inferChartType — many categories, several measures → table", () => {
+  test("string + 2 numerics, 60 categories → null", () => {
     const columns = cols(
       ["item", "string"],
       ["metric_a", "numeric"],
@@ -230,12 +225,7 @@ describe("inferChartType — Rule 6: multi-series line", () => {
       ["item", "metric_a", "metric_b"],
       Array.from({ length: 60 }, (_, i) => [`item${i}`, i, i * 2]),
     );
-    const result = inferChartType(rows, columns);
-    expect(result).toEqual({
-      chartType: "line",
-      xKey: "item",
-      yKey: ["metric_a", "metric_b"],
-    });
+    expect(inferChartType(rows, columns)).toBeNull();
   });
 });
 
@@ -357,28 +347,22 @@ describe("getCompatibleChartTypes", () => {
       ],
     );
     expect(getCompatibleChartTypes(rows, columns)).toEqual([
+      "bar",
       "pie",
       "donut",
-      "bar",
-      "line",
-      "area",
     ]);
   });
 
-  test("string + 1 numeric, many categories → bar, line, area (no pie)", () => {
+  test("string + 1 numeric, many categories → bar only", () => {
     const columns = cols(["product", "string"], ["revenue", "numeric"]);
     const rows = makeRows(
       ["product", "revenue"],
       Array.from({ length: 15 }, (_, i) => [`product${i}`, i * 100]),
     );
-    expect(getCompatibleChartTypes(rows, columns)).toEqual([
-      "bar",
-      "line",
-      "area",
-    ]);
+    expect(getCompatibleChartTypes(rows, columns)).toEqual(["bar"]);
   });
 
-  test("string + N numerics → bar, line, area", () => {
+  test("string + N numerics → bar only", () => {
     const columns = cols(
       ["department", "string"],
       ["budget", "numeric"],
@@ -388,11 +372,7 @@ describe("getCompatibleChartTypes", () => {
       ["department", "budget", "actual"],
       Array.from({ length: 8 }, (_, i) => [`dept${i}`, i * 100, i * 90]),
     );
-    expect(getCompatibleChartTypes(rows, columns)).toEqual([
-      "bar",
-      "line",
-      "area",
-    ]);
+    expect(getCompatibleChartTypes(rows, columns)).toEqual(["bar"]);
   });
 
   test("2+ numerics only → scatter, line, area", () => {
