@@ -517,6 +517,24 @@ export function BaseChart({
   const resolvedCustomColors = useResolvedColors(customColors);
   const colors = resolvedCustomColors ?? themeColors;
 
+  // Radar polygons keep their color by name: a series' color used to follow
+  // its index, so removing the first series recolored the rest.
+  const seriesColorSlots = useRef(new Map<string, number>());
+  const stableSeriesColors = (fields: string[]): string[] => {
+    const slots = seriesColorSlots.current;
+    const used = new Set(
+      fields.map((f) => slots.get(f)).filter((v) => v !== undefined),
+    );
+    for (const field of fields) {
+      if (slots.has(field)) continue;
+      let slot = 0;
+      while (used.has(slot)) slot++;
+      slots.set(field, slot);
+      used.add(slot);
+    }
+    return fields.map((f) => colors[(slots.get(f) ?? 0) % colors.length]);
+  };
+
   const ui = useChartUITokens();
 
   // Handler presence enables line interaction and gates events. Tracking the
@@ -799,7 +817,7 @@ export function BaseChart({
       xData,
       yDataMap,
       yFields,
-      colors,
+      colors: chartType === "radar" ? stableSeriesColors(yFields) : colors,
       title,
       showLegend,
       xField,

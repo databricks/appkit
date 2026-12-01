@@ -178,3 +178,39 @@ describe("dark theme (RAD-09)", () => {
     expect(opt.radar.splitArea.areaStyle.color).toEqual([grid, "transparent"]);
   });
 });
+
+describe("radar P2 (RADAR-P2)", () => {
+  test("a polygon keeps its color when another series is removed", async () => {
+    const rows = [
+      { metric: "a", x: 1, y: 2 },
+      { metric: "b", x: 3, y: 4 },
+    ];
+    const colors = ["#111111", "#222222", "#333333"];
+    const { container, rerender } = render(
+      <RadarChart
+        data={rows}
+        xKey="metric"
+        yKey={["x", "y"]}
+        colors={colors}
+      />,
+    );
+    const colorOf = async (name: string) =>
+      waitFor(() => {
+        const o = chartOption<{
+          series: { data: { name: string; itemStyle: { color: string } }[] }[];
+        }>(container);
+        const item = o?.series[0].data.find((d) => d.name === name);
+        expect(item).toBeDefined();
+        return item?.itemStyle.color;
+      });
+    expect(await colorOf("Y")).toBe("#222222");
+    rerender(
+      <RadarChart data={rows} xKey="metric" yKey={["y"]} colors={colors} />,
+    );
+    await waitFor(async () => {
+      const o = chartOption<{ series: { data: unknown[] }[] }>(container);
+      expect(o?.series[0].data).toHaveLength(1);
+    });
+    expect(await colorOf("Y")).toBe("#222222");
+  });
+});
