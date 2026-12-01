@@ -406,6 +406,7 @@ export function BaseChart({
       valueFormatter,
       xIsTime: detectedChartType === "timeseries",
       xDateOnly,
+      v3,
     };
     const isPie = chartType === "pie" || chartType === "donut";
     const isRadar = chartType === "radar";
@@ -496,6 +497,7 @@ export function BaseChart({
     valueFormatter,
     selected,
     interactive,
+    v3,
   ]);
 
   // Heatmap data uses axis indexes; preserve labels for click results instead

@@ -1,6 +1,10 @@
 import { describe, expect, test } from "vitest";
 
-import { buildCartesianOption, type CartesianContext } from "../options";
+import {
+  buildCartesianOption,
+  buildHorizontalBarOption,
+  type CartesianContext,
+} from "../options";
 
 type Series = Record<string, unknown>;
 type Option = { series: Series[]; [key: string]: unknown };
@@ -31,5 +35,29 @@ describe("vertical stacked bars (C8)", () => {
   test("unstacked bars have no stack", () => {
     const option = cartesian();
     expect(option.series.map((s) => s.stack)).toEqual([undefined, undefined]);
+  });
+});
+
+describe("horizontal bar row order (C13)", () => {
+  const ctx = {
+    xData: ["Big", "Mid", "Small"],
+    yDataMap: { v: [30, 20, 10] },
+    yFields: ["v"],
+    colors: ["#ff0000"],
+    showLegend: false,
+  };
+
+  test("v3 puts the first row on top", () => {
+    const option = buildHorizontalBarOption({ ...ctx, v3: true }, false) as {
+      yAxis: { inverse?: boolean };
+    };
+    expect(option.yAxis.inverse).toBe(true);
+  });
+
+  test("without v3 the axis is unchanged", () => {
+    const option = buildHorizontalBarOption(ctx, false) as {
+      yAxis: { inverse?: boolean };
+    };
+    expect(option.yAxis.inverse).toBeUndefined();
   });
 });
