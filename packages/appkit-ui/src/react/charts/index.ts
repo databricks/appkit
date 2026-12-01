@@ -112,6 +112,7 @@ export type {
   ChartDataInput,
   ChartDefaults,
   ChartReferenceLine,
+  ChartSeriesConfig,
   ChartRow,
   ChartTransformer,
   ChartType,

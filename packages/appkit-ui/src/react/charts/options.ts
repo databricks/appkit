@@ -1,6 +1,7 @@
 import { FALLBACK_UI_TOKENS } from "./constants";
 import type {
   ChartReferenceLine,
+  ChartSeriesConfig,
   ChartType,
   ChartUITokens,
   ChartValue,
@@ -46,6 +47,8 @@ export interface OptionBuilderContext {
   zoom?: boolean;
   /** Label each bar (or scatter point) with its value. */
   showValues?: boolean;
+  /** Per-`yKey` series type and value axis (combo charts). */
+  seriesConfig?: Record<string, ChartSeriesConfig>;
 }
 
 export interface CartesianContext extends OptionBuilderContext {
@@ -173,8 +176,10 @@ function tooltipValueFormatter(formatter: ChartValueFormatter, field: string) {
   return (value: unknown) => formatter(toMeasureValue(value), field);
 }
 
-function valueAxisLabel(ctx: OptionBuilderContext) {
-  const field = ctx.yFields[0];
+function valueAxisLabel(
+  ctx: OptionBuilderContext,
+  field: string | undefined = ctx.yFields[0],
+) {
   const formatter = ctx.axisValueFormatter ?? ctx.valueFormatter;
   return formatter && field
     ? { formatter: (value: string | number) => formatter(value, field) }
@@ -706,8 +711,12 @@ export function buildCartesianOption(
   } = ctx;
   const isValueX = ctx.isValueX === true;
   const hasMultipleSeries = ctx.yFields.length > 1;
-  const seriesType = chartType === "area" ? "line" : chartType;
   const isScatter = chartType === "scatter";
+  // Fields drawn against a second value axis on the right.
+  const rightFields = isScatter
+    ? []
+    : ctx.yFields.filter((f) => ctx.seriesConfig?.[f]?.axis === "right");
+  const leftFields = ctx.yFields.filter((f) => !rightFields.includes(f));
   // A scatter over dates plots them on a time axis, not as epoch numbers.
   const isTimeScatter = isScatter && isTimeSeries;
   const isLineLike = chartType === "line" || chartType === "area";
@@ -720,6 +729,18 @@ export function buildCartesianOption(
   const zoom = ctx.zoom === true && !isScatter;
   const dateLabel = (value: string | number) =>
     formatTimeLabel(Number(value), ctx.xDateOnly === true);
+  const leftAxis = {
+    type: "value",
+    // Scatter axes fit the data instead of starting at 0.
+    ...(isScatter ? { scale: true } : {}),
+    ...axisName(
+      ctx,
+      isScatter,
+      "y",
+      ctx.yFields.length === 1 ? ctx.yFields[0] : undefined,
+    ),
+    ...mergeAxisLabel(ui, valueAxisLabel(ctx, leftFields[0])),
+  };
 
   return {
     ...buildBaseOption(ctx),
@@ -802,77 +823,83 @@ export function buildCartesianOption(
             : categoryXAxisLabel(ctx, ctx.xData.length, 10),
       ),
     },
-    yAxis: {
-      type: "value",
-      // Scatter axes fit the data instead of starting at 0.
-      ...(isScatter ? { scale: true } : {}),
-      ...axisName(
-        ctx,
-        isScatter,
-        "y",
-        ctx.yFields.length === 1 ? ctx.yFields[0] : undefined,
-      ),
-      ...mergeAxisLabel(ui, valueAxisLabel(ctx)),
-    },
+    yAxis: rightFields.length
+      ? [
+          leftAxis,
+          {
+            type: "value",
+            position: "right",
+            // One set of grid lines: the left axis draws them.
+            ...mergeAxisLabel(ui, valueAxisLabel(ctx, rightFields[0])),
+            splitLine: { show: false },
+          },
+        ]
+      : leftAxis,
     series: withReferenceLines(cartesianSeries(), ctx, "yAxis"),
   };
 
   function cartesianSeries(): Record<string, unknown>[] {
-    return ctx.yFields.map((key, idx) => ({
-      name: formatLabel(key),
-      type: seriesType,
-      data: isScatter
-        ? scatterPoints(ctx.xData, ctx.yDataMap[key])
-        : isValueX
-          ? ctx.xData.map((x, i) => [x, ctx.yDataMap[key][i]])
-          : isTimeAxis
-            ? createTimeSeriesData(ctx.xData, ctx.yDataMap[key])
-            : ctx.yDataMap[key],
-      smooth: isLineLike ? smooth : undefined,
-      connectNulls: isLineLike && ctx.connectNulls ? true : undefined,
-      // A series with one point has no line to draw: show its symbol.
-      showSymbol: isLineLike
-        ? showSymbol || countValues(ctx.yDataMap[key]) <= 1
-        : undefined,
-      // A single bar would fill most of the plot.
-      ...(chartType === "bar" && ctx.xData.length === 1
-        ? { barMaxWidth: SINGLE_BAR_MAX_WIDTH }
-        : {}),
-      symbol: isScatter ? "circle" : undefined,
+    return ctx.yFields.map((key, idx) => {
+      const config = isScatter ? undefined : ctx.seriesConfig?.[key];
+      // A series may be drawn as another type than the chart (combo charts).
+      const own = config?.type ?? chartType;
+      const ownLineLike = own === "line" || own === "area";
+      return {
+        name: formatLabel(key),
+        type: own === "area" ? "line" : own,
+        ...(config?.axis === "right" ? { yAxisIndex: 1 } : {}),
+        data: isScatter
+          ? scatterPoints(ctx.xData, ctx.yDataMap[key])
+          : isValueX
+            ? ctx.xData.map((x, i) => [x, ctx.yDataMap[key][i]])
+            : isTimeAxis
+              ? createTimeSeriesData(ctx.xData, ctx.yDataMap[key])
+              : ctx.yDataMap[key],
+        smooth: ownLineLike ? smooth : undefined,
+        connectNulls: ownLineLike && ctx.connectNulls ? true : undefined,
+        // A series with one point has no line to draw: show its symbol.
+        showSymbol: ownLineLike
+          ? showSymbol || countValues(ctx.yDataMap[key]) <= 1
+          : undefined,
+        // A single bar would fill most of the plot.
+        ...(own === "bar" && ctx.xData.length === 1
+          ? { barMaxWidth: SINGLE_BAR_MAX_WIDTH }
+          : {}),
+        symbol: isScatter ? "circle" : undefined,
 
-      // Symbol size applies to line/area as well as scatter, so an interactive
-      // line can present a clickable point, not just a hairline.
-      symbolSize: isScatter || isLineLike ? symbolSize : undefined,
-      // Fire click events along the whole line stroke, not only on symbols,
-      // when the chart is interactive. No effect on non-line series.
-      triggerLineEvent: isLineLike && interactive ? true : undefined,
-      areaStyle: chartType === "area" ? { opacity: 0.3 } : undefined,
-      label:
-        chartType === "bar" || isScatter
-          ? valueLabel(
-              ctx,
-              key,
-              chartType === "bar" && stacked ? "inside" : "top",
-            )
-          : undefined,
-      stack:
-        stacked && (chartType === "area" || chartType === "bar")
-          ? "total"
-          : undefined,
-      itemStyle:
-        chartType === "bar"
-          ? { borderRadius: [4, 4, 0, 0] }
-          : isScatter
-            ? // Overlapping points stay visible: opacity falls with the count.
-              { opacity: scatterOpacity(ctx.xData.length) }
+        // Symbol size applies to line/area as well as scatter, so an interactive
+        // line can present a clickable point, not just a hairline.
+        symbolSize: isScatter || ownLineLike ? symbolSize : undefined,
+        // Fire click events along the whole line stroke, not only on symbols,
+        // when the chart is interactive. No effect on non-line series.
+        triggerLineEvent: ownLineLike && interactive ? true : undefined,
+        areaStyle: own === "area" ? { opacity: 0.3 } : undefined,
+        label:
+          own === "bar" || isScatter
+            ? valueLabel(ctx, key, own === "bar" && stacked ? "inside" : "top")
             : undefined,
-      color: ctx.colors[idx % ctx.colors.length],
-      tooltip: ctx.valueFormatter
-        ? {
-            valueFormatter: tooltipValueFormatter(ctx.valueFormatter, key),
-          }
-        : undefined,
-    }));
+        // Series stack with others of the same type on the same axis.
+        stack:
+          stacked && (own === "area" || own === "bar")
+            ? ctx.seriesConfig
+              ? `${own}-${config?.axis ?? "left"}`
+              : "total"
+            : undefined,
+        itemStyle:
+          own === "bar"
+            ? { borderRadius: [4, 4, 0, 0] }
+            : isScatter
+              ? // Overlapping points stay visible: opacity falls with the count.
+                { opacity: scatterOpacity(ctx.xData.length) }
+              : undefined,
+        color: ctx.colors[idx % ctx.colors.length],
+        tooltip: ctx.valueFormatter
+          ? {
+              valueFormatter: tooltipValueFormatter(ctx.valueFormatter, key),
+            }
+          : undefined,
+      };
+    });
   }
 }
 

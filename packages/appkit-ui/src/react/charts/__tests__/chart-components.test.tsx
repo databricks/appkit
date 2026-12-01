@@ -2,6 +2,7 @@ import { cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 
 import { AreaChart } from "../area";
+import { BarChart } from "../bar";
 import { LineChart } from "../line";
 import { RadarChart } from "../radar";
 import { chartOption, installEChartsEnv } from "./helpers/echarts-env";
@@ -156,5 +157,30 @@ describe("default accessible name (C27)", () => {
       <LineChart data={rows} xKey="month" yKey="revenue" ariaLabel="Trend" />,
     );
     expect(getByRole("img").getAttribute("aria-label")).toBe("Trend");
+  });
+});
+
+describe("combo chart renders (C33)", () => {
+  test("bars with a line on a second axis", async () => {
+    const { container } = render(
+      <BarChart
+        data={[
+          { month: "Jan", revenue: 100, margin_pct: 10 },
+          { month: "Feb", revenue: 120, margin_pct: 12 },
+        ]}
+        xKey="month"
+        yKey={["revenue", "margin_pct"]}
+        orientation="vertical"
+        series={{ margin_pct: { type: "line", axis: "right" } }}
+      />,
+    );
+    await waitFor(() => expect(chartOption(container)).toBeDefined());
+    const option = chartOption<{
+      yAxis: unknown[];
+      series: { type: string; yAxisIndex: number }[];
+    }>(container);
+    expect(option?.yAxis).toHaveLength(2);
+    expect(option?.series.map((s) => s.type)).toEqual(["bar", "line"]);
+    expect(option?.series[1].yAxisIndex).toBe(1);
   });
 });

@@ -439,3 +439,42 @@ describe("value labels (C35)", () => {
     expect(option.series[0].label.position).toBe("right");
   });
 });
+
+describe("combo charts and a second y axis (C33)", () => {
+  test("a yKey drawn as a line on the right axis", () => {
+    const option = cartesian({
+      yFields: ["revenue", "margin_pct"],
+      yDataMap: { revenue: [100, 200, 300], margin_pct: [10, 12, 9] },
+      seriesConfig: { margin_pct: { type: "line", axis: "right" } },
+    }) as unknown as {
+      yAxis: Record<string, unknown>[];
+      series: Record<string, unknown>[];
+    };
+    expect(option.yAxis).toHaveLength(2);
+    expect(option.yAxis[1]).toMatchObject({
+      type: "value",
+      position: "right",
+      splitLine: { show: false },
+    });
+    expect(option.series[0]).toMatchObject({ type: "bar" });
+    expect(option.series[0]).not.toHaveProperty("yAxisIndex");
+    expect(option.series[1]).toMatchObject({
+      type: "line",
+      yAxisIndex: 1,
+      smooth: false,
+    });
+  });
+
+  test("without series config there is one value axis", () => {
+    const option = cartesian() as unknown as { yAxis: unknown };
+    expect(Array.isArray(option.yAxis)).toBe(false);
+  });
+
+  test("stacked bars stack per axis when series are configured", () => {
+    const option = cartesian({
+      stacked: true,
+      seriesConfig: { b: { axis: "left" } },
+    });
+    expect(option.series.map((s) => s.stack)).toEqual(["bar-left", "bar-left"]);
+  });
+});
