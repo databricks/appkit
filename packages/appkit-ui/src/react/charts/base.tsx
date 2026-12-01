@@ -704,7 +704,8 @@ export function BaseChart({
         heatmapData: heatmapNorm.heatmapData,
         min: min ?? heatmapNorm.min,
         max: typeof max === "number" ? max : heatmapNorm.max,
-        showLabels,
+        // Unset: labels when they fit the cells.
+        showLabels: showLabelsProp,
       });
     } else if (isRadar) {
       opt = buildRadarOption(baseCtx, showArea, max);
