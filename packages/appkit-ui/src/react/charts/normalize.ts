@@ -372,7 +372,14 @@ export function normalizeChartData(
         yDataMap,
         resolvedYKeys,
       ));
-    } else if (xData.length > 0 && xData.every(isNumericValue)) {
+    } else if (
+      xAxisType === "value" &&
+      xData.length > 0 &&
+      xData.every(isNumericValue)
+    ) {
+      // Only a numeric axis is sorted; category values keep their row order
+      // and their text ("007" stays "007").
+
       ({ xData, yDataMap } = sortNumericAscending(
         xData,
         yDataMap,
@@ -428,7 +435,14 @@ export function normalizeChartData(
       yDataMap,
       resolvedYKeys,
     ));
-  } else if (xData.length > 0 && xData.every(isNumericValue)) {
+  } else if (
+    xAxisType === "value" &&
+    xData.length > 0 &&
+    xData.every(isNumericValue)
+  ) {
+    // Only a numeric axis is sorted; category values keep their row order
+    // and their text ("007" stays "007").
+
     ({ xData, yDataMap } = sortNumericAscending(
       xData,
       yDataMap,

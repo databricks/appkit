@@ -696,3 +696,73 @@ describe("heatmap non-numeric values (HM-03)", () => {
     warn.mockRestore();
   });
 });
+
+describe("category values are never rewritten or re-sorted (X3)", () => {
+  test("numeric-looking strings keep their text and row order", () => {
+    const n = normalizeChartData(
+      [
+        { code: "007", v: 7 },
+        { code: "010", v: 10 },
+        { code: "003", v: 3 },
+      ],
+      "code",
+      "v",
+    );
+    expect(n.xData).toEqual(["007", "010", "003"]);
+    expect(n.yDataMap.v).toEqual([7, 10, 3]);
+  });
+
+  test("numeric years keep the row order, with or without an Other row", () => {
+    expect(
+      normalizeChartData(
+        [
+          { year: 2024, v: 1 },
+          { year: 2022, v: 2 },
+        ],
+        "year",
+        "v",
+      ).xData,
+    ).toEqual([2024, 2022]);
+    expect(
+      normalizeChartData(
+        [
+          { year: 2024, v: 1 },
+          { year: 2022, v: 2 },
+          { year: "Other", v: 3 },
+        ],
+        "year",
+        "v",
+      ).xData,
+    ).toEqual([2024, 2022, "Other"]);
+  });
+
+  test("xType value still sorts a numeric axis", () => {
+    expect(
+      normalizeChartData(
+        [
+          { x: 3, v: 1 },
+          { x: 1, v: 2 },
+        ],
+        "x",
+        "v",
+        undefined,
+        { xType: "value" },
+      ).xData,
+    ).toEqual([1, 3]);
+  });
+
+  test("dates as category names stay text with xType category (pie, radar)", () => {
+    expect(
+      normalizeChartData(
+        [
+          { month: "2026-01-01", v: 1 },
+          { month: "2026-02-01", v: 2 },
+        ],
+        "month",
+        "v",
+        undefined,
+        { xType: "category" },
+      ).xData,
+    ).toEqual(["2026-01-01", "2026-02-01"]);
+  });
+});

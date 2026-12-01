@@ -303,7 +303,15 @@ export function BaseChart({
       chartType === "heatmap"
         ? normalizeHeatmapData(data, xKey, yAxisKey, yKey, { keepNulls: v3 })
         : normalizeChartData(data, xKey, yKey, orientation, {
-            xType,
+            // Pie slices and radar spokes are names: never turn them into
+            // timestamps or numbers.
+            xType:
+              xType ??
+              (chartType === "pie" ||
+              chartType === "donut" ||
+              chartType === "radar"
+                ? "category"
+                : undefined),
             // Scatter drops points with a missing value instead of plotting 0.
             keepNulls: v3 || chartType === "scatter",
           }),
