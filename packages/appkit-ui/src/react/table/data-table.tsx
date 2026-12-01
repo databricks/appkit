@@ -83,6 +83,7 @@ export function DataTable(props: DataTableProps) {
     filterColumn,
     filterPlaceholder,
     transform,
+    transformer,
     labels,
     ariaLabel,
     testId,
@@ -117,7 +118,7 @@ export function DataTable(props: DataTableProps) {
       ariaLabel={ariaLabel}
       testId={testId}
       className={className}
-      transformer={transform}
+      transformer={transform ?? transformer}
       columns={columns}
       defaultSort={defaultSort}
       enableRowSelection={enableRowSelection}
