@@ -199,6 +199,35 @@ function pieIsEmpty(normalized: {
   return !values.some((v) => v !== null && Number(v) > 0);
 }
 
+/**
+ * A radar is drawn from the centre out: negative values give a negative rim
+ * and a meaningless shape.
+ */
+function radarValueError(normalized: {
+  yFields: string[];
+  yDataMap?: Record<string, (string | number | null)[]>;
+}): string | null {
+  for (const field of normalized.yFields) {
+    const negative = normalized.yDataMap?.[field]?.find(
+      (v) => v !== null && Number(v) < 0,
+    );
+    if (negative !== undefined) {
+      return `yKey "${field}" has negative values (such as ${negative}). A radar plots values from the centre out; shift or normalise the metrics to 0 or more, or use a BarChart.`;
+    }
+  }
+  return null;
+}
+
+/** True when no series has a value above 0 (a radar of zeros is a dot). */
+function allZero(normalized: {
+  yFields: string[];
+  yDataMap?: Record<string, (string | number | null)[]>;
+}): boolean {
+  return !normalized.yFields.some((field) =>
+    normalized.yDataMap?.[field]?.some((v) => v !== null && Number(v) > 0),
+  );
+}
+
 /** Colors in the categorical palette before they repeat. */
 const MAX_DISTINCT_COLORS = 8;
 
@@ -484,6 +513,7 @@ export function BaseChart({
 
   // Data a chart can't draw is reported instead of drawing an empty plot.
   const isPieChart = chartType === "pie" || chartType === "donut";
+  const isRadarChart = chartType === "radar";
   const chartError = useMemo(
     () =>
       keyError ??
@@ -491,12 +521,17 @@ export function BaseChart({
         ? scatterXError(normalized)
         : isPieChart && "yDataMap" in normalized
           ? pieValueError(normalized)
-          : null),
-    [keyError, chartType, isPieChart, normalized],
+          : isRadarChart && "yDataMap" in normalized
+            ? radarValueError(normalized)
+            : null),
+    [keyError, chartType, isPieChart, isRadarChart, normalized],
   );
-  // All-zero pies used to draw a full ring of equal "0%" slices.
+  // All-zero pies used to draw a full ring of equal "0%" slices, and an
+  // all-zero radar a dot.
   const pieEmpty =
-    isPieChart && "yDataMap" in normalized && pieIsEmpty(normalized);
+    (isPieChart || isRadarChart) &&
+    "yDataMap" in normalized &&
+    (isPieChart ? pieIsEmpty(normalized) : allZero(normalized));
   useEffect(() => {
     if (chartError) {
       console.error(`[appkit-ui] ${chartType} chart: ${chartError}`);
