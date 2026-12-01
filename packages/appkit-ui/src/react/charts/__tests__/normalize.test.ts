@@ -598,3 +598,16 @@ describe("axis type ignores column names and the first row (X6)", () => {
     expect(normalizeChartData(data, "day", "n").chartType).toBe("timeseries");
   });
 });
+
+describe("scatter auto-detection (SCAT-01)", () => {
+  test("uptime_pct is not taken as a date column", () => {
+    const data = [
+      { customer: "a", monthly_spend: 100, uptime_pct: 99.1 },
+      { customer: "b", monthly_spend: 200, uptime_pct: 98.4 },
+    ];
+    const result = normalizeChartData(data);
+    expect(result.chartType).toBe("categorical");
+    expect(result.xField).toBe("customer");
+    expect(result.yFields).toEqual(["monthly_spend", "uptime_pct"]);
+  });
+});
