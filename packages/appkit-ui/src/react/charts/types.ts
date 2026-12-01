@@ -352,6 +352,8 @@ export interface NormalizedChartDataBase {
   chartType: "timeseries" | "categorical";
   /** Resolved x axis type, from `xType` or the `xKey` values. */
   xAxisType?: XAxisType;
+  /** True when x holds DATE values (no time of day). */
+  xDateOnly?: boolean;
 }
 
 /** Normalized chart data for rendering (standard charts) */

@@ -14,6 +14,7 @@ import type {
 } from "./types";
 import { isArrowTable } from "./types";
 import {
+  isDateOnlyColumn,
   sortNumericAscending,
   sortTimeSeriesAscending,
   toChartArray,
@@ -382,6 +383,7 @@ export function normalizeChartData(
       yFields: resolvedYKeys,
       chartType,
       xAxisType,
+      xDateOnly: chartType === "timeseries" && isDateOnlyColumn(rawXData),
     };
   }
 
@@ -437,6 +439,9 @@ export function normalizeChartData(
     yFields: resolvedYKeys,
     chartType,
     xAxisType,
+    xDateOnly:
+      chartType === "timeseries" &&
+      isDateOnlyColumn(columnValues(jsonData, resolvedXKey)),
   };
 }
 

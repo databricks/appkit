@@ -9,6 +9,7 @@ import {
   createTimeSeriesData,
   escapeHtml,
   formatLabel,
+  formatLocalDate,
   truncateLabel,
 } from "./utils";
 
@@ -33,6 +34,8 @@ export interface CartesianContext extends OptionBuilderContext {
   isTimeSeries: boolean;
   /** Plot x on a numeric value axis (`xType="value"`). */
   isValueX?: boolean;
+  /** x holds DATE values: show dates without a time of day. */
+  xDateOnly?: boolean;
   stacked: boolean;
   smooth: boolean;
   /** Draw line/area across `null` values instead of leaving a gap. */
@@ -472,6 +475,18 @@ export function buildCartesianOption(
       type:
         isScatter || isValueX ? "value" : isTimeSeries ? "time" : "category",
       data: isScatter || isValueX || isTimeSeries ? undefined : ctx.xData,
+      // Date-only data: the tooltip header shows the day, not midnight.
+      // (Omit the key otherwise: an explicit `undefined` breaks ECharts.)
+      ...(isTimeSeries && ctx.xDateOnly
+        ? {
+            axisPointer: {
+              label: {
+                formatter: (params: { value: number }) =>
+                  formatLocalDate(params.value),
+              },
+            },
+          }
+        : {}),
       name: ctx.xField ? formatLabel(ctx.xField) : undefined,
       ...mergeAxisLabel(
         ui,

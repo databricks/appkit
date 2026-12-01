@@ -318,6 +318,7 @@ export function BaseChart({
       xField,
       chartType: detectedChartType,
       xAxisType,
+      xDateOnly,
     } = normalized;
     const isValueX = xAxisType === "value";
 
@@ -394,6 +395,7 @@ export function BaseChart({
         chartType,
         isTimeSeries,
         isValueX: isValueX && !isHorizontal,
+        xDateOnly,
         stacked,
         smooth,
         connectNulls,

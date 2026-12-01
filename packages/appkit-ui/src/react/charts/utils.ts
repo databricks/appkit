@@ -317,6 +317,27 @@ export function mapToDatum(
 }
 
 const DATE_STRING_PATTERN = /^\d{4}-\d{2}-\d{2}(?:$|[T\s])/;
+const DATE_ONLY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** True when every value is a DATE string (`YYYY-MM-DD`, no time). */
+export function isDateOnlyColumn(values: readonly unknown[]): boolean {
+  let present = 0;
+  for (const value of values) {
+    if (value === null || value === undefined || value === "") continue;
+    if (typeof value !== "string" || !DATE_ONLY_PATTERN.test(value)) {
+      return false;
+    }
+    present++;
+  }
+  return present > 0;
+}
+
+/** Formats a timestamp as a local calendar date, `YYYY-MM-DD`. */
+export function formatLocalDate(timestamp: number): string {
+  const d = new Date(timestamp);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
 
 /**
  * Converts a value to a number that can be compared chronologically, or null
@@ -332,6 +353,16 @@ export function toChronologicalValue(value: unknown): number | null {
 
   if (typeof value !== "string") return null;
   if (!DATE_STRING_PATTERN.test(value)) return null;
+
+  // A DATE value has no time zone: it is the same calendar day for every
+  // viewer. `Date.parse("2026-01-01")` reads it as UTC midnight, which is the
+  // previous evening west of UTC, so build it as local midnight instead.
+  const dateOnly = DATE_ONLY_PATTERN.exec(value);
+  if (dateOnly) {
+    const [, y, m, d] = dateOnly;
+    const local = new Date(Number(y), Number(m) - 1, Number(d));
+    return local.getMonth() === Number(m) - 1 ? local.getTime() : null;
+  }
 
   // Spark JSON_ARRAY timestamps commonly use a space between the date and
   // time. Normalize that separator to the ISO form before parsing.

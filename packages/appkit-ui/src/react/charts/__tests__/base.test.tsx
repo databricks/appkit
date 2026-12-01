@@ -360,3 +360,22 @@ describe("unknown keys (C3)", () => {
     expect(getByRole("alert").textContent).toContain('xKey "mnth"');
   });
 });
+
+describe("date-only time axis (C6)", () => {
+  test("renders a DATE time axis without uncaught errors", async () => {
+    const { container } = render(
+      <BaseChart
+        data={[
+          { day: "2026-01-01", v: 1 },
+          { day: "2026-01-02", v: 2 },
+        ]}
+        chartType="line"
+        xKey="day"
+        yKey="v"
+      />,
+    );
+    await waitFor(() =>
+      expect(container.querySelector("canvas")).not.toBeNull(),
+    );
+  });
+});
