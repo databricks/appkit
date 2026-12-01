@@ -165,3 +165,40 @@ describe("area P2 (AREA-P2)", () => {
     ).toBe(true);
   });
 });
+
+describe("scatter P2 (SCATTER-P2)", () => {
+  test("symbolSize below 2 is drawn at 2 with a warning", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { ScatterChart } = await import("../scatter");
+    const { container } = render(
+      <ScatterChart
+        data={[
+          { x: 1, y: 2 },
+          { x: 2, y: 3 },
+        ]}
+        xKey="x"
+        yKey="y"
+        symbolSize={0}
+      />,
+    );
+    await waitFor(() => {
+      const o = chartOption<{ series: { symbolSize: number }[] }>(container);
+      expect(o?.series[0].symbolSize).toBe(2);
+    });
+    expect(warn).toHaveBeenCalled();
+  });
+
+  test("numeric-string x is numeric even with a date column in the rows", () => {
+    const norm = normalizeChartData(
+      [
+        { x: "30", y: 1, day: "2026-01-01" },
+        { x: "5", y: 4, day: "2026-01-02" },
+      ],
+      "x",
+      "y",
+      undefined,
+      { xType: "value" },
+    );
+    expect(norm.xData).toEqual([5, 30]);
+  });
+});
