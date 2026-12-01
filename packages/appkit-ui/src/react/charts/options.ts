@@ -517,6 +517,25 @@ function scatterPoints(
   return points;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+/** Widest a bar gets when the chart has a single category. */
+const SINGLE_BAR_MAX_WIDTH = 80;
+
+/** Number of present (non-null) values in a series. */
+function countValues(values: readonly ChartValue[] | undefined): number {
+  return values ? values.filter((v) => v !== null && v !== "").length : 0;
+}
+
+/** Time axis bounds around a single x value, padded by the data grain. */
+function singleDateRange(
+  timestamp: number,
+  dateOnly: boolean,
+): { min: number; max: number } {
+  const pad = dateOnly ? DAY_MS : HOUR_MS;
+  return { min: timestamp - pad, max: timestamp + pad };
+}
+
 /**
  * Axis name settings. Today: the field name at the end of the axis. With
  * `defaults="v3"` the card title carries the axis meaning, so names are left
@@ -584,6 +603,13 @@ export function buildCartesianOption(
       data: isScatter || isValueX || isTimeAxis ? undefined : ctx.xData,
       // Date-only data: the tooltip header shows the day, not midnight.
       // (Omit the key otherwise: an explicit `undefined` breaks ECharts.)
+      // DATE values: no ticks between days. A single date gets a day of
+      // padding each side (an hour for timestamps) instead of spanning two
+      // days of hourly ticks.
+      ...(isTimeAxis && ctx.xDateOnly ? { minInterval: DAY_MS } : {}),
+      ...(isTimeAxis && ctx.xData.length === 1
+        ? singleDateRange(Number(ctx.xData[0]), ctx.xDateOnly === true)
+        : {}),
       ...(isTimeAxis && ctx.xDateOnly
         ? {
             axisPointer: {
@@ -639,7 +665,14 @@ export function buildCartesianOption(
             : ctx.yDataMap[key],
       smooth: isLineLike ? smooth : undefined,
       connectNulls: isLineLike && ctx.connectNulls ? true : undefined,
-      showSymbol: isLineLike ? showSymbol : undefined,
+      // A series with one point has no line to draw: show its symbol.
+      showSymbol: isLineLike
+        ? showSymbol || countValues(ctx.yDataMap[key]) <= 1
+        : undefined,
+      // A single bar would fill most of the plot.
+      ...(chartType === "bar" && ctx.xData.length === 1
+        ? { barMaxWidth: SINGLE_BAR_MAX_WIDTH }
+        : {}),
       symbol: isScatter ? "circle" : undefined,
       // Symbol size applies to line/area as well as scatter, so an interactive
       // line can present a clickable point, not just a hairline.
