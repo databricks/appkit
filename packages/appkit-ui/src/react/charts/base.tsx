@@ -45,7 +45,7 @@ import {
   mergeChartOptions,
   type OptionBuilderContext,
 } from "./options";
-import { useChartUITokens, useThemeColors } from "./theme";
+import { useChartUITokens, useResolvedColors, useThemeColors } from "./theme";
 import type {
   ChartBaseProps,
   ChartClickDatum,
@@ -285,7 +285,9 @@ export function BaseChart({
   // Determine the appropriate color palette based on chart type
   const resolvedPalette = colorPalette ?? getDefaultPalette(chartType);
   const themeColors = useThemeColors(resolvedPalette);
-  const colors = customColors ?? themeColors;
+  // Theme tokens such as var(--chart-cat-1) are resolved before ECharts.
+  const resolvedCustomColors = useResolvedColors(customColors);
+  const colors = resolvedCustomColors ?? themeColors;
 
   const ui = useChartUITokens();
 
