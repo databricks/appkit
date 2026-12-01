@@ -54,6 +54,14 @@ export type ChartValueFormatter = (
 // Base Props (shared by all charts)
 // ============================================================================
 
+/**
+ * Default set a chart renders with. `"v3"` opts into the defaults that change
+ * how existing charts look (null kept as a gap, 300 px height, bar orientation
+ * from the data, first row on top, straight lines, compact number formats, ...).
+ * Leave unset to keep the current behaviour.
+ */
+export type ChartDefaults = "v3";
+
 /** Color palette types for different visualization needs */
 export type ChartColorPalette = "categorical" | "sequential" | "diverging";
 
@@ -98,6 +106,12 @@ export interface ChartBaseProps {
   xKey?: string;
   /** Y-axis field key(s). Auto-detected from schema if not provided. */
   yKey?: string | string[];
+
+  /**
+   * Opt into the v3 defaults. See {@link ChartDefaults}. Bug fixes apply with or
+   * without it; only defaults that change the look of a correct chart are gated.
+   */
+  defaults?: ChartDefaults;
 
   /** Accessibility label for screen readers */
   ariaLabel?: string;

@@ -109,6 +109,7 @@ export type {
   ChartColorPalette,
   ChartData,
   ChartDataInput,
+  ChartDefaults,
   ChartRow,
   ChartType,
   ChartUITokens,

@@ -45,6 +45,7 @@ import type {
   ChartClickDatum,
   ChartColorPalette,
   ChartData,
+  ChartDefaults,
   ChartType,
   ChartValueFormatter,
   Orientation,
@@ -189,6 +190,8 @@ export interface BaseChartProps {
   onDataClick?: (datum: ChartClickDatum) => void;
   /** Controlled selection by category name. See {@link ChartBaseProps.selected}. */
   selected?: string | string[];
+  /** Opt into the v3 defaults. See {@link ChartDefaults}. */
+  defaults?: ChartDefaults;
 }
 
 // ============================================================================
