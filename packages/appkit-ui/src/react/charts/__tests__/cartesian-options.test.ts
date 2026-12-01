@@ -195,3 +195,43 @@ describe("horizontal bar grid (C16)", () => {
     });
   });
 });
+
+describe("bars over dates (C25)", () => {
+  const days = [
+    Date.UTC(2026, 0, 1),
+    Date.UTC(2026, 0, 2),
+    Date.UTC(2026, 0, 3),
+  ].map((t) => new Date(t).setHours(0, 0, 0, 0));
+
+  test("use a category axis of formatted dates with one label per bar", () => {
+    const option = cartesian({
+      xData: days,
+      yDataMap: { a: [1, 2, 3] },
+      yFields: ["a"],
+      isTimeSeries: true,
+      xDateOnly: true,
+    }) as unknown as {
+      xAxis: {
+        type: string;
+        data: number[];
+        axisLabel: { formatter: (v: number) => string };
+      };
+      series: { data: unknown[] }[];
+    };
+    expect(option.xAxis.type).toBe("category");
+    expect(option.xAxis.data).toEqual(days);
+    expect(option.xAxis.axisLabel.formatter(days[0])).toBe("2026-01-01");
+    expect(option.series[0].data).toEqual([1, 2, 3]);
+  });
+
+  test("lines over dates keep the time axis", () => {
+    const option = cartesian({
+      chartType: "line",
+      xData: days,
+      yDataMap: { a: [1, 2, 3] },
+      yFields: ["a"],
+      isTimeSeries: true,
+    }) as unknown as { xAxis: { type: string } };
+    expect(option.xAxis.type).toBe("time");
+  });
+});

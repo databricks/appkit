@@ -556,6 +556,13 @@ export function buildCartesianOption(
   const seriesType = chartType === "area" ? "line" : chartType;
   const isScatter = chartType === "scatter";
   const isLineLike = chartType === "line" || chartType === "area";
+  // Bars over dates use a category axis of formatted dates: on a time axis
+  // the first and last bars stick out of the plot, the first tick labels
+  // collide ("2026" over "2") and the last label is dropped.
+  const isTimeBar = chartType === "bar" && isTimeSeries;
+  const isTimeAxis = isTimeSeries && !isTimeBar;
+  const dateLabel = (value: string | number) =>
+    formatTimeLabel(Number(value), ctx.xDateOnly === true);
 
   return {
     ...buildBaseOption(ctx),
@@ -572,12 +579,11 @@ export function buildCartesianOption(
       containLabel: true,
     },
     xAxis: {
-      type:
-        isScatter || isValueX ? "value" : isTimeSeries ? "time" : "category",
-      data: isScatter || isValueX || isTimeSeries ? undefined : ctx.xData,
+      type: isScatter || isValueX ? "value" : isTimeAxis ? "time" : "category",
+      data: isScatter || isValueX || isTimeAxis ? undefined : ctx.xData,
       // Date-only data: the tooltip header shows the day, not midnight.
       // (Omit the key otherwise: an explicit `undefined` breaks ECharts.)
-      ...(isTimeSeries && ctx.xDateOnly
+      ...(isTimeAxis && ctx.xDateOnly
         ? {
             axisPointer: {
               label: {
@@ -587,12 +593,27 @@ export function buildCartesianOption(
             },
           }
         : {}),
+      ...(isTimeBar
+        ? {
+            axisPointer: {
+              label: {
+                formatter: (params: { value: string | number }) =>
+                  dateLabel(params.value),
+              },
+            },
+          }
+        : {}),
       ...axisName(ctx, isScatter, "x", ctx.xField),
       ...mergeAxisLabel(
         ui,
-        isScatter || isValueX || isTimeSeries
+        isScatter || isValueX || isTimeAxis
           ? { show: true }
-          : categoryXAxisLabel(ctx, ctx.xData.length, 10),
+          : isTimeBar
+            ? {
+                ...categoryXAxisLabel(ctx, ctx.xData.length, 10),
+                formatter: dateLabel,
+              }
+            : categoryXAxisLabel(ctx, ctx.xData.length, 10),
       ),
     },
     yAxis: {
@@ -612,7 +633,7 @@ export function buildCartesianOption(
         ? scatterPoints(ctx.xData, ctx.yDataMap[key])
         : isValueX
           ? ctx.xData.map((x, i) => [x, ctx.yDataMap[key][i]])
-          : isTimeSeries
+          : isTimeAxis
             ? createTimeSeriesData(ctx.xData, ctx.yDataMap[key])
             : ctx.yDataMap[key],
       smooth: isLineLike ? smooth : undefined,
