@@ -611,10 +611,12 @@ describe("buildPieOption", () => {
 
     expect(opt.series[0].type).toBe("pie");
     expect(opt.series[0].data).toHaveLength(3);
-    // Pie data format is { name, value } without itemStyle colors
+    // Pie data format is { name, value } without itemStyle colors, plus the
+    // x position a click resolves to.
     expect(opt.series[0].data[0]).toEqual({
       name: "A",
       value: 10,
+      sourceIndex: 0,
     });
   });
 
