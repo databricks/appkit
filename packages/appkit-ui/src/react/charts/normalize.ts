@@ -360,11 +360,7 @@ function pivotLongRows(
 function isArrowTemporalField(table: Table, key: string): boolean {
   const field = table.schema.fields.find((f) => f.name === key);
   if (!field) return false;
-  try {
-    return getTypeIdSets().temporal.has(field.typeId);
-  } catch {
-    return false;
-  }
+  return getTypeIdSets().temporal.has(field.typeId);
 }
 
 export function normalizeChartData(
