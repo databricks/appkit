@@ -24,6 +24,12 @@ export type DataFormat =
 /** Chart orientation */
 export type Orientation = "vertical" | "horizontal";
 
+/**
+ * X axis type. `"time"` for dates, `"category"` for labels, `"value"` for a
+ * numeric axis. Charts infer it from the `xKey` values; pass `xType` to override.
+ */
+export type XAxisType = "time" | "category" | "value";
+
 /** Supported chart types */
 export type ChartType =
   | "bar"
@@ -106,6 +112,11 @@ export interface ChartBaseProps {
   xKey?: string;
   /** Y-axis field key(s). Auto-detected from schema if not provided. */
   yKey?: string | string[];
+  /**
+   * X axis type (cartesian charts). Inferred from the `xKey` values only, never
+   * from column names: all dates gives `"time"`, otherwise `"category"`.
+   */
+  xType?: XAxisType;
 
   /**
    * Opt into the v3 defaults. See {@link ChartDefaults}. Bug fixes apply with or
@@ -326,6 +337,8 @@ export interface NormalizedChartDataBase {
   xField: string;
   yFields: string[];
   chartType: "timeseries" | "categorical";
+  /** Resolved x axis type, from `xType` or the `xKey` values. */
+  xAxisType?: XAxisType;
 }
 
 /** Normalized chart data for rendering (standard charts) */

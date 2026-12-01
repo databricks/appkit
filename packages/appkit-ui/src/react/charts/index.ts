@@ -33,6 +33,7 @@ export { ChartWrapper, type ChartWrapperProps } from "./wrapper";
 
 export {
   type NormalizedHeatmapData,
+  type NormalizeOptions,
   normalizeChartData,
   normalizeHeatmapData,
 } from "./normalize";
@@ -133,6 +134,7 @@ export type {
   ScatterChartProps,
   ScatterChartSpecificProps,
   UnifiedChartProps,
+  XAxisType,
 } from "./types";
 
 // Type guards

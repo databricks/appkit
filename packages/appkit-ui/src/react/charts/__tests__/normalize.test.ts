@@ -506,3 +506,62 @@ describe("normalizeHeatmapData", () => {
     expect(result.max).toBe(42);
   });
 });
+
+describe("x axis type from the xKey values (C1)", () => {
+  test("a measure whose name contains `time` does not make a time axis", () => {
+    const data = [
+      { category: "A", avg_response_time: 12 },
+      { category: "B", avg_response_time: 15 },
+    ];
+    const result = normalizeChartData(data, "category", "avg_response_time");
+    expect(result.chartType).toBe("categorical");
+    expect(result.xAxisType).toBe("category");
+    expect(result.xData).toEqual(["A", "B"]);
+  });
+
+  test.each(["previous_period", "lifetime_value", "update_count"])(
+    "an unused column named %s does not change the axis",
+    (extra) => {
+      const data = [
+        { region: "East", revenue: 10, [extra]: 1 },
+        { region: "West", revenue: 20, [extra]: 2 },
+      ];
+      expect(normalizeChartData(data, "region", "revenue").chartType).toBe(
+        "categorical",
+      );
+    },
+  );
+
+  test("an unused column that holds dates does not change the axis", () => {
+    const data = [
+      { region: "East", revenue: 10, as_of: "2026-01-01" },
+      { region: "West", revenue: 20, as_of: "2026-01-02" },
+    ];
+    const result = normalizeChartData(data, "region", "revenue");
+    expect(result.chartType).toBe("categorical");
+    expect(result.xData).toEqual(["East", "West"]);
+  });
+
+  test("an xKey that holds dates gives a time axis whatever its name", () => {
+    const data = [
+      { bucket: "2026-01-02", n: 2 },
+      { bucket: "2026-01-01", n: 1 },
+    ];
+    const result = normalizeChartData(data, "bucket", "n");
+    expect(result.chartType).toBe("timeseries");
+    expect(result.yDataMap.n).toEqual([1, 2]);
+  });
+
+  test("xType overrides the inferred type", () => {
+    const data = [
+      { day: "2026-01-01", n: 1 },
+      { day: "2026-01-02", n: 2 },
+    ];
+    const result = normalizeChartData(data, "day", "n", undefined, {
+      xType: "category",
+    });
+    expect(result.chartType).toBe("categorical");
+    expect(result.xAxisType).toBe("category");
+    expect(result.xData).toEqual(["2026-01-01", "2026-01-02"]);
+  });
+});

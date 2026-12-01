@@ -26,6 +26,8 @@ export interface OptionBuilderContext {
 export interface CartesianContext extends OptionBuilderContext {
   chartType: ChartType;
   isTimeSeries: boolean;
+  /** Plot x on a numeric value axis (`xType="value"`). */
+  isValueX?: boolean;
   stacked: boolean;
   smooth: boolean;
   showSymbol: boolean;
@@ -412,6 +414,7 @@ export function buildCartesianOption(
     symbolSize,
     interactive,
   } = ctx;
+  const isValueX = ctx.isValueX === true;
   const hasMultipleSeries = ctx.yFields.length > 1;
   const seriesType = chartType === "area" ? "line" : chartType;
   const isScatter = chartType === "scatter";
@@ -432,12 +435,13 @@ export function buildCartesianOption(
       containLabel: true,
     },
     xAxis: {
-      type: isScatter ? "value" : isTimeSeries ? "time" : "category",
-      data: isScatter || isTimeSeries ? undefined : ctx.xData,
+      type:
+        isScatter || isValueX ? "value" : isTimeSeries ? "time" : "category",
+      data: isScatter || isValueX || isTimeSeries ? undefined : ctx.xData,
       name: ctx.xField ? formatLabel(ctx.xField) : undefined,
       ...mergeAxisLabel(
         ui,
-        isScatter || isTimeSeries
+        isScatter || isValueX || isTimeSeries
           ? { show: true }
           : {
               rotate: ctx.xData.length > 10 ? 45 : 0,
@@ -453,11 +457,12 @@ export function buildCartesianOption(
     series: ctx.yFields.map((key, idx) => ({
       name: formatLabel(key),
       type: seriesType,
-      data: isScatter
-        ? ctx.xData.map((x, i) => [x, ctx.yDataMap[key][i]])
-        : isTimeSeries
-          ? createTimeSeriesData(ctx.xData, ctx.yDataMap[key])
-          : ctx.yDataMap[key],
+      data:
+        isScatter || isValueX
+          ? ctx.xData.map((x, i) => [x, ctx.yDataMap[key][i]])
+          : isTimeSeries
+            ? createTimeSeriesData(ctx.xData, ctx.yDataMap[key])
+            : ctx.yDataMap[key],
       smooth: isLineLike ? smooth : undefined,
       showSymbol: isLineLike ? showSymbol : undefined,
       symbol: isScatter ? "circle" : undefined,

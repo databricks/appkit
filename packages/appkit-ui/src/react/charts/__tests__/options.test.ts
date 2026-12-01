@@ -1353,3 +1353,31 @@ describe("applySelectionEmphasis", () => {
     });
   });
 });
+
+describe("xType value axis (C1)", () => {
+  test("isValueX puts x on a value axis with [x, y] pairs", () => {
+    const opt = buildCartesianOption({
+      xData: [1, 2],
+      yDataMap: { y: [3, 4] },
+      yFields: ["y"],
+      colors: ["#000"],
+      showLegend: false,
+      chartType: "line",
+      isTimeSeries: false,
+      isValueX: true,
+      stacked: false,
+      smooth: false,
+      showSymbol: false,
+      symbolSize: 4,
+    }) as {
+      xAxis: { type: string; data?: unknown };
+      series: { data: unknown }[];
+    };
+    expect(opt.xAxis.type).toBe("value");
+    expect(opt.xAxis.data).toBeUndefined();
+    expect(opt.series[0].data).toEqual([
+      [1, 3],
+      [2, 4],
+    ]);
+  });
+});

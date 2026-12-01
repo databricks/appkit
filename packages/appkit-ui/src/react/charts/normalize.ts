@@ -1,13 +1,15 @@
 import type { Table } from "apache-arrow";
 
 import { ArrowClient } from "@/js";
+import { getTypeIdSets } from "@/js/arrow/lazy-arrow";
 
-import { DATE_FIELD_PATTERNS, NAME_FIELD_PATTERNS } from "./constants";
+import { NAME_FIELD_PATTERNS } from "./constants";
 import type {
   ChartData,
   NormalizedChartData,
   NormalizedChartDataBase,
   Orientation,
+  XAxisType,
 } from "./types";
 import { isArrowTable } from "./types";
 import {
@@ -56,6 +58,28 @@ function isCategoryValue(value: unknown): boolean {
   return Number.isNaN(parsed) || !Number.isFinite(parsed);
 }
 
+function isMissing(value: unknown): boolean {
+  return value === null || value === undefined || value === "";
+}
+
+/**
+ * Infers an x axis type from a column's values, ignoring missing ones: all
+ * dates gives `"time"`, anything else `"category"`. Column names play no part.
+ */
+function inferXType(values: readonly unknown[]): XAxisType {
+  let present = 0;
+  for (const value of values) {
+    if (isMissing(value)) continue;
+    present++;
+    if (!isDateString(value)) return "category";
+  }
+  return present > 0 ? "time" : "category";
+}
+
+function columnValues(data: Record<string, unknown>[], key: string): unknown[] {
+  return data.map((row) => row[key]);
+}
+
 // ============================================================================
 // Field Detection
 // ============================================================================
@@ -78,15 +102,11 @@ function detectFieldsFromJson(
   const firstRow = data[0];
   const keys = Object.keys(firstRow);
 
-  // Detect date fields by key name OR by value being a date string
-  const dateFields = keys.filter((key) => {
-    const value = firstRow[key];
-    const keyMatchesDatePattern = DATE_FIELD_PATTERNS.some((p) =>
-      key.toLowerCase().includes(p),
-    );
-    const valueIsDateString = isDateString(value);
-    return keyMatchesDatePattern || valueIsDateString;
-  });
+  // Date fields are decided by their values, never by their names: a measure
+  // named `avg_response_time` is not a date.
+  const dateFields = keys.filter(
+    (key) => inferXType(columnValues(data, key)) === "time",
+  );
 
   // Detect name/category fields by pattern AND value type
   let nameFields = keys.filter((key) => {
@@ -189,6 +209,7 @@ function extractFromJson(
   data: Record<string, unknown>[],
   xField: string,
   yFields: string[],
+  xIsDateField: boolean,
 ): {
   xData: (string | number)[];
   yDataMap: Record<string, (string | number)[]>;
@@ -199,8 +220,6 @@ function extractFromJson(
   for (const field of yFields) {
     yDataMap[field] = [];
   }
-
-  const xIsDateField = data.length > 0 && isDateString(data[0][xField]);
 
   for (const row of data) {
     xData.push(jsonValueToChartValue(row[xField], false, xIsDateField));
@@ -220,11 +239,28 @@ function extractFromJson(
  * Normalizes chart data from either Arrow or JSON format.
  * Converts BigInt and Date values to chart-compatible types.
  */
+/** Extra normalization options. */
+export interface NormalizeOptions {
+  /** Overrides the x axis type inferred from the `xKey` values. */
+  xType?: XAxisType;
+}
+
+function isArrowTemporalField(table: Table, key: string): boolean {
+  const field = table.schema.fields.find((f) => f.name === key);
+  if (!field) return false;
+  try {
+    return getTypeIdSets().temporal.has(field.typeId);
+  } catch {
+    return false;
+  }
+}
+
 export function normalizeChartData(
   data: ChartData,
   xKey?: string,
   yKey?: string | string[],
   orientation?: Orientation,
+  opts: NormalizeOptions = {},
 ): NormalizedChartData {
   if (isArrowTable(data)) {
     const table = data as Table;
@@ -239,13 +275,20 @@ export function normalizeChartData(
     const { xData: rawXData, yDataMap: rawYDataMap } =
       ArrowClient.extractChartData(table, resolvedXKey, resolvedYKeys);
 
+    const xAxisType: XAxisType =
+      opts.xType ??
+      (isArrowTemporalField(table, resolvedXKey)
+        ? "time"
+        : inferXType(rawXData));
+    const chartType = xAxisType === "time" ? "timeseries" : "categorical";
+
     let xData = toChartArray(rawXData);
     let yDataMap: Record<string, (string | number)[]> = {};
     for (const key of resolvedYKeys) {
       yDataMap[key] = toChartArray(rawYDataMap[key] ?? []);
     }
 
-    if (detected.chartType === "timeseries") {
+    if (chartType === "timeseries") {
       ({ xData, yDataMap } = sortTimeSeriesAscending(
         xData,
         yDataMap,
@@ -264,7 +307,8 @@ export function normalizeChartData(
       yDataMap,
       xField: resolvedXKey,
       yFields: resolvedYKeys,
-      chartType: detected.chartType,
+      chartType,
+      xAxisType,
     };
   }
 
@@ -278,10 +322,15 @@ export function normalizeChartData(
       : [yKey]
     : detected.yFields;
 
+  const xAxisType: XAxisType =
+    opts.xType ?? inferXType(columnValues(jsonData, resolvedXKey));
+  const chartType = xAxisType === "time" ? "timeseries" : "categorical";
+
   const { xData: rawXData, yDataMap: rawYDataMap } = extractFromJson(
     jsonData,
     resolvedXKey,
     resolvedYKeys,
+    chartType === "timeseries",
   );
 
   let xData = toChartArray(rawXData);
@@ -290,7 +339,7 @@ export function normalizeChartData(
     yDataMap[key] = toChartArray(rawYDataMap[key] ?? []);
   }
 
-  if (detected.chartType === "timeseries") {
+  if (chartType === "timeseries") {
     ({ xData, yDataMap } = sortTimeSeriesAscending(
       xData,
       yDataMap,
@@ -309,7 +358,8 @@ export function normalizeChartData(
     yDataMap,
     xField: resolvedXKey,
     yFields: resolvedYKeys,
-    chartType: detected.chartType,
+    chartType,
+    xAxisType,
   };
 }
 

@@ -49,6 +49,7 @@ import type {
   ChartType,
   ChartValueFormatter,
   Orientation,
+  XAxisType,
 } from "./types";
 import { mapToDatum } from "./utils";
 
@@ -123,6 +124,8 @@ export interface BaseChartProps {
   xKey?: string;
   /** Y-axis field key(s) (auto-detected from schema if not provided) */
   yKey?: string | string[];
+  /** X axis type override. Inferred from the `xKey` values when unset. */
+  xType?: XAxisType;
   /** Chart orientation @default "vertical" */
   orientation?: Orientation;
   /** Chart height in pixels. Defaults to filling its parent (see `chartSizeStyle`). */
@@ -207,6 +210,7 @@ export function BaseChart({
   chartType,
   xKey,
   yKey,
+  xType,
   orientation,
   height,
   title,
@@ -280,13 +284,20 @@ export function BaseChart({
     () =>
       chartType === "heatmap"
         ? normalizeHeatmapData(data, xKey, yAxisKey, yKey)
-        : normalizeChartData(data, xKey, yKey, orientation),
-    [data, xKey, yKey, yAxisKey, orientation, chartType],
+        : normalizeChartData(data, xKey, yKey, orientation, { xType }),
+    [data, xKey, yKey, yAxisKey, orientation, chartType, xType],
   );
 
   // Memoize option building
   const option = useMemo(() => {
-    const { xData, yFields, xField, chartType: detectedChartType } = normalized;
+    const {
+      xData,
+      yFields,
+      xField,
+      chartType: detectedChartType,
+      xAxisType,
+    } = normalized;
+    const isValueX = xAxisType === "value";
 
     if (xData.length === 0) return null;
 
@@ -316,6 +327,7 @@ export function BaseChart({
       !isHeatmap &&
       (orientation === "horizontal" ||
         (detectedChartType === "categorical" &&
+          !isValueX &&
           !orientation &&
           chartType === "bar"));
     const isTimeSeries =
@@ -359,6 +371,7 @@ export function BaseChart({
         ...baseCtx,
         chartType,
         isTimeSeries,
+        isValueX: isValueX && !isHorizontal,
         stacked,
         smooth,
         showSymbol,
