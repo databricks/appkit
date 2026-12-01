@@ -253,7 +253,12 @@ function heatmapScale(
     const extent = Math.max(Math.abs(dataMin), Math.abs(dataMax));
     return { min: -extent, max: extent };
   }
-  return { min: min ?? dataMin, max: max ?? dataMax };
+  const lo = min ?? dataMin;
+  const hi = max ?? dataMax;
+  // A zero-width range (all values equal, or min equal to max) gives a
+  // degenerate scale; widen it by 1 each way so cells take the middle color.
+  if (lo === hi) return { min: lo - 1, max: hi + 1 };
+  return { min: lo, max: hi };
 }
 
 /**
@@ -500,7 +505,13 @@ export function BaseChart({
   const smooth = smoothProp ?? !v3;
   const sizeStyle = chartSizeStyle(height, { className, defaults });
   // Determine the appropriate color palette based on chart type
-  const resolvedPalette = colorPalette ?? getDefaultPalette(chartType);
+  // A heatmap's scale is a ramp; a categorical palette made it a rainbow
+  // with no order, so heatmaps use the sequential palette instead.
+  const heatmapCategorical =
+    chartType === "heatmap" && colorPalette === "categorical";
+  const resolvedPalette = heatmapCategorical
+    ? "sequential"
+    : (colorPalette ?? getDefaultPalette(chartType));
   const themeColors = useThemeColors(resolvedPalette);
   // Theme tokens such as var(--chart-cat-1) are resolved before ECharts.
   const resolvedCustomColors = useResolvedColors(customColors);
@@ -712,6 +723,14 @@ export function BaseChart({
       );
     }
   }, [chartType, symbolSize]);
+
+  useEffect(() => {
+    if (heatmapCategorical) {
+      console.warn(
+        '[appkit-ui] heatmap: colorPalette="categorical" has no order, so it can\'t show low to high; the sequential palette is used. Use "diverging" for values around a midpoint.',
+      );
+    }
+  }, [heatmapCategorical]);
 
   // A pie shows one measure, and repeated slice names share a legend entry.
   const pieWarning = useMemo(() => {
