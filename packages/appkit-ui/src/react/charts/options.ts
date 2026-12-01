@@ -541,7 +541,10 @@ export function buildCartesianOption(
       // when the chart is interactive. No effect on non-line series.
       triggerLineEvent: isLineLike && interactive ? true : undefined,
       areaStyle: chartType === "area" ? { opacity: 0.3 } : undefined,
-      stack: stacked && chartType === "area" ? "total" : undefined,
+      stack:
+        stacked && (chartType === "area" || chartType === "bar")
+          ? "total"
+          : undefined,
       itemStyle:
         chartType === "bar" ? { borderRadius: [4, 4, 0, 0] } : undefined,
       color: ctx.colors[idx % ctx.colors.length],
