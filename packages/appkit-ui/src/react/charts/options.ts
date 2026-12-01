@@ -34,6 +34,8 @@ export interface OptionBuilderContext {
   xDateOnly?: boolean;
   /** Build with the `defaults="v3"` defaults. */
   v3?: boolean;
+  /** Measured chart width in px, when known. Sizes axis labels. */
+  chartWidth?: number;
 }
 
 export interface CartesianContext extends OptionBuilderContext {
@@ -91,6 +93,48 @@ function mergeAxisLabel(
     ...axisCommon(ui),
     axisLabel: { color: ui.axisLabel, ...axisLabel },
   };
+}
+
+/** Share of the chart width the plot area of a vertical category axis gets. */
+const PLOT_WIDTH_SHARE = 0.8;
+/** Narrowest slot an upright category label gets before labels rotate. */
+const MIN_UPRIGHT_LABEL_WIDTH = 48;
+/** Width a rotated category label is truncated to. */
+const ROTATED_LABEL_WIDTH = 90;
+
+/**
+ * Axis label settings for a category axis along x. With a measured chart
+ * width, every label is drawn and truncated (with an ellipsis) to the space it
+ * has, rotating when the slots get too narrow. Without one (server render,
+ * tests), labels are cut at a fixed character count as before.
+ */
+function categoryXAxisLabel(
+  ctx: OptionBuilderContext,
+  count: number,
+  fallbackChars: number,
+): Record<string, unknown> {
+  if (!ctx.chartWidth || count === 0) {
+    return {
+      rotate: count > 10 ? 45 : 0,
+      formatter: (v: string) => truncateLabel(String(v), fallbackChars),
+    };
+  }
+  const slot = (ctx.chartWidth * PLOT_WIDTH_SHARE) / count;
+  if (slot >= MIN_UPRIGHT_LABEL_WIDTH) {
+    return { interval: 0, width: Math.floor(slot - 8), overflow: "truncate" };
+  }
+  return {
+    interval: slot >= 14 ? 0 : "auto",
+    rotate: 45,
+    width: ROTATED_LABEL_WIDTH,
+    overflow: "truncate",
+  };
+}
+
+/** Width a category label along y (horizontal bars, heatmap rows) gets. */
+function categoryYLabelWidth(ctx: OptionBuilderContext): number {
+  if (!ctx.chartWidth) return 100;
+  return Math.round(Math.min(220, Math.max(60, ctx.chartWidth * 0.3)));
 }
 
 function legendTextStyle(ui: ChartUITokens) {
@@ -293,12 +337,18 @@ export function buildHorizontalBarOption(
       // largest first.
       ...(ctx.v3 ? { inverse: true } : {}),
       ...mergeAxisLabel(ui, {
-        width: 100,
+        width: categoryYLabelWidth(ctx),
         overflow: "truncate",
-        formatter: ctx.xIsTime
-          ? (value: string) =>
-              formatTimeLabel(Number(value), ctx.xDateOnly === true)
-          : (value: string) => truncateLabel(String(value)),
+        // With a measured width ECharts truncates to `width`; otherwise cut
+        // at a character count.
+        ...(ctx.xIsTime
+          ? {
+              formatter: (value: string) =>
+                formatTimeLabel(Number(value), ctx.xDateOnly === true),
+            }
+          : ctx.chartWidth
+            ? {}
+            : { formatter: (value: string) => truncateLabel(String(value)) }),
       }),
       // Dates on a category axis: format the tooltip header the same way.
       ...(ctx.xIsTime
@@ -377,18 +427,18 @@ export function buildHeatmapOption(
       type: "category",
       data: ctx.xData,
       splitArea: { show: true },
-      ...mergeAxisLabel(ui, {
-        rotate: ctx.xData.length > 10 ? 45 : 0,
-        formatter: (v: string) => truncateLabel(String(v), 10),
-      }),
+      ...mergeAxisLabel(ui, categoryXAxisLabel(ctx, ctx.xData.length, 10)),
     },
     yAxis: {
       type: "category",
       data: ctx.yAxisData,
       splitArea: { show: true },
-      ...mergeAxisLabel(ui, {
-        formatter: (v: string) => truncateLabel(String(v), 12),
-      }),
+      ...mergeAxisLabel(
+        ui,
+        ctx.chartWidth
+          ? { width: categoryYLabelWidth(ctx), overflow: "truncate" }
+          : { formatter: (v: string) => truncateLabel(String(v), 12) },
+      ),
     },
     visualMap: {
       min: ctx.min,
@@ -514,10 +564,7 @@ export function buildCartesianOption(
         ui,
         isScatter || isValueX || isTimeSeries
           ? { show: true }
-          : {
-              rotate: ctx.xData.length > 10 ? 45 : 0,
-              formatter: (v: string) => truncateLabel(String(v), 10),
-            },
+          : categoryXAxisLabel(ctx, ctx.xData.length, 10),
       ),
     },
     yAxis: {

@@ -26,7 +26,7 @@ import {
 import * as echarts from "echarts/core";
 import { LegacyGridContainLabel } from "echarts/features";
 import { CanvasRenderer } from "echarts/renderers";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { chartSizeStyle } from "./constants";
 import {
@@ -301,6 +301,12 @@ export function BaseChart({
   // Store ECharts instance directly to avoid stale ref issues on unmount
   const echartsInstanceRef = useRef<ECharts | null>(null);
 
+  // The chart's width, rounded to 10 px, so axis labels can be truncated to
+  // the space they have. Unknown until mounted (and where ResizeObserver is
+  // missing), in which case labels are cut at a character count.
+  const [chartWidth, setChartWidth] = useState<number>();
+  const resizeObserverRef = useRef<ResizeObserver | null>(null);
+
   // Callback ref pattern: captures the ECharts instance when ReactECharts mounts
   // This ensures we always have a stable reference to the actual instance
   const chartRefCallback = useCallback((node: ReactEChartsCore | null) => {
@@ -312,9 +318,20 @@ export function BaseChart({
       echartsInstanceRef.current.dispose();
     }
 
+    resizeObserverRef.current?.disconnect();
+    resizeObserverRef.current = null;
+
     // Store the new instance
     if (node) {
       echartsInstanceRef.current = node.getEchartsInstance();
+      if (node.ele && typeof ResizeObserver !== "undefined") {
+        const observer = new ResizeObserver((entries) => {
+          const width = entries[0]?.contentRect.width ?? 0;
+          if (width > 0) setChartWidth(Math.round(width / 10) * 10);
+        });
+        observer.observe(node.ele);
+        resizeObserverRef.current = observer;
+      }
     } else {
       // Component unmounting - dispose the stored instance
       if (
@@ -410,6 +427,7 @@ export function BaseChart({
       xIsTime: detectedChartType === "timeseries",
       xDateOnly,
       v3,
+      chartWidth,
     };
     const isPie = chartType === "pie" || chartType === "donut";
     const isRadar = chartType === "radar";
@@ -501,6 +519,7 @@ export function BaseChart({
     selected,
     interactive,
     v3,
+    chartWidth,
   ]);
 
   // Heatmap data uses axis indexes; preserve labels for click results instead
