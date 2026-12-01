@@ -91,6 +91,7 @@ export function DataTable(props: DataTableProps) {
     onRowSelectionChange,
     columns,
     defaultSort,
+    toolbar = true,
     children,
     pageSize = 10,
     pageSizeOptions = [10, 25, 50, 100],
@@ -126,16 +127,21 @@ export function DataTable(props: DataTableProps) {
           return children(table);
         }
 
-        const data = table.options.data;
-
-        const defaultFilterColumn =
-          filterColumn ||
-          (data && data.length > 0
-            ? Object.keys(data[0] as Record<string, any>).find(
-                (key) =>
-                  typeof (data[0] as Record<string, any>)[key] === "string",
-              )
-            : null);
+        const showSearch =
+          toolbar !== false && (toolbar === true || toolbar.search !== false);
+        const showColumnsMenu =
+          toolbar !== false && (toolbar === true || toolbar.columns !== false);
+        // With `filterColumn`, the input filters that column; otherwise it searches every column.
+        const filterTarget = filterColumn
+          ? table.getColumn(filterColumn)
+          : undefined;
+        const searchValue = filterTarget
+          ? ((filterTarget.getFilterValue() as string) ?? "")
+          : ((table.getState().globalFilter as string) ?? "");
+        const setSearchValue = (value: string) =>
+          filterTarget
+            ? filterTarget.setFilterValue(value)
+            : table.setGlobalFilter(value);
 
         const totalRows = table.getFilteredRowModel().rows.length;
         const currentPage = table.getState().pagination.pageIndex + 1;
@@ -146,54 +152,53 @@ export function DataTable(props: DataTableProps) {
 
         return (
           <div className="w-full">
-            <div className="flex items-center py-4 gap-2">
-              {defaultFilterColumn && (
-                <Input
-                  placeholder={
-                    filterPlaceholder ||
-                    `Filter by ${formatFieldLabel(defaultFilterColumn)}...`
-                  }
-                  value={
-                    (table
-                      .getColumn(defaultFilterColumn)
-                      ?.getFilterValue() as string) ?? ""
-                  }
-                  onChange={(event) =>
-                    table
-                      .getColumn(defaultFilterColumn)
-                      ?.setFilterValue(event.target.value)
-                  }
-                  className="max-w-sm"
-                />
-              )}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="outline" className="ml-auto">
-                    {finalLabels.columnsButton}{" "}
-                    <ChevronDown className="ml-2 h-4 w-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  {table
-                    .getAllColumns()
-                    .filter((column) => column.getCanHide())
-                    .map((column) => {
-                      return (
-                        <DropdownMenuCheckboxItem
-                          key={column.id}
-                          checked={column.getIsVisible()}
-                          onCheckedChange={(value) =>
-                            column.toggleVisibility(!!value)
-                          }
-                        >
-                          {(column.columnDef.meta as { label?: string })
-                            ?.label ?? formatFieldLabel(column.id)}
-                        </DropdownMenuCheckboxItem>
-                      );
-                    })}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
+            {(showSearch || showColumnsMenu) && (
+              <div className="flex items-center py-4 gap-2">
+                {showSearch && (
+                  <Input
+                    placeholder={
+                      filterPlaceholder ||
+                      (filterColumn
+                        ? `Filter by ${formatFieldLabel(filterColumn)}...`
+                        : "Search...")
+                    }
+                    aria-label={filterPlaceholder || "Search rows"}
+                    value={searchValue}
+                    onChange={(event) => setSearchValue(event.target.value)}
+                    className="max-w-sm"
+                  />
+                )}
+                {showColumnsMenu && (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="outline" className="ml-auto">
+                        {finalLabels.columnsButton}{" "}
+                        <ChevronDown className="ml-2 h-4 w-4" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      {table
+                        .getAllColumns()
+                        .filter((column) => column.getCanHide())
+                        .map((column) => {
+                          return (
+                            <DropdownMenuCheckboxItem
+                              key={column.id}
+                              checked={column.getIsVisible()}
+                              onCheckedChange={(value) =>
+                                column.toggleVisibility(!!value)
+                              }
+                            >
+                              {(column.columnDef.meta as { label?: string })
+                                ?.label ?? formatFieldLabel(column.id)}
+                            </DropdownMenuCheckboxItem>
+                          );
+                        })}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
+              </div>
+            )}
             <div className="overflow-hidden rounded-md border border-border">
               <div className="max-h-[600px] overflow-y-auto">
                 <Table>
