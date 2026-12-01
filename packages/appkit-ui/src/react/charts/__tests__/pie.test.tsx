@@ -276,3 +276,53 @@ describe("donut hole text (PIE-07)", () => {
     );
   });
 });
+
+describe("pie P2 (PIE-P2)", () => {
+  test("null and empty names are labelled, duplicates and extra yKeys warn", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { container } = render(
+      <PieChart
+        data={[
+          { seg: null, v: 1, w: 9 },
+          { seg: "", v: 2, w: 9 },
+          { seg: "Dup", v: 3, w: 9 },
+          { seg: "Dup", v: 4, w: 9 },
+        ]}
+        xKey="seg"
+        yKey={["v", "w"]}
+      />,
+    );
+    const option = await pieOption(container);
+    expect(option.series[0].data.map((d) => d.name)).toEqual([
+      "(null)",
+      "(empty)",
+      "Dup",
+      "Dup",
+    ]);
+    expect(
+      warn.mock.calls.some(([m]) => String(m).includes("first yKey")),
+    ).toBe(true);
+    warn.mockRestore();
+  });
+
+  test("inside labels contrast; legend clicks don't rescale", () => {
+    const opt = buildPieOption(
+      {
+        xData: ["a", "b"],
+        yDataMap: { v: [1, 2] },
+        yFields: ["v"],
+        colors: ["#111"],
+        showLegend: true,
+      },
+      "pie",
+      undefined,
+      true,
+      "inside",
+    ) as unknown as {
+      legend: { selectedMode: boolean };
+      series: { label: { color: string } }[];
+    };
+    expect(opt.series[0].label.color).toBe("#fff");
+    expect(opt.legend.selectedMode).toBe(false);
+  });
+});

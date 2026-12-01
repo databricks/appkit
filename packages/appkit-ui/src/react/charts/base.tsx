@@ -708,6 +708,30 @@ export function BaseChart({
     }
   }, [mixedSignStack]);
 
+  // A pie shows one measure, and repeated slice names share a legend entry.
+  const pieWarning = useMemo(() => {
+    if (chartType !== "pie" && chartType !== "donut") return null;
+    if (normalized.yFields.length > 1) {
+      return `only the first yKey ("${normalized.yFields[0]}") is drawn; ${normalized.yFields
+        .slice(1)
+        .map((f) => `"${f}"`)
+        .join(", ")} ignored.`;
+    }
+    const seen = new Set<string>();
+    for (const x of normalized.xData) {
+      const name = String(x);
+      if (seen.has(name)) {
+        return `slice name ${JSON.stringify(name)} appears more than once; the slices share one legend entry. Aggregate by name in SQL.`;
+      }
+      seen.add(name);
+    }
+    return null;
+  }, [chartType, normalized]);
+  useEffect(() => {
+    if (pieWarning)
+      console.warn(`[appkit-ui] ${chartType} chart: ${pieWarning}`);
+  }, [pieWarning, chartType]);
+
   // Long rows without a seriesKey draw a sawtooth; say how to fix it.
   const repeatedX = useMemo(() => {
     if (seriesKey || !["bar", "line", "area"].includes(chartType)) return null;
