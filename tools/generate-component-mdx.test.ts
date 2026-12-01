@@ -34,5 +34,8 @@ describe("generated chart docs", () => {
     expect(page).toContain("### Props");
     expect(page).toContain("| `queryKey` |");
     expect(page).toContain("| `data` |");
+    // The package has no root export (see package.json "exports").
+    expect(page).toContain("from '@databricks/appkit-ui/react'");
+    expect(page).not.toContain("from '@databricks/appkit-ui';");
   });
 });
