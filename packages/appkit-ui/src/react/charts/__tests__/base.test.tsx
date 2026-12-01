@@ -595,3 +595,48 @@ describe("reference lines (C31)", () => {
     },
   );
 });
+
+describe("zoom (C32)", () => {
+  test("adds inside and slider zoom along x without registration errors", async () => {
+    const { container } = render(
+      <BaseChart
+        data={cartesianData}
+        chartType="line"
+        xKey="month"
+        yKey="revenue"
+        zoom
+      />,
+    );
+    await waitFor(() =>
+      expect(container.querySelector("canvas")).not.toBeNull(),
+    );
+    const root = container.querySelector("[_echarts_instance_]") as HTMLElement;
+    const option = echarts.getInstanceByDom(root)?.getOption() as {
+      dataZoom: { type: string; xAxisIndex: number[] }[];
+    };
+    expect(option.dataZoom.map((z) => z.type).sort()).toEqual([
+      "inside",
+      "slider",
+    ]);
+    expect(registrationErrors).toEqual([]);
+  });
+
+  test("no zoom by default", async () => {
+    const { container } = render(
+      <BaseChart
+        data={cartesianData}
+        chartType="line"
+        xKey="month"
+        yKey="revenue"
+      />,
+    );
+    await waitFor(() =>
+      expect(container.querySelector("canvas")).not.toBeNull(),
+    );
+    const root = container.querySelector("[_echarts_instance_]") as HTMLElement;
+    const option = echarts.getInstanceByDom(root)?.getOption() as {
+      dataZoom?: unknown[];
+    };
+    expect(option.dataZoom ?? []).toHaveLength(0);
+  });
+});
