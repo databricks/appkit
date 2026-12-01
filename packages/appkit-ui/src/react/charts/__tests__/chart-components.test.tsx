@@ -55,3 +55,32 @@ describe("chart-specific props (X8)", () => {
     ).toBe(true);
   });
 });
+
+describe("smooth default (C24)", () => {
+  test.each([
+    [undefined, true],
+    ["v3", false],
+  ] as const)("defaults=%s smooths: %s", async (defaults, expected) => {
+    const { container } = render(
+      <LineChart data={rows} xKey="month" yKey="revenue" defaults={defaults} />,
+    );
+    await waitFor(() => expect(chartOption(container)).toBeDefined());
+    const option = chartOption<{ series: { smooth: boolean }[] }>(container);
+    expect(option?.series[0].smooth).toBe(expected);
+  });
+
+  test("an explicit smooth wins under v3", async () => {
+    const { container } = render(
+      <LineChart
+        data={rows}
+        xKey="month"
+        yKey="revenue"
+        defaults="v3"
+        smooth
+      />,
+    );
+    await waitFor(() => expect(chartOption(container)).toBeDefined());
+    const option = chartOption<{ series: { smooth: boolean }[] }>(container);
+    expect(option?.series[0].smooth).toBe(true);
+  });
+});
