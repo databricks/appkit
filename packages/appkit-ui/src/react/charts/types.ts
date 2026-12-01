@@ -293,6 +293,24 @@ interface ReferenceLineProps {
   referenceLines?: ChartReferenceLine[];
 }
 
+/** How one `yKey` is drawn in a combo chart. */
+export interface ChartSeriesConfig {
+  /** Draw this series as bars, a line or an area. Defaults to the chart type. */
+  type?: "bar" | "line" | "area";
+  /** Value axis: `"right"` adds a second y axis. @default "left" */
+  axis?: "left" | "right";
+}
+
+/** Props of charts that can mix series types and value axes (bar, line, area). */
+interface ComboProps {
+  /**
+   * Per-`yKey` series type and value axis, for combo charts and a second y
+   * axis: `series={{ margin_pct: { type: "line", axis: "right" } }}` on a
+   * BarChart draws `margin_pct` as a line against its own axis.
+   */
+  series?: Record<string, ChartSeriesConfig>;
+}
+
 /** Props of charts with a category or time axis (bar, line, area). */
 interface ZoomProps {
   /**
@@ -310,7 +328,7 @@ interface ShowValuesProps {
 
 /** Props specific to bar charts */
 export interface BarChartSpecificProps
-  extends ReferenceLineProps, ZoomProps, ShowValuesProps {
+  extends ReferenceLineProps, ZoomProps, ShowValuesProps, ComboProps {
   /**
    * Bar orientation. When unset, dates are vertical and category labels are
    * horizontal. With `defaults="v3"`: dates, numbers (such as years) and up
@@ -323,7 +341,8 @@ export interface BarChartSpecificProps
 }
 
 /** Props specific to line charts */
-export interface LineChartSpecificProps extends ReferenceLineProps, ZoomProps {
+export interface LineChartSpecificProps
+  extends ReferenceLineProps, ZoomProps, ComboProps {
   /** Chart orientation @default "vertical" */
   orientation?: Orientation;
   /** Size of the data point symbols @default 8 */
@@ -340,7 +359,8 @@ export interface LineChartSpecificProps extends ReferenceLineProps, ZoomProps {
 }
 
 /** Props specific to area charts */
-export interface AreaChartSpecificProps extends ReferenceLineProps, ZoomProps {
+export interface AreaChartSpecificProps
+  extends ReferenceLineProps, ZoomProps, ComboProps {
   /** Chart orientation @default "vertical" */
   orientation?: Orientation;
   /** Size of the data point symbols @default 8 */

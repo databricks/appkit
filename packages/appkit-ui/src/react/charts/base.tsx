@@ -55,6 +55,7 @@ import type {
   ChartData,
   ChartDefaults,
   ChartReferenceLine,
+  ChartSeriesConfig,
   ChartType,
   ChartValueFormatter,
   Orientation,
@@ -268,6 +269,8 @@ export interface BaseChartProps {
   zoom?: boolean;
   /** Label each bar or scatter point with its value. */
   showValues?: boolean;
+  /** Per-`yKey` series type and value axis (bar, line, area). */
+  series?: Record<string, ChartSeriesConfig>;
 }
 
 // ============================================================================
@@ -312,6 +315,7 @@ export function BaseChart({
   referenceLines,
   zoom = false,
   showValues = false,
+  series: seriesConfig,
 }: BaseChartProps) {
   const v3 = defaults === "v3";
   // v3: straight lines. Smoothing invents values between points (a one-day
@@ -481,6 +485,7 @@ export function BaseChart({
       referenceLines,
       zoom,
       showValues,
+      seriesConfig,
     };
     const isPie = chartType === "pie" || chartType === "donut";
     const isRadar = chartType === "radar";
@@ -576,6 +581,7 @@ export function BaseChart({
     referenceLines,
     zoom,
     showValues,
+    seriesConfig,
   ]);
 
   // Heatmap data uses axis indexes; preserve labels for click results instead
