@@ -719,8 +719,18 @@ describe("buildRadarOption", () => {
     });
     const opt = asOption(buildRadarOption(ctx, true));
 
-    // Max should be 50 * 1.2 = 60
-    expect(opt.radar?.indicator[0].max).toBe(60);
+    // One scale: the largest value rounded up to a nice number.
+    expect(opt.radar?.indicator.map((i) => i.max)).toEqual([50, 50, 50]);
+  });
+
+  test("gives each spoke its own rim when metric scales differ (C20)", () => {
+    const ctx = createBaseContext({
+      xData: ["revenue", "nps", "uptime"],
+      yDataMap: { value: [5400, 72, 0.99] },
+    });
+    const opt = asOption(buildRadarOption(ctx, true));
+
+    expect(opt.radar?.indicator.map((i) => i.max)).toEqual([6000, 80, 1]);
   });
 
   test("shows area fill when showArea=true", () => {
