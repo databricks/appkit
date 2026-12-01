@@ -6,8 +6,8 @@ import type { LineChartProps } from "../types";
  *
  * **Important:** This component uses Apache ECharts architecture. Configure it via props, not by passing child components.
  *
- * **Best Practice:** Use the built-in data fetching by passing `queryKey` and `parameters` props instead of pre-fetching data with `useAnalyticsQuery`.
- *
- * Supports both query mode (queryKey + parameters) and data mode (static data).
+ * **Data:** pass `queryKey` (and `parameters`) when the chart owns its query. Pass `data={rows}` when several
+ * elements share one result (a KPI, a chart and a table fed by one `useAnalyticsQuery`), or for stub rows while
+ * the UI is built first; add `loading` and `error` so the chart shows those states in its box.
  */
 export const LineChart = createChart<LineChartProps>("line", "LineChart");

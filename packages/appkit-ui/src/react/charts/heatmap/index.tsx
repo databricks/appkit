@@ -6,14 +6,14 @@ import type { HeatmapChartProps } from "../types";
  *
  * **Important:** This component uses Apache ECharts architecture. Configure it via props, not by passing child components.
  *
- * **Best Practice:** Use the built-in data fetching by passing `queryKey` and `parameters` props instead of pre-fetching data with `useAnalyticsQuery`.
+ * **Data:** pass `queryKey` (and `parameters`) when the chart owns its query. Pass `data={rows}` when several
+ * elements share one result (a KPI, a chart and a table fed by one `useAnalyticsQuery`), or for stub rows while
+ * the UI is built first; add `loading` and `error` so the chart shows those states in its box.
  *
  * Data should be in "long format" with three fields:
- * - xKey: X-axis category (columns)
- * - yAxisKey: Y-axis category (rows)
- * - yKey: The numeric value for each cell
- *
- * Supports both query mode (queryKey + parameters) and data mode (static data).
+ * - columnKey (or xKey): X-axis category (columns)
+ * - rowKey (or yAxisKey): Y-axis category (rows)
+ * - valueKey (or yKey): The numeric value for each cell
  */
 export const HeatmapChart = createChart<HeatmapChartProps>(
   "heatmap",
