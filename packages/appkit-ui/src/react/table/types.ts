@@ -21,8 +21,13 @@ export interface DataTableColumn<TRow = any> {
   format?: DataTableColumnFormat | ((value: unknown, row: TRow) => string);
   /** Text alignment. Defaults to right for numbers, left otherwise. */
   align?: "left" | "center" | "right";
-  /** Column width in pixels. */
+  /** Column width in pixels. Without it the column sizes to its content. */
   width?: number;
+  /**
+   * Cut long text to one line with an ellipsis; the full text is in the tooltip. `true` caps the cell at 240 px,
+   * a number at that many pixels.
+   */
+  truncate?: boolean | number;
   /** Custom cell content (links, badges, actions). Overrides `format`. */
   cell?: (value: unknown, row: TRow) => React.ReactNode;
 }
