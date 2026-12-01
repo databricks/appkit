@@ -68,9 +68,11 @@ const CHART_PROPS: Record<ChartType, readonly string[]> = {
     "orientation",
     "stacked",
     "referenceLines",
+    "zoom",
   ]),
   line: allKeys<LineChartSpecificProps>()([
     "referenceLines",
+    "zoom",
     "symbolSize",
     "showSymbol",
     "smooth",
@@ -78,6 +80,7 @@ const CHART_PROPS: Record<ChartType, readonly string[]> = {
   ]),
   area: allKeys<AreaChartSpecificProps>()([
     "referenceLines",
+    "zoom",
     "symbolSize",
     "showSymbol",
     "smooth",

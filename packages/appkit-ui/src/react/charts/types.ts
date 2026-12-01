@@ -299,8 +299,17 @@ interface ReferenceLineProps {
   referenceLines?: ChartReferenceLine[];
 }
 
+/** Props of charts with a category or time axis (bar, line, area). */
+interface ZoomProps {
+  /**
+   * Zoom along the category or time axis: mouse wheel and drag in the plot,
+   * plus a slider. Use it for long series. @default false
+   */
+  zoom?: boolean;
+}
+
 /** Props specific to bar charts */
-export interface BarChartSpecificProps extends ReferenceLineProps {
+export interface BarChartSpecificProps extends ReferenceLineProps, ZoomProps {
   /**
    * Bar orientation. When unset, dates are vertical and category labels are
    * horizontal. With `defaults="v3"`: dates, numbers (such as years) and up
@@ -313,7 +322,7 @@ export interface BarChartSpecificProps extends ReferenceLineProps {
 }
 
 /** Props specific to line charts */
-export interface LineChartSpecificProps extends ReferenceLineProps {
+export interface LineChartSpecificProps extends ReferenceLineProps, ZoomProps {
   /** Size of the data point symbols @default 8 */
   symbolSize?: number;
   /** Show data point symbols @default false */
@@ -328,7 +337,7 @@ export interface LineChartSpecificProps extends ReferenceLineProps {
 }
 
 /** Props specific to area charts */
-export interface AreaChartSpecificProps extends ReferenceLineProps {
+export interface AreaChartSpecificProps extends ReferenceLineProps, ZoomProps {
   /** Size of the data point symbols @default 8 */
   symbolSize?: number;
   /** Show data point symbols @default false */

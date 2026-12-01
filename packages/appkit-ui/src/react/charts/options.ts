@@ -42,6 +42,8 @@ export interface OptionBuilderContext {
   chartWidth?: number;
   /** Target or reference lines at values of the value axis. */
   referenceLines?: ChartReferenceLine[];
+  /** Add zoom (wheel/drag plus a slider) along the category or time axis. */
+  zoom?: boolean;
 }
 
 export interface CartesianContext extends OptionBuilderContext {
@@ -329,11 +331,12 @@ export function buildHorizontalBarOption(
       ctx.showLegend && hasMultipleSeries
         ? { top: "bottom", ...legendTextStyle(ui) }
         : undefined,
+    ...(ctx.zoom ? { dataZoom: zoomComponents("y") } : {}),
     // Pixel margins, with the label space reserved by containLabel: the old
     // fixed 20% left and 5% bottom clipped long labels and the value ticks.
     grid: {
       left: 8,
-      right: 24,
+      right: ctx.zoom ? 24 + ZOOM_SLIDER_SIZE + 8 : 24,
       top: ctx.title ? 40 : 12,
       bottom: ctx.showLegend && hasMultipleSeries ? 40 : 8,
       containLabel: true,
@@ -581,6 +584,25 @@ function singleDateRange(
   return { min: timestamp - pad, max: timestamp + pad };
 }
 
+/** Height (or width, on horizontal bars) of the zoom slider, in px. */
+const ZOOM_SLIDER_SIZE = 18;
+
+/**
+ * Zoom components for the category or time axis: wheel and drag inside the
+ * plot, plus a slider along the bottom (or the right edge of horizontal bars).
+ */
+function zoomComponents(axis: "x" | "y"): Record<string, unknown>[] {
+  const axisIndex = axis === "x" ? { xAxisIndex: 0 } : { yAxisIndex: 0 };
+  const slider =
+    axis === "x"
+      ? { bottom: 4, height: ZOOM_SLIDER_SIZE }
+      : { right: 4, width: ZOOM_SLIDER_SIZE, orient: "vertical" };
+  return [
+    { type: "inside", ...axisIndex },
+    { type: "slider", ...axisIndex, ...slider },
+  ];
+}
+
 /**
  * Reference lines as an ECharts `markLine` on the first series, at values of
  * the value axis (`yAxis`, or `xAxis` on horizontal bars).
@@ -668,6 +690,8 @@ export function buildCartesianOption(
   // collide ("2026" over "2") and the last label is dropped.
   const isTimeBar = chartType === "bar" && isTimeSeries;
   const isTimeAxis = isTimeSeries && !isTimeBar && !isScatter;
+  // Zoom runs along the category or time axis; scatter has none.
+  const zoom = ctx.zoom === true && !isScatter;
   const dateLabel = (value: string | number) =>
     formatTimeLabel(Number(value), ctx.xDateOnly === true);
 
@@ -681,13 +705,23 @@ export function buildCartesianOption(
     },
     legend:
       ctx.showLegend && hasMultipleSeries
-        ? { top: "bottom", ...legendTextStyle(ui) }
+        ? zoom
+          ? { bottom: ZOOM_SLIDER_SIZE + 12, ...legendTextStyle(ui) }
+          : { top: "bottom", ...legendTextStyle(ui) }
         : undefined,
+    ...(zoom ? { dataZoom: zoomComponents("x") } : {}),
     grid: {
       left: "10%",
       right: "10%",
       top: ctx.title ? "15%" : "10%",
-      bottom: ctx.showLegend && hasMultipleSeries ? "20%" : "15%",
+      // With zoom, room for the slider (and the legend above it).
+      bottom: zoom
+        ? ctx.showLegend && hasMultipleSeries
+          ? ZOOM_SLIDER_SIZE + 52
+          : ZOOM_SLIDER_SIZE + 20
+        : ctx.showLegend && hasMultipleSeries
+          ? "20%"
+          : "15%",
       containLabel: true,
     },
     xAxis: {

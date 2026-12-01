@@ -17,6 +17,7 @@ import {
   ScatterChart,
 } from "echarts/charts";
 import {
+  DataZoomComponent,
   GridComponent,
   LegendComponent,
   MarkLineComponent,
@@ -96,6 +97,7 @@ echarts.use([
   GridComponent, // `grid` / `xAxis` / `yAxis`
   VisualMapComponent, // `visualMap` (heatmap color scale)
   MarkLineComponent, // `markLine` (referenceLines)
+  DataZoomComponent, // `dataZoom` inside + slider (zoom)
   // Features
   LegacyGridContainLabel, // `grid.containLabel` (cartesian option builder)
   // Renderer (BaseChart always renders with `renderer: "canvas"`)
@@ -230,7 +232,7 @@ export interface BaseChartProps {
    * Additional ECharts options to merge.
    *
    * Only the built-in feature set is registered by this package, so options
-   * referencing extra ECharts features (`toolbox`, `dataZoom`,
+   * referencing extra ECharts features (`toolbox`, `brush`,
    * `markArea`, `graphic`, `dataset`, top-level `axisPointer`, ...) require
    * registering them in your app via `import { use } from "echarts/core"`.
    * This only works when your `echarts` resolves to the same module
@@ -262,6 +264,8 @@ export interface BaseChartProps {
   defaults?: ChartDefaults;
   /** Target or reference lines (bar, line, area, scatter). */
   referenceLines?: ChartReferenceLine[];
+  /** Zoom along the category or time axis (bar, line, area). */
+  zoom?: boolean;
 }
 
 // ============================================================================
@@ -304,6 +308,7 @@ export function BaseChart({
   selected,
   defaults,
   referenceLines,
+  zoom = false,
 }: BaseChartProps) {
   const v3 = defaults === "v3";
   // v3: straight lines. Smoothing invents values between points (a one-day
@@ -474,6 +479,7 @@ export function BaseChart({
       v3,
       chartWidth,
       referenceLines,
+      zoom,
     };
     const isPie = chartType === "pie" || chartType === "donut";
     const isRadar = chartType === "radar";
@@ -567,6 +573,7 @@ export function BaseChart({
     v3,
     chartWidth,
     referenceLines,
+    zoom,
   ]);
 
   // Heatmap data uses axis indexes; preserve labels for click results instead
