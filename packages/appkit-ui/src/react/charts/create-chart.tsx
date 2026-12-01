@@ -51,6 +51,8 @@ const SHARED_PROPS = [
   "format",
   "transformer",
   "data",
+  "loading",
+  "error",
 ];
 
 const PIE_PROPS = allKeys<PieChartSpecificProps>()([
@@ -144,6 +146,8 @@ export function createChart<TProps extends UnifiedChartProps>(
       transformer,
       // Data props
       data,
+      loading,
+      error,
       // Common props
       height,
       className,
@@ -158,6 +162,8 @@ export function createChart<TProps extends UnifiedChartProps>(
       format?: string;
       transformer?: unknown;
       data?: unknown;
+      loading?: boolean;
+      error?: string | Error | null;
       height?: number;
       className?: string;
       ariaLabel?: string;
@@ -171,6 +177,8 @@ export function createChart<TProps extends UnifiedChartProps>(
           // runtime they're the same plain objects the chart reads.
           {
             data: data as ChartData,
+            loading,
+            error,
             height,
             className,
             ariaLabel,
