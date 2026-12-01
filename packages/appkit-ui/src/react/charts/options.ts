@@ -979,6 +979,9 @@ function scatterTooltip(ctx: OptionBuilderContext, xIsTime = false) {
   };
 }
 
+/** Smallest scatter point drawn, in px. */
+const MIN_SCATTER_SYMBOL = 2;
+
 /** Point opacity for a scatter with `count` points. */
 function scatterOpacity(count: number): number {
   if (count <= 50) return 0.8;
@@ -1312,7 +1315,12 @@ export function buildCartesianOption(
 
         // Symbol size applies to line/area as well as scatter, so an interactive
         // line can present a clickable point, not just a hairline.
-        symbolSize: isScatter || ownLineLike ? symbolSize : undefined,
+        // A scatter point under 2 px is invisible (0 drew nothing).
+        symbolSize: isScatter
+          ? Math.max(MIN_SCATTER_SYMBOL, symbolSize)
+          : ownLineLike
+            ? symbolSize
+            : undefined,
         // Fire click events along the whole line stroke, not only on symbols,
         // when the chart is interactive. No effect on non-line series.
         triggerLineEvent: ownLineLike && interactive ? true : undefined,

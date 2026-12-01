@@ -708,6 +708,14 @@ export function BaseChart({
     }
   }, [mixedSignStack]);
 
+  useEffect(() => {
+    if (chartType === "scatter" && symbolSize < 2) {
+      console.warn(
+        `[appkit-ui] scatter chart: symbolSize ${symbolSize} is too small to see; points are drawn at 2 px.`,
+      );
+    }
+  }, [chartType, symbolSize]);
+
   // A pie shows one measure, and repeated slice names share a legend entry.
   const pieWarning = useMemo(() => {
     if (chartType !== "pie" && chartType !== "donut") return null;
