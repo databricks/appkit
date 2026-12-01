@@ -59,3 +59,34 @@ describe("rim value (RAD-02)", () => {
     expect(opt.radar.indicator.map((i) => i.max)).toEqual([10, 5]);
   });
 });
+
+describe("values a radar can't draw (RAD-04)", () => {
+  test("negative values show an error", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { getByRole } = render(
+      <RadarChart
+        data={[
+          { metric: "a", v: -3 },
+          { metric: "b", v: -1 },
+        ]}
+        xKey="metric"
+        yKey="v"
+      />,
+    );
+    expect(getByRole("alert").textContent).toContain("negative");
+  });
+
+  test("all zeros show the empty state", () => {
+    const { getByText } = render(
+      <RadarChart
+        data={[
+          { metric: "a", v: 0 },
+          { metric: "b", v: 0 },
+        ]}
+        xKey="metric"
+        yKey="v"
+      />,
+    );
+    expect(getByText("No data")).toBeTruthy();
+  });
+});
