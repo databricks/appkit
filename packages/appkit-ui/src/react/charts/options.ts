@@ -41,6 +41,8 @@ export interface OptionBuilderContext {
   v3?: boolean;
   /** Measured chart width in px, when known. Sizes axis labels. */
   chartWidth?: number;
+  /** Measured chart height in px, when known. */
+  chartHeight?: number;
   /** Target or reference lines at values of the value axis. */
   referenceLines?: ChartReferenceLine[];
   /** Add zoom (wheel/drag plus a slider) along the category or time axis. */
@@ -294,6 +296,60 @@ function v3Slices(slices: PieSlice[]): PieSlice[] {
   return [...head, { name: "Other", value: other }];
 }
 
+/** Below this width (px) the pie legend moves under the pie. */
+const PIE_SIDE_LEGEND_MIN_WIDTH = 360;
+/** Share of the chart width a side legend may take. */
+const PIE_SIDE_LEGEND_SHARE = 0.3;
+
+/**
+ * Where the pie and its legend go. A side legend gets at most 30% of the
+ * width (names are truncated to fit) and the pie is centred in the rest; on a
+ * narrow or tall chart the legend goes underneath. Without a legend the pie is
+ * centred. Before the chart is measured, the old layout (legend left, pie at
+ * 60%) is kept, with names truncated at 120 px.
+ */
+function pieLayout(ctx: OptionBuilderContext): {
+  center: [string, string];
+  legendAtBottom: boolean;
+  legendTextWidth: number;
+} {
+  const width = ctx.chartWidth;
+  const height = ctx.chartHeight;
+  if (!ctx.showLegend) {
+    return {
+      center: ["50%", "50%"],
+      legendAtBottom: false,
+      legendTextWidth: 0,
+    };
+  }
+  const narrow =
+    width !== undefined &&
+    (width < PIE_SIDE_LEGEND_MIN_WIDTH ||
+      (height !== undefined && width < height * 1.2));
+  if (ctx.v3 || narrow) {
+    return {
+      center: ["50%", "44%"],
+      legendAtBottom: true,
+      legendTextWidth: width ? Math.max(60, Math.floor(width * 0.4)) : 160,
+    };
+  }
+  if (width === undefined) {
+    return {
+      center: ["60%", "50%"],
+      legendAtBottom: false,
+      legendTextWidth: 120,
+    };
+  }
+  const legendWidth = Math.floor(width * PIE_SIDE_LEGEND_SHARE);
+  const centerX = (legendWidth + (width - legendWidth) / 2) / width;
+  return {
+    center: [`${Math.round(centerX * 100)}%`, "50%"],
+    legendAtBottom: false,
+    // Swatch and gap take about 30 px.
+    legendTextWidth: Math.max(40, legendWidth - 30),
+  };
+}
+
 /** Pie or donut extras beyond the shared props. */
 interface PieOptionExtras {
   /** Text in the donut hole; `true` shows the formatted total. */
@@ -350,11 +406,8 @@ export function buildPieOption(
       : undefined;
 
   const base = buildBaseOption(ctx);
-  const center = ctx.v3
-    ? ctx.showLegend
-      ? ["50%", "44%"]
-      : ["50%", "50%"]
-    : ["60%", "50%"];
+  const layout = pieLayout(ctx);
+  const center = layout.center;
 
   return {
     ...base,
@@ -389,21 +442,19 @@ export function buildPieOption(
           : "{b}: {c} ({d}%)",
     },
     legend: ctx.showLegend
-      ? ctx.v3
-        ? {
-            type: "scroll",
-            orient: "horizontal",
-            left: "center",
-            bottom: 0,
-            formatter: v3LegendFormatter,
-            ...legendTextStyle(ui),
-          }
-        : {
-            orient: "vertical",
-            left: "left",
-            top: "middle",
-            ...legendTextStyle(ui),
-          }
+      ? {
+          type: "scroll",
+          ...(layout.legendAtBottom
+            ? { orient: "horizontal", left: "center", bottom: 0 }
+            : { orient: "vertical", left: 0, top: "middle" }),
+          ...(ctx.v3 ? { formatter: v3LegendFormatter } : {}),
+          textStyle: {
+            color: ui.axisTitle,
+            width: layout.legendTextWidth,
+            overflow: "truncate",
+          },
+          tooltip: { show: true },
+        }
       : undefined,
     series: [
       {
