@@ -358,3 +358,23 @@ describe("scatter axes and tooltip (C19)", () => {
     expect(option.yAxis.scale).toBeUndefined();
   });
 });
+
+describe("scatter point opacity (SCAT-08)", () => {
+  const opacityFor = (count: number) => {
+    const xs = Array.from({ length: count }, (_, i) => i);
+    const option = cartesian({
+      chartType: "scatter",
+      xData: xs,
+      yDataMap: { a: xs },
+      yFields: ["a"],
+    });
+    return (option.series[0].itemStyle as { opacity: number }).opacity;
+  };
+
+  test("falls as the point count grows", () => {
+    expect(opacityFor(20)).toBe(0.8);
+    expect(opacityFor(200)).toBe(0.6);
+    expect(opacityFor(2000)).toBe(0.35);
+    expect(opacityFor(10000)).toBe(0.2);
+  });
+});
