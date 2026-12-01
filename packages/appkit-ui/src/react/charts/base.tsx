@@ -189,6 +189,16 @@ function pieValueError(normalized: {
   return `yKey "${field}" has negative values (such as ${negative}). A pie shows parts of a whole; use a BarChart for values that can be negative.`;
 }
 
+/** True when a pie has nothing to draw: every value is 0, null or missing. */
+function pieIsEmpty(normalized: {
+  yFields: string[];
+  yDataMap?: Record<string, (string | number | null)[]>;
+}): boolean {
+  const field = normalized.yFields[0];
+  const values = field ? (normalized.yDataMap?.[field] ?? []) : [];
+  return !values.some((v) => v !== null && Number(v) > 0);
+}
+
 // ============================================================================
 // Bar Orientation
 // ============================================================================
@@ -473,7 +483,9 @@ export function BaseChart({
           : null),
     [keyError, chartType, isPieChart, normalized],
   );
-
+  // All-zero pies used to draw a full ring of equal "0%" slices.
+  const pieEmpty =
+    isPieChart && "yDataMap" in normalized && pieIsEmpty(normalized);
   useEffect(() => {
     if (chartError) {
       console.error(`[appkit-ui] ${chartType} chart: ${chartError}`);
@@ -725,7 +737,7 @@ export function BaseChart({
     );
   }
 
-  if (!option) {
+  if (!option || pieEmpty) {
     return (
       <div
         className="flex items-center justify-center text-muted-foreground"
