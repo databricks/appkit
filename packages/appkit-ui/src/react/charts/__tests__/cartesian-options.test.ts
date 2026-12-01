@@ -61,3 +61,71 @@ describe("horizontal bar row order (C13)", () => {
     expect(option.yAxis.inverse).toBeUndefined();
   });
 });
+
+describe("category labels sized by width (C14)", () => {
+  const labels = Array.from(
+    { length: 12 },
+    (_, i) => `Consumer Electronics ${i}`,
+  );
+  const yDataMap = { a: labels.map((_, i) => i) };
+
+  test("with a measured width every label is drawn and truncated to its slot", () => {
+    const option = cartesian({
+      xData: labels.slice(0, 5),
+      yDataMap: { a: [1, 2, 3, 4, 5] },
+      yFields: ["a"],
+      chartWidth: 800,
+    }) as unknown as { xAxis: { axisLabel: Record<string, unknown> } };
+    expect(option.xAxis.axisLabel).toMatchObject({
+      interval: 0,
+      width: 120,
+      overflow: "truncate",
+    });
+    expect(option.xAxis.axisLabel.formatter).toBeUndefined();
+  });
+
+  test("narrow slots rotate the labels", () => {
+    const option = cartesian({
+      xData: labels,
+      yDataMap,
+      yFields: ["a"],
+      chartWidth: 400,
+    }) as unknown as { xAxis: { axisLabel: Record<string, unknown> } };
+    expect(option.xAxis.axisLabel).toMatchObject({
+      rotate: 45,
+      overflow: "truncate",
+    });
+  });
+
+  test("horizontal bar labels get a share of the width", () => {
+    const option = buildHorizontalBarOption(
+      {
+        xData: labels,
+        yDataMap,
+        yFields: ["a"],
+        colors: ["#ff0000"],
+        showLegend: false,
+        chartWidth: 600,
+      },
+      false,
+    ) as { yAxis: { axisLabel: Record<string, unknown> } };
+    expect(option.yAxis.axisLabel).toMatchObject({
+      width: 180,
+      overflow: "truncate",
+    });
+    expect(option.yAxis.axisLabel.formatter).toBeUndefined();
+  });
+
+  test("without a width labels keep the character cut", () => {
+    const option = cartesian({
+      xData: labels.slice(0, 2),
+      yDataMap: { a: [1, 2] },
+      yFields: ["a"],
+    }) as unknown as {
+      xAxis: { axisLabel: { formatter: (v: string) => string } };
+    };
+    expect(option.xAxis.axisLabel.formatter("Consumer Electronics")).toBe(
+      "Consumer E...",
+    );
+  });
+});
