@@ -279,7 +279,7 @@ describe("normalizeChartData", () => {
       expect(result.yDataMap.value[2]).toBe(200.5);
     });
 
-    test("handles null x-values as empty string", () => {
+    test('labels null x-values "(null)"', () => {
       const data = [
         { name: null, value: 100 },
         { name: "B", value: 200 },
@@ -287,7 +287,7 @@ describe("normalizeChartData", () => {
 
       const result = normalizeChartData(data);
 
-      expect(result.xData[0]).toBe("");
+      expect(result.xData[0]).toBe("(null)");
       expect(result.xData[1]).toBe("B");
     });
 
