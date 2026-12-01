@@ -766,3 +766,40 @@ describe("category values are never rewritten or re-sorted (X3)", () => {
     ).toEqual(["2026-01-01", "2026-02-01"]);
   });
 });
+
+describe("seriesKey pivots long rows (C7)", () => {
+  const rows = [
+    { day: "2026-01-01", region: "east", revenue: 1 },
+    { day: "2026-01-01", region: "west", revenue: 2 },
+    { day: "2026-01-02", region: "east", revenue: 3 },
+    { day: "2026-01-02", region: "west", revenue: 4 },
+    { day: "2026-01-03", region: "east", revenue: 5 },
+  ];
+
+  test("one series per distinct seriesKey value", () => {
+    const n = normalizeChartData(rows, "day", "revenue", undefined, {
+      seriesKey: "region",
+    });
+    expect(n.chartType).toBe("timeseries");
+    expect(n.xData).toHaveLength(3);
+    expect(n.yFields).toEqual(["east", "west"]);
+    expect(n.yDataMap.east).toEqual([1, 3, 5]);
+    expect(n.yDataMap.west).toEqual([2, 4, 0]);
+  });
+
+  test("a missing combination is a gap with keepNulls", () => {
+    const n = normalizeChartData(rows, "day", "revenue", undefined, {
+      seriesKey: "region",
+      keepNulls: true,
+    });
+    expect(n.yDataMap.west).toEqual([2, 4, null]);
+  });
+
+  test("keys are auto-detected without the series column", () => {
+    const n = normalizeChartData(rows, undefined, undefined, undefined, {
+      seriesKey: "region",
+    });
+    expect(n.xField).toBe("day");
+    expect(n.yFields).toEqual(["east", "west"]);
+  });
+});

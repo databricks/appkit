@@ -318,6 +318,43 @@ export interface NormalizeOptions {
   xType?: XAxisType;
   /** Keep missing measures as `null` (a gap) instead of 0. v3 default. */
   keepNulls?: boolean;
+  /**
+   * Column whose values name the series in long rows (x, series, value). The
+   * rows are pivoted to one series per distinct value of this column.
+   */
+  seriesKey?: string;
+}
+
+/**
+ * Pivots long rows (one row per x and series) into wide rows with one column
+ * per series, in first-appearance order. Returns the wide rows and the series
+ * names, which become the y keys.
+ */
+function pivotLongRows(
+  rows: Record<string, unknown>[],
+  xKey: string,
+  seriesKey: string,
+  valueKey: string,
+): { rows: Record<string, unknown>[]; seriesNames: string[] } {
+  const byX = new Map<unknown, Record<string, unknown>>();
+  const seriesNames: string[] = [];
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const x = row[xKey];
+    const xId = x instanceof Date ? x.getTime() : x;
+    const series = String(row[seriesKey] ?? "");
+    if (!seen.has(series)) {
+      seen.add(series);
+      seriesNames.push(series);
+    }
+    let wide = byX.get(xId);
+    if (!wide) {
+      wide = { [xKey]: x };
+      byX.set(xId, wide);
+    }
+    wide[series] = row[valueKey];
+  }
+  return { rows: Array.from(byX.values()), seriesNames };
 }
 
 function isArrowTemporalField(table: Table, key: string): boolean {
@@ -337,6 +374,40 @@ export function normalizeChartData(
   orientation?: Orientation,
   opts: NormalizeOptions = {},
 ): NormalizedChartData {
+  if (opts.seriesKey) {
+    const seriesKey = opts.seriesKey;
+    const rows = (
+      isArrowTable(data) ? extractJsonFromArrow(data) : data
+    ) as Record<string, unknown>[];
+    const rest = rows.map((row) => {
+      const { [seriesKey]: _series, ...others } = row;
+      return others;
+    });
+    const detected = detectFieldsFromJson(rest, orientation);
+    const { resolvedXKey, resolvedYKeys } = resolveKeys(
+      detected,
+      rest.length > 0 ? Object.keys(rest[0]) : [],
+      xKey,
+      yKey,
+    );
+    const pivot = pivotLongRows(
+      rows,
+      resolvedXKey,
+      seriesKey,
+      resolvedYKeys[0],
+    );
+    return normalizeChartData(
+      pivot.rows,
+      resolvedXKey,
+      pivot.seriesNames,
+      orientation,
+      {
+        ...opts,
+        seriesKey: undefined,
+      },
+    );
+  }
+
   if (isArrowTable(data)) {
     const table = data as Table;
     const detected = ArrowClient.detectFieldsFromArrow(table, orientation);

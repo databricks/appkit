@@ -116,6 +116,12 @@ export interface ChartBaseProps {
   /** Y-axis field key(s). Auto-detected from schema if not provided. */
   yKey?: string | string[];
   /**
+   * Column that names the series in long rows (one row per x, series and
+   * value, as SQL returns them). With it, `yKey` is the single value column
+   * and each distinct value of `seriesKey` becomes a series.
+   */
+  seriesKey?: string;
+  /**
    * X axis type (cartesian charts). Inferred from the `xKey` values only, never
    * from column names: all dates gives `"time"`, otherwise `"category"`.
    */

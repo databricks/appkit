@@ -130,6 +130,8 @@ export interface BaseChartProps {
   yKey?: string | string[];
   /** X axis type override. Inferred from the `xKey` values when unset. */
   xType?: XAxisType;
+  /** Column naming the series in long rows. See {@link ChartBaseProps.seriesKey}. */
+  seriesKey?: string;
   /** Chart orientation @default "vertical" */
   orientation?: Orientation;
   /** Chart height in pixels. Defaults to filling its parent (see `chartSizeStyle`). */
@@ -217,6 +219,7 @@ export function BaseChart({
   xKey,
   yKey,
   xType,
+  seriesKey,
   orientation,
   height,
   title,
@@ -290,8 +293,8 @@ export function BaseChart({
 
   // A key that is not in the rows would draw a flat zero series; report it.
   const keyError = useMemo(
-    () => unknownKeysMessage(data, { xKey, yKey, yAxisKey }),
-    [data, xKey, yKey, yAxisKey],
+    () => unknownKeysMessage(data, { xKey, yKey, yAxisKey, seriesKey }),
+    [data, xKey, yKey, yAxisKey, seriesKey],
   );
   useEffect(() => {
     if (keyError) console.error(`[appkit-ui] ${chartType} chart: ${keyError}`);
@@ -314,9 +317,28 @@ export function BaseChart({
                 : undefined),
             // Scatter drops points with a missing value instead of plotting 0.
             keepNulls: v3 || chartType === "scatter",
+            seriesKey,
           }),
-    [data, xKey, yKey, yAxisKey, orientation, chartType, xType, v3],
+    [data, xKey, yKey, yAxisKey, orientation, chartType, xType, v3, seriesKey],
   );
+
+  // Long rows without a seriesKey draw a sawtooth; say how to fix it.
+  const repeatedX = useMemo(() => {
+    if (seriesKey || !["bar", "line", "area"].includes(chartType)) return null;
+    const seen = new Set<string | number>();
+    for (const x of normalized.xData) {
+      if (seen.has(x)) return x;
+      seen.add(x);
+    }
+    return null;
+  }, [normalized, seriesKey, chartType]);
+  useEffect(() => {
+    if (repeatedX !== null) {
+      console.warn(
+        `[appkit-ui] ${chartType} chart: x value ${JSON.stringify(repeatedX)} appears more than once. For long rows (x, series, value), pass seriesKey to draw one series per value.`,
+      );
+    }
+  }, [repeatedX, chartType]);
 
   // Memoize option building
   const option = useMemo(() => {

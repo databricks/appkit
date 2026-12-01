@@ -379,3 +379,39 @@ describe("date-only time axis (C6)", () => {
     );
   });
 });
+
+describe("repeated x values (C7)", () => {
+  const longRows = [
+    { day: "Mon", region: "east", revenue: 1 },
+    { day: "Mon", region: "west", revenue: 2 },
+    { day: "Tue", region: "east", revenue: 3 },
+  ];
+
+  test("warns and points at seriesKey", () => {
+    render(
+      <BaseChart data={longRows} chartType="line" xKey="day" yKey="revenue" />,
+    );
+    expect(
+      vi
+        .mocked(console.warn)
+        .mock.calls.some((c) => String(c[0]).includes("pass seriesKey")),
+    ).toBe(true);
+  });
+
+  test("no warning with seriesKey", () => {
+    render(
+      <BaseChart
+        data={longRows}
+        chartType="line"
+        xKey="day"
+        yKey="revenue"
+        seriesKey="region"
+      />,
+    );
+    expect(
+      vi
+        .mocked(console.warn)
+        .mock.calls.some((c) => String(c[0]).includes("pass seriesKey")),
+    ).toBe(false);
+  });
+});
