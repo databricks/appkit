@@ -355,7 +355,7 @@ export function BaseChart({
   symbolSize = 8,
   showArea = true,
   innerRadius = 0,
-  showLabels = true,
+  showLabels: showLabelsProp,
   labelPosition = "outside",
   yAxisKey,
   min,
@@ -372,6 +372,10 @@ export function BaseChart({
   series: seriesConfig,
 }: BaseChartProps) {
   const v3 = defaults === "v3";
+  // v3 pies and donuts carry name, value and share in the legend instead of
+  // slice labels, which overlap and get cut.
+  const showLabels =
+    showLabelsProp ?? !(v3 && (chartType === "pie" || chartType === "donut"));
   // v3: straight lines. Smoothing invents values between points (a one-day
   // spike draws as a bell weeks wide).
   const smooth = smoothProp ?? !v3;
