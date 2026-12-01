@@ -341,6 +341,8 @@ export function BaseChart({
       xField,
       ui,
       valueFormatter,
+      xIsTime: detectedChartType === "timeseries",
+      xDateOnly,
     };
     const isPie = chartType === "pie" || chartType === "donut";
     const isRadar = chartType === "radar";
@@ -395,7 +397,6 @@ export function BaseChart({
         chartType,
         isTimeSeries,
         isValueX: isValueX && !isHorizontal,
-        xDateOnly,
         stacked,
         smooth,
         connectNulls,

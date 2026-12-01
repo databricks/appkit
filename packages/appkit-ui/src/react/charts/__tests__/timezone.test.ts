@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { normalizeChartData } from "../normalize";
-import { buildCartesianOption } from "../options";
+import { buildCartesianOption, buildHorizontalBarOption } from "../options";
 import { formatLocalDate, toChronologicalValue } from "../utils";
 
 // Run as a viewer west of UTC, where a UTC-midnight DATE is the previous day.
@@ -92,5 +92,56 @@ describe("one timezone rule (X7)", () => {
     expect(toChronologicalValue("2026-01-01T00:00:00+02:00")).toBe(
       Date.UTC(2025, 11, 31, 22),
     );
+  });
+});
+
+describe("dates on category axes (C10)", () => {
+  test("JS Date objects are time values, not category strings", () => {
+    const n = normalizeChartData(
+      [
+        { day: new Date(2026, 0, 2), v: 2 },
+        { day: new Date(2026, 0, 1), v: 1 },
+      ],
+      "day",
+      "v",
+    );
+    expect(n.chartType).toBe("timeseries");
+    expect(n.xData).toEqual([
+      new Date(2026, 0, 1).getTime(),
+      new Date(2026, 0, 2).getTime(),
+    ]);
+  });
+
+  test("horizontal bars with a date xKey label dates, not epoch milliseconds", () => {
+    const n = normalizeChartData(
+      [
+        { day: "2026-01-01", v: 1 },
+        { day: "2026-01-02", v: 2 },
+      ],
+      "day",
+      "v",
+      "horizontal",
+    );
+    const opt = buildHorizontalBarOption(
+      {
+        ...n,
+        colors: ["#000"],
+        showLegend: false,
+        xIsTime: n.chartType === "timeseries",
+        xDateOnly: n.xDateOnly,
+      },
+      false,
+    ) as {
+      yAxis: {
+        axisLabel: { formatter: (v: string) => string };
+        axisPointer: { label: { formatter: (p: { value: number }) => string } };
+      };
+    };
+    expect(opt.yAxis.axisLabel.formatter(String(n.xData[0]))).toBe(
+      "2026-01-01",
+    );
+    expect(
+      opt.yAxis.axisPointer.label.formatter({ value: n.xData[1] as number }),
+    ).toBe("2026-01-02");
   });
 });

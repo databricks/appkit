@@ -10,6 +10,7 @@ import {
   escapeHtml,
   formatLabel,
   formatLocalDate,
+  formatTimeLabel,
   truncateLabel,
 } from "./utils";
 
@@ -27,6 +28,10 @@ export interface OptionBuilderContext {
   xField?: string;
   ui?: ChartUITokens;
   valueFormatter?: ChartValueFormatter;
+  /** x holds timestamps drawn on a category axis (horizontal bars). */
+  xIsTime?: boolean;
+  /** x holds DATE values (no time of day). */
+  xDateOnly?: boolean;
 }
 
 export interface CartesianContext extends OptionBuilderContext {
@@ -34,8 +39,6 @@ export interface CartesianContext extends OptionBuilderContext {
   isTimeSeries: boolean;
   /** Plot x on a numeric value axis (`xType="value"`). */
   isValueX?: boolean;
-  /** x holds DATE values: show dates without a time of day. */
-  xDateOnly?: boolean;
   stacked: boolean;
   smooth: boolean;
   /** Draw line/area across `null` values instead of leaving a gap. */
@@ -287,8 +290,22 @@ export function buildHorizontalBarOption(
       ...mergeAxisLabel(ui, {
         width: 100,
         overflow: "truncate",
-        formatter: (value: string) => truncateLabel(String(value)),
+        formatter: ctx.xIsTime
+          ? (value: string) =>
+              formatTimeLabel(Number(value), ctx.xDateOnly === true)
+          : (value: string) => truncateLabel(String(value)),
       }),
+      // Dates on a category axis: format the tooltip header the same way.
+      ...(ctx.xIsTime
+        ? {
+            axisPointer: {
+              label: {
+                formatter: (params: { value: string | number }) =>
+                  formatTimeLabel(Number(params.value), ctx.xDateOnly === true),
+              },
+            },
+          }
+        : {}),
     },
     series: ctx.yFields.map((key, idx) => ({
       name: formatLabel(key),

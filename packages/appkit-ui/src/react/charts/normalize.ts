@@ -73,7 +73,7 @@ function inferXType(values: readonly unknown[]): XAxisType {
   for (const value of values) {
     if (isMissing(value)) continue;
     present++;
-    if (!isDateString(value)) return "category";
+    if (!(value instanceof Date) && !isDateString(value)) return "category";
   }
   return present > 0 ? "time" : "category";
 }
@@ -180,6 +180,10 @@ function jsonValueToChartValue(
   }
   if (typeof value === "bigint") {
     return Number(value);
+  }
+  if (value instanceof Date) {
+    // A JS Date is a time value, never a "Wed Dec 31 ..." category string.
+    return value.getTime();
   }
   if (typeof value === "string") {
     if (isDateField) {

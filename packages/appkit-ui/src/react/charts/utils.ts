@@ -335,6 +335,21 @@ export function isDateOnlyColumn(values: readonly unknown[]): boolean {
   return present > 0;
 }
 
+/**
+ * Formats a timestamp for a category-axis label: the date, plus `HH:mm` when
+ * the data has a time of day.
+ */
+export function formatTimeLabel(timestamp: number, dateOnly: boolean): string {
+  const day = formatLocalDate(timestamp);
+  if (dateOnly) return day;
+  const d = new Date(timestamp);
+  if (d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() === 0) {
+    return day;
+  }
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${day} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 /** Formats a timestamp as a local calendar date, `YYYY-MM-DD`. */
 export function formatLocalDate(timestamp: number): string {
   const d = new Date(timestamp);
