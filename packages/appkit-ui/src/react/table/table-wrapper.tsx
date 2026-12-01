@@ -16,13 +16,10 @@ import { ArrowUpDown } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { useAnalyticsQuery } from "..";
-import {
-  formatChartValue,
-  formatFieldLabel,
-  SAFE_KEY_REGEX,
-} from "../lib/format";
+import { formatFieldLabel, SAFE_KEY_REGEX } from "../lib/format";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
+import { formatCell, inferColumnKind } from "./cell-format";
 import { EmptyState } from "./empty";
 import { ErrorState } from "./error";
 import { LoadingSkeleton } from "./loading";
@@ -112,6 +109,9 @@ export function TableWrapper<TRaw = any, TProcessed = any>(
       .filter((key) => SAFE_KEY_REGEX.test(key))
       .map((key) => {
         const formattedLabel = formatFieldLabel(key);
+        const kind = inferColumnKind(
+          processedData.map((row) => (row as Record<string, unknown>)[key]),
+        );
         return {
           accessorKey: key,
           header: ({ column }: { column: Column<TProcessed> }) => {
@@ -129,15 +129,16 @@ export function TableWrapper<TRaw = any, TProcessed = any>(
             );
           },
           cell: ({ row }: { row: Row<TProcessed> }) => {
-            const value = row.getValue(key);
-            if (typeof value === "number" || Number.isFinite(Number(value))) {
-              return (
-                <div className="text-right font-mono">
-                  {formatChartValue(Number(value), key)}
-                </div>
-              );
-            }
-            return <div>{String(value)}</div>;
+            const text = formatCell(row.getValue(key), kind);
+            return (
+              <div
+                className={
+                  kind === "number" ? "text-right font-mono" : undefined
+                }
+              >
+                {text}
+              </div>
+            );
           },
         };
       });
