@@ -7,7 +7,12 @@ import { chartSizeStyle } from "./constants";
 import { EmptyState } from "./empty";
 import { ErrorState } from "./error";
 import { LoadingSkeleton, ResourceWaitingPlaceholder } from "./loading";
-import type { ChartData, ChartTransformer, DataFormat } from "./types";
+import type {
+  ChartData,
+  ChartDefaults,
+  ChartTransformer,
+  DataFormat,
+} from "./types";
 import { isArrowTable } from "./types";
 
 const WAREHOUSE_ERROR_STATES = new Set(["DELETED", "DELETING"]);
@@ -63,6 +68,8 @@ interface CommonProps {
   ariaLabel?: string;
   /** Test ID for automated testing */
   testId?: string;
+  /** Opt into the v3 defaults (300 px minimum height). */
+  defaults?: ChartDefaults;
   /** Render function receiving the chart data */
   children: (data: ChartData) => ReactNode;
 }
@@ -83,8 +90,10 @@ function QueryModeContent({
   className,
   ariaLabel,
   testId,
+  defaults,
   children,
 }: CommonProps & ChartWrapperQueryProps) {
+  const sizeStyle = chartSizeStyle(height, { className, defaults });
   const { data, loading, error, isEmpty, warehouseStatus } = useChartData({
     queryKey,
     parameters,
@@ -94,14 +103,14 @@ function QueryModeContent({
 
   if (isWarehouseWaiting(loading, data, warehouseStatus)) {
     return (
-      <div style={chartSizeStyle(height)}>
+      <div className={className} style={sizeStyle}>
         <ResourceWaitingPlaceholder height="100%" />
       </div>
     );
   }
   if (loading) {
     return (
-      <div style={chartSizeStyle(height)}>
+      <div className={className} style={sizeStyle}>
         <LoadingSkeleton height="100%" />
       </div>
     );
@@ -115,7 +124,7 @@ function QueryModeContent({
     >
       <div
         className={className}
-        style={chartSizeStyle(height)}
+        style={sizeStyle}
         aria-label={ariaLabel}
         data-testid={testId}
         role="img"
@@ -136,8 +145,10 @@ function DataModeContent({
   className,
   ariaLabel,
   testId,
+  defaults,
   children,
 }: CommonProps & ChartWrapperDataProps) {
+  const sizeStyle = chartSizeStyle(height, { className, defaults });
   const isEmpty = isArrowTable(data)
     ? data.numRows === 0
     : !Array.isArray(data) || data.length === 0;
@@ -150,7 +161,7 @@ function DataModeContent({
     >
       <div
         className={className}
-        style={chartSizeStyle(height)}
+        style={sizeStyle}
         aria-label={ariaLabel}
         data-testid={testId}
         role="img"
@@ -188,7 +199,7 @@ function DataModeContent({
  * ```
  */
 export function ChartWrapper(props: ChartWrapperProps) {
-  const { height, className, ariaLabel, testId, children } = props;
+  const { height, className, ariaLabel, testId, defaults, children } = props;
 
   // Data mode: use provided data directly
   if ("data" in props && props.data !== undefined) {
@@ -199,6 +210,7 @@ export function ChartWrapper(props: ChartWrapperProps) {
         className={className}
         ariaLabel={ariaLabel}
         testId={testId}
+        defaults={defaults}
       >
         {children}
       </DataModeContent>
@@ -217,6 +229,7 @@ export function ChartWrapper(props: ChartWrapperProps) {
         className={className}
         ariaLabel={ariaLabel}
         testId={testId}
+        defaults={defaults}
       >
         {children}
       </QueryModeContent>

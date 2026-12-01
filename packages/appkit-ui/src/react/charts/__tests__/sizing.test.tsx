@@ -42,3 +42,48 @@ describe("ChartWrapper sizing", () => {
     expect(box.style.minHeight).toBe("");
   });
 });
+
+describe("className heights and v3 default height (C11)", () => {
+  test("a className height leaves no inline height to override it", () => {
+    render(
+      <ChartWrapper data={[{ a: 1 }]} testId="w" className="h-[400px]">
+        {() => <span>chart</span>}
+      </ChartWrapper>,
+    );
+    const box = screen.getByTestId("w");
+    expect(box.style.height).toBe("");
+    expect(box.style.minHeight).toBe("");
+  });
+
+  test.each(["md:h-96", "size-80", "rounded h-[18rem] p-2"])(
+    "%s counts as a className height",
+    (className) => {
+      expect(chartSizeStyle(undefined, { className })).toEqual({});
+    },
+  );
+
+  test.each(["min-h-[200px]", "max-h-96", "rounded p-2"])(
+    "%s does not",
+    (className) => {
+      expect(chartSizeStyle(undefined, { className })).toEqual({
+        height: "100%",
+        minHeight: CHART_MIN_HEIGHT,
+      });
+    },
+  );
+
+  test("v3 takes 300 px when the parent has no height", () => {
+    render(
+      <ChartWrapper data={[{ a: 1 }]} testId="w" defaults="v3">
+        {() => <span>chart</span>}
+      </ChartWrapper>,
+    );
+    const box = screen.getByTestId("w");
+    expect(box.style.height).toBe("100%");
+    expect(box.style.minHeight).toBe("300px");
+  });
+
+  test("an explicit height still wins with v3", () => {
+    expect(chartSizeStyle(208, { defaults: "v3" })).toEqual({ height: 208 });
+  });
+});

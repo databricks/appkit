@@ -136,7 +136,11 @@ export interface BaseChartProps {
   seriesKey?: string;
   /** Bar orientation. Ignored by every other chart type. */
   orientation?: Orientation;
-  /** Chart height in pixels. Defaults to filling its parent (see `chartSizeStyle`). */
+  /**
+   * Chart height in pixels. Without it the chart fills its parent, at least
+   * 160 px (300 px with `defaults="v3"`). A className height such as
+   * `h-[400px]` also works.
+   */
   height?: number;
   /** Chart title */
   title?: string;
@@ -252,6 +256,7 @@ export function BaseChart({
   defaults,
 }: BaseChartProps) {
   const v3 = defaults === "v3";
+  const sizeStyle = chartSizeStyle(height, { className, defaults });
   // Only bars have an orientation. Line and area ignore it (it used to turn
   // them into bar charts).
   const orientation = chartType === "bar" ? orientationProp : undefined;
@@ -519,7 +524,7 @@ export function BaseChart({
       <div
         role="alert"
         className="flex items-center justify-center p-4 text-center text-sm text-destructive"
-        style={chartSizeStyle(height)}
+        style={sizeStyle}
       >
         {keyError}
       </div>
@@ -530,7 +535,7 @@ export function BaseChart({
     return (
       <div
         className="flex items-center justify-center text-muted-foreground"
-        style={chartSizeStyle(height)}
+        style={sizeStyle}
       >
         No data
       </div>
@@ -542,7 +547,7 @@ export function BaseChart({
       ref={chartRefCallback}
       echarts={echarts}
       option={option}
-      style={chartSizeStyle(height)}
+      style={sizeStyle}
       className={className}
       opts={{ renderer: "canvas" }}
       // Replace the option on every update: in merge mode, series, legend
