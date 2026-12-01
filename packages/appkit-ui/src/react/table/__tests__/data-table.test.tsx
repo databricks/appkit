@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { tableFromArrays } from "apache-arrow";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
@@ -123,5 +123,35 @@ describe("DataTable sorting", () => {
       "none",
       "descending",
     ]);
+  });
+});
+
+describe("DataTable toolbar", () => {
+  const rows = [
+    { region: "EMEA", owner: "ana", orders: 12 },
+    { region: "APAC", owner: "bo", orders: 70 },
+  ];
+
+  test("toolbar={false} hides the search box and Columns menu", () => {
+    render(<DataTable data={rows} toolbar={false} />);
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByText("Columns")).toBeNull();
+  });
+
+  test("toolbar object hides one part", () => {
+    render(<DataTable data={rows} toolbar={{ columns: false }} />);
+    expect(screen.getByRole("textbox")).toBeTruthy();
+    expect(screen.queryByText("Columns")).toBeNull();
+  });
+
+  test("search matches any column, numbers included", () => {
+    render(<DataTable data={rows} />);
+    const input = screen.getByRole("textbox");
+    fireEvent.change(input, { target: { value: "bo" } });
+    expect(screen.queryByText("EMEA")).toBeNull();
+    expect(screen.getByText("APAC")).toBeTruthy();
+    fireEvent.change(input, { target: { value: "12" } });
+    expect(screen.getByText("EMEA")).toBeTruthy();
+    expect(screen.queryByText("APAC")).toBeNull();
   });
 });

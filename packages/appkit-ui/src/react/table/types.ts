@@ -107,7 +107,12 @@ interface DataTableOptions {
    * Defaults to every key of the first row with the format inferred from the values.
    */
   columns?: DataTableColumn[];
-  /** The column to filter by */
+  /**
+   * The toolbar above the table: a search box and a Columns menu. `false` hides it; an object hides either part.
+   * @default true
+   */
+  toolbar?: boolean | { search?: boolean; columns?: boolean };
+  /** Filter only this column. Without it, the search box matches any column. */
   filterColumn?: string;
   /** Optional placeholder for the filter input */
   filterPlaceholder?: string;

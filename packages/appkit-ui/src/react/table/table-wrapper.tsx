@@ -150,6 +150,7 @@ function TableCore<TRaw, TProcessed>(props: TableCoreProps<TRaw, TProcessed>) {
       : [],
   );
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
+  const [globalFilter, setGlobalFilter] = useState("");
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
 
@@ -292,6 +293,10 @@ function TableCore<TRaw, TProcessed>(props: TableCoreProps<TRaw, TProcessed>) {
     columns: tableColumns,
     onSortingChange: setSorting,
     onColumnFiltersChange: setColumnFilters,
+    onGlobalFilterChange: setGlobalFilter,
+    globalFilterFn: matchesAnyText,
+    // Search every data column, numbers and dates included (TanStack's default skips non-strings).
+    getColumnCanGlobalFilter: (column) => column.id !== "select",
     getCoreRowModel: getCoreRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
     getSortedRowModel: getSortedRowModel(),
@@ -301,6 +306,7 @@ function TableCore<TRaw, TProcessed>(props: TableCoreProps<TRaw, TProcessed>) {
     state: {
       sorting,
       columnFilters,
+      globalFilter,
       columnVisibility,
       rowSelection,
     },
@@ -340,4 +346,20 @@ function SortIcon({ direction }: { direction: false | "asc" | "desc" }) {
   if (direction === "desc")
     return <ArrowDown className={className} aria-hidden />;
   return <ArrowUpDown className={cn(className, "opacity-50")} aria-hidden />;
+}
+
+function matchesAnyText<TData>(
+  row: Row<TData>,
+  columnId: string,
+  filter: unknown,
+): boolean {
+  const needle = String(filter ?? "")
+    .trim()
+    .toLowerCase();
+  if (!needle) return true;
+  const value = row.getValue(columnId);
+  if (value === null || value === undefined) return false;
+  const text =
+    typeof value === "object" ? JSON.stringify(value) : String(value);
+  return text.toLowerCase().includes(needle);
 }
