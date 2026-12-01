@@ -555,6 +555,93 @@ export function buildCartesianOption(
 }
 
 // ============================================================================
+// Custom Options Merge
+// ============================================================================
+
+/** Custom ECharts options: an object to deep-merge, or a function of the built option. */
+export type ChartOptionsInput =
+  | Record<string, unknown>
+  | ((built: Record<string, unknown>) => Record<string, unknown>);
+
+/** Option keys whose arrays hold one component per entry, merged by index. */
+const INDEXED_KEYS = new Set([
+  "series",
+  "xAxis",
+  "yAxis",
+  "grid",
+  "dataZoom",
+  "visualMap",
+]);
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function deepMerge(
+  base: Record<string, unknown>,
+  patch: Record<string, unknown>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...base };
+  for (const [key, value] of Object.entries(patch)) {
+    const prev = base[key];
+    if (INDEXED_KEYS.has(key)) {
+      out[key] = mergeIndexed(prev, value);
+    } else if (isPlainObject(prev) && isPlainObject(value)) {
+      out[key] = deepMerge(prev, value);
+    } else {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
+/**
+ * Merges a component list (`series`, axes, grids) entry by entry, so a patch
+ * for the first series or axis keeps the built data, type and styling.
+ */
+function mergeIndexed(prev: unknown, value: unknown): unknown {
+  const prevList = Array.isArray(prev)
+    ? prev
+    : prev === undefined
+      ? []
+      : [prev];
+  if (isPlainObject(value)) {
+    if (Array.isArray(prev)) {
+      return prev.map((item) =>
+        isPlainObject(item) ? deepMerge(item, value) : value,
+      );
+    }
+    return isPlainObject(prev) ? deepMerge(prev, value) : value;
+  }
+  if (!Array.isArray(value)) return value;
+  const length = Math.max(prevList.length, value.length);
+  const merged: unknown[] = [];
+  for (let i = 0; i < length; i++) {
+    const a = prevList[i];
+    const b = value[i];
+    if (b === undefined) merged.push(a);
+    else if (isPlainObject(a) && isPlainObject(b)) merged.push(deepMerge(a, b));
+    else merged.push(b);
+  }
+  // A single built axis stays an object when one patch entry targets it.
+  return !Array.isArray(prev) && merged.length === 1 ? merged[0] : merged;
+}
+
+/**
+ * Applies custom `options` to a built ECharts option. Objects are deep-merged
+ * (series and axes by index); a function receives the built option and
+ * returns the next one.
+ */
+export function mergeChartOptions(
+  built: Record<string, unknown>,
+  custom: ChartOptionsInput | undefined,
+): Record<string, unknown> {
+  if (!custom) return built;
+  if (typeof custom === "function") return custom(built);
+  return deepMerge(built, custom);
+}
+
+// ============================================================================
 // Selection Emphasis (declarative cross-filter highlighting)
 // ============================================================================
 

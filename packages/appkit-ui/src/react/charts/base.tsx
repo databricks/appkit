@@ -41,6 +41,8 @@ import {
   buildHorizontalBarOption,
   buildPieOption,
   buildRadarOption,
+  type ChartOptionsInput,
+  mergeChartOptions,
   type OptionBuilderContext,
 } from "./options";
 import { useChartUITokens, useThemeColors } from "./theme";
@@ -183,8 +185,12 @@ export interface BaseChartProps {
    * This only works when your `echarts` resolves to the same module
    * instance/version as this package's (the registry is a singleton;
    * duplicate echarts copies won't share registrations).
+   *
+   * An object is deep-merged into the built option (`series`, `xAxis`,
+   * `yAxis` and `grid` entry by entry). A function receives the built option
+   * and returns the option to render.
    */
-  options?: Record<string, unknown>;
+  options?: ChartOptionsInput;
   /** Formats measure values. See {@link ChartBaseProps.valueFormatter}. */
   valueFormatter?: ChartValueFormatter;
   /** Additional CSS classes */
@@ -437,7 +443,7 @@ export function BaseChart({
     }
 
     // Apply selection after custom options; empty selection is a no-op.
-    const merged = customOptions ? { ...opt, ...customOptions } : opt;
+    const merged = mergeChartOptions(opt, customOptions);
     return applySelectionEmphasis(merged, selected);
   }, [
     normalized,

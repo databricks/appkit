@@ -9,6 +9,7 @@ import {
   buildPieOption,
   buildRadarOption,
   type HeatmapContext,
+  mergeChartOptions,
   type OptionBuilderContext,
 } from "../options";
 
@@ -1429,5 +1430,61 @@ describe("scatter missing values (SCAT-07)", () => {
       [1, 10],
       [6, 60],
     ]);
+  });
+});
+
+describe("mergeChartOptions (C4)", () => {
+  const built = {
+    xAxis: { type: "category", data: ["a", "b"], axisLabel: { color: "#111" } },
+    yAxis: { type: "value" },
+    series: [
+      { type: "bar", data: [1, 2], name: "Revenue" },
+      { type: "bar", data: [3, 4], name: "Cost" },
+    ],
+    grid: { left: "10%" },
+  };
+
+  test("an axisLabel tweak keeps the category axis and its data", () => {
+    const out = mergeChartOptions(built, {
+      xAxis: { axisLabel: { rotate: 45 } },
+    }) as typeof built & { xAxis: { axisLabel: { rotate: number } } };
+    expect(out.xAxis.type).toBe("category");
+    expect(out.xAxis.data).toEqual(["a", "b"]);
+    expect(out.xAxis.axisLabel).toEqual({ color: "#111", rotate: 45 });
+  });
+
+  test("a series entry merges into the first series and keeps the rest", () => {
+    const out = mergeChartOptions(built, {
+      series: [{ markLine: { data: [{ yAxis: 2 }] } }],
+    }) as { series: Record<string, unknown>[] };
+    expect(out.series).toHaveLength(2);
+    expect(out.series[0].data).toEqual([1, 2]);
+    expect(out.series[0].markLine).toEqual({ data: [{ yAxis: 2 }] });
+    expect(out.series[1].data).toEqual([3, 4]);
+  });
+
+  test("a series object applies to every series", () => {
+    const out = mergeChartOptions(built, {
+      series: { barMaxWidth: 20 },
+    }) as { series: Record<string, unknown>[] };
+    expect(out.series.map((x) => x.barMaxWidth)).toEqual([20, 20]);
+    expect(out.series[1].name).toBe("Cost");
+  });
+
+  test("an axis array patches the built axis by index", () => {
+    const out = mergeChartOptions(built, {
+      yAxis: [{ min: 0 }],
+    }) as { yAxis: Record<string, unknown> };
+    expect(out.yAxis).toEqual({ type: "value", min: 0 });
+  });
+
+  test("a function receives the built option", () => {
+    const out = mergeChartOptions(built, (b) => ({ ...b, animation: false }));
+    expect(out.animation).toBe(false);
+    expect(out.series).toBe(built.series);
+  });
+
+  test("no options returns the built option", () => {
+    expect(mergeChartOptions(built, undefined)).toBe(built);
   });
 });
