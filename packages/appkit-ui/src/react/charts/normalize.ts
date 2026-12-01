@@ -70,13 +70,19 @@ function isMissing(value: unknown): boolean {
  * dates gives `"time"`, anything else `"category"`. Column names play no part.
  */
 function inferXType(values: readonly unknown[]): XAxisType {
-  let present = 0;
+  let dates = 0;
+  let others = 0;
   for (const value of values) {
     if (isMissing(value)) continue;
-    present++;
-    if (!(value instanceof Date) && !isDateString(value)) return "category";
+    if (value instanceof Date || isDateString(value)) dates++;
+    else others++;
   }
-  return present > 0 ? "time" : "category";
+  if (dates === 0) return "category";
+  // A stray non-date (such as "TBD") among at least three dates still makes a
+  // time axis; the stray rows are left off it with a warning.
+  const tolerated =
+    dates >= 3 ? Math.max(1, Math.floor((dates + others) / 10)) : 0;
+  return others <= tolerated ? "time" : "category";
 }
 
 function columnValues(data: Record<string, unknown>[], key: string): unknown[] {
@@ -584,7 +590,24 @@ function sortByXAxis(
   const fields = [...yFields, ROW_INDEX_KEY];
   let sorted = { xData, yDataMap: tracked };
   if (chartType === "timeseries") {
-    sorted = sortTimeSeriesAscending(xData, tracked, fields);
+    // A row whose x is not a date (such as "TBD") can't be placed on a time
+    // axis. It used to break the line and stop the whole series from being
+    // sorted; it is now left out, with a warning, and the rest is sorted.
+    const keep = xData
+      .map((x, i) => (toChronologicalValue(x) === null ? -1 : i))
+      .filter((i) => i >= 0);
+    if (keep.length < xData.length) {
+      const bad = xData.find((x) => toChronologicalValue(x) === null);
+      console.warn(
+        `[appkit-ui] ${xData.length - keep.length} row(s) have an x value that is not a date (such as ${JSON.stringify(bad)}) and were left off the time axis.`,
+      );
+      const pick = <T>(values: T[]) => keep.map((i) => values[i]);
+      const filtered: Record<string, ChartValue[]> = {};
+      for (const field of fields) filtered[field] = pick(tracked[field]);
+      sorted = sortTimeSeriesAscending(pick(xData), filtered, fields);
+    } else {
+      sorted = sortTimeSeriesAscending(xData, tracked, fields);
+    }
   } else if (
     xAxisType === "value" &&
     xData.length > 0 &&
