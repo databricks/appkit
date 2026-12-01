@@ -233,6 +233,48 @@ function radarAxisMaxima(ctx: OptionBuilderContext): number[] {
   return perAxis.map(() => shared);
 }
 
+/** Approximate width of one character of a spoke name, in px. */
+const RADAR_NAME_CHAR_WIDTH = 6.5;
+
+/**
+ * Spoke names and radius from the measured size: names get up to a quarter of
+ * the width and are truncated (with an ellipsis) past it, and the radius is
+ * what is left, so neither the names nor the polygon are cut off. Before the
+ * chart is measured, ECharts' default radius is kept.
+ */
+function radarLayout(ctx: OptionBuilderContext): Record<string, unknown> {
+  const ui = ctx.ui ?? FALLBACK_UI_TOKENS;
+  const { chartWidth: width, chartHeight: height } = ctx;
+  if (!width || !height) {
+    return { axisName: { color: ui.axisTitle } };
+  }
+  const longest = Math.max(0, ...ctx.xData.map((x) => String(x).length));
+  const nameWidth = Math.round(
+    Math.min(longest * RADAR_NAME_CHAR_WIDTH, width * 0.25),
+  );
+  const legendBand = ctx.showLegend && ctx.yFields.length > 1 ? 36 : 0;
+  const titleBand = ctx.title ? 32 : 0;
+  const radius = Math.max(
+    30,
+    Math.min(
+      width / 2 - nameWidth - 12,
+      (height - legendBand - titleBand) / 2 - 22,
+    ),
+  );
+  return {
+    radius: Math.round(radius),
+    center: [
+      "50%",
+      Math.round(titleBand + (height - legendBand - titleBand) / 2),
+    ],
+    axisName: {
+      color: ui.axisTitle,
+      width: nameWidth,
+      overflow: "truncate",
+    },
+  };
+}
+
 export function buildRadarOption(
   ctx: OptionBuilderContext,
   showArea = true,
@@ -276,7 +318,7 @@ export function buildRadarOption(
         ...(i === 0 || !sharedScale ? { axisLabel: ringLabel } : {}),
       })),
       shape: "polygon",
-      axisName: { color: ui.axisTitle },
+      ...radarLayout(ctx),
       axisLine: { lineStyle: { color: ui.grid } },
       splitLine: { lineStyle: { color: ui.grid } },
     },
