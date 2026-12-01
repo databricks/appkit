@@ -245,27 +245,110 @@ export function buildRadarOption(
 // Pie/Donut Chart Option
 // ============================================================================
 
+/** With `defaults="v3"`: most slices a pie draws before the tail becomes "Other". */
+const PIE_MAX_SLICES = 5;
+
+interface PieSlice {
+  name: string;
+  value: ChartValue;
+  /** x position of the slice; absent for the "Other" slice. */
+  sourceIndex?: number;
+}
+
+function sliceValue(slice: PieSlice): number {
+  const n = Number(slice.value);
+  return Number.isFinite(n) ? n : 0;
+}
+
+/**
+ * v3 slices: largest first, and past {@link PIE_MAX_SLICES} the smallest are
+ * summed into one "Other" slice (top 4 plus Other).
+ */
+function v3Slices(slices: PieSlice[]): PieSlice[] {
+  const sorted = [...slices].sort((a, b) => sliceValue(b) - sliceValue(a));
+  if (sorted.length <= PIE_MAX_SLICES) return sorted;
+  const head = sorted.slice(0, PIE_MAX_SLICES - 1);
+  const other = sorted
+    .slice(PIE_MAX_SLICES - 1)
+    .reduce((sum, slice) => sum + sliceValue(slice), 0);
+  return [...head, { name: "Other", value: other }];
+}
+
+/** Pie or donut extras beyond the shared props. */
+interface PieOptionExtras {
+  /** Text in the donut hole; `true` shows the formatted total. */
+  centerLabel?: string | boolean;
+}
+
 export function buildPieOption(
   ctx: OptionBuilderContext,
   chartType: "pie" | "donut",
   innerRadius: number,
   showLabels: boolean,
   labelPosition: string,
+  extras: PieOptionExtras = {},
 ): Record<string, unknown> {
   const ui = ctx.ui ?? FALLBACK_UI_TOKENS;
+  const valueField = ctx.yFields[0];
   // `sourceIndex` maps a clicked slice back to its x position.
-  const pieData = ctx.xData.map((name, i) => ({
+  const rawSlices: PieSlice[] = ctx.xData.map((name, i) => ({
     name: String(name),
-    value: ctx.yDataMap[ctx.yFields[0]]?.[i] ?? 0,
+    value: ctx.yDataMap[valueField]?.[i] ?? 0,
     sourceIndex: i,
   }));
+  const pieData = ctx.v3 ? v3Slices(rawSlices) : rawSlices;
 
   const isDonut = chartType === "donut" || innerRadius > 0;
-  const valueField = ctx.yFields[0];
   const formatter = ctx.valueFormatter;
+  const shortFormatter = ctx.axisValueFormatter ?? formatter;
+  const total = pieData.reduce((sum, slice) => sum + sliceValue(slice), 0);
+  const formatValue = (value: number) =>
+    shortFormatter && valueField
+      ? shortFormatter(value, valueField)
+      : String(value);
+
+  // v3: the legend carries name, value and share; slice labels are off.
+  const values = new Map(pieData.map((slice) => [slice.name, slice]));
+  const v3LegendFormatter = (name: string) => {
+    const slice = values.get(name);
+    if (!slice || total === 0) return name;
+    const share = Math.round((sliceValue(slice) / total) * 1000) / 10;
+    return `${name}  ${formatValue(sliceValue(slice))}  ${share}%`;
+  };
+
+  const centerLabel =
+    extras.centerLabel ?? (ctx.v3 && chartType === "donut" ? true : undefined);
+  const centerText =
+    isDonut && centerLabel
+      ? centerLabel === true
+        ? formatValue(total)
+        : centerLabel
+      : undefined;
+
+  const base = buildBaseOption(ctx);
+  const center = ctx.v3
+    ? ctx.showLegend
+      ? ["50%", "44%"]
+      : ["50%", "50%"]
+    : ["60%", "50%"];
 
   return {
-    ...buildBaseOption(ctx),
+    ...base,
+    ...(centerText !== undefined
+      ? {
+          title: [
+            ...(base.title ? [base.title] : []),
+            {
+              text: centerText,
+              left: center[0],
+              top: center[1],
+              textAlign: "center",
+              textVerticalAlign: "middle",
+              textStyle: { color: ui.axisTitle, fontSize: 20, fontWeight: 600 },
+            },
+          ],
+        }
+      : {}),
     tooltip: {
       ...tooltipTokens(ui),
       trigger: "item",
@@ -282,19 +365,28 @@ export function buildPieOption(
           : "{b}: {c} ({d}%)",
     },
     legend: ctx.showLegend
-      ? {
-          orient: "vertical",
-          left: "left",
-          top: "middle",
-          ...legendTextStyle(ui),
-        }
+      ? ctx.v3
+        ? {
+            type: "scroll",
+            orient: "horizontal",
+            left: "center",
+            bottom: 0,
+            formatter: v3LegendFormatter,
+            ...legendTextStyle(ui),
+          }
+        : {
+            orient: "vertical",
+            left: "left",
+            top: "middle",
+            ...legendTextStyle(ui),
+          }
       : undefined,
     series: [
       {
         type: "pie",
         ...(valueField ? { name: formatLabel(valueField) } : {}),
         radius: isDonut ? [`${innerRadius || 40}%`, "70%"] : "70%",
-        center: ["60%", "50%"],
+        center,
         // Keep very small categories pointer-selectable. ECharts still reports
         // labels/tooltips from the true values, while a three-degree sector is
         // wide enough to survive CSS-pixel rounding on typical card sizes.

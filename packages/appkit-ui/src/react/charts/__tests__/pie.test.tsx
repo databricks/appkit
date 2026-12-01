@@ -16,7 +16,7 @@ type PieOption = {
     label: { show: boolean };
   }[];
   legend?: { formatter?: unknown; type?: string }[];
-  graphic?: unknown[];
+  title?: unknown;
 };
 
 async function pieOption(container: HTMLElement) {
@@ -85,5 +85,57 @@ describe("nothing to draw (PIE-02)", () => {
     );
     const option = await pieOption(container);
     expect(option.series[0].data).toHaveLength(2);
+  });
+});
+
+const sevenSlices = [
+  { seg: "A", v: 5 },
+  { seg: "B", v: 40 },
+  { seg: "C", v: 10 },
+  { seg: "D", v: 30 },
+  { seg: "E", v: 3 },
+  { seg: "F", v: 2 },
+  { seg: "G", v: 10 },
+];
+
+describe("v3 pie defaults (C17)", () => {
+  test("largest first, the tail as Other, labels off, legend with share", async () => {
+    const { container } = render(
+      <PieChart data={sevenSlices} xKey="seg" yKey="v" defaults="v3" />,
+    );
+    const option = await pieOption(container);
+    const series = option.series[0];
+    expect(series.data.map((d) => d.name)).toEqual([
+      "B",
+      "D",
+      "C",
+      "G",
+      "Other",
+    ]);
+    expect(series.data[4].value).toBe(10);
+    expect(series.label.show).toBe(false);
+    expect(series.center).toEqual(["50%", "44%"]);
+    const formatter = option.legend?.[0].formatter as (name: string) => string;
+    expect(formatter("B")).toBe("B  40  40%");
+  });
+
+  test("a v3 donut shows the total in the hole", async () => {
+    const { container } = render(
+      <DonutChart data={sevenSlices} xKey="seg" yKey="v" defaults="v3" />,
+    );
+    const option = await pieOption(container);
+    const titles = option.title as { text: string }[];
+    expect(titles.map((t) => t.text)).toContain("100");
+  });
+
+  test("without v3 nothing changes", async () => {
+    const { container } = render(
+      <PieChart data={sevenSlices} xKey="seg" yKey="v" />,
+    );
+    const option = await pieOption(container);
+    expect(option.series[0].data.map((d) => d.name)).toEqual(
+      sevenSlices.map((r) => r.seg),
+    );
+    expect(option.series[0].label.show).toBe(true);
   });
 });
