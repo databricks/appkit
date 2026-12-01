@@ -131,3 +131,30 @@ describe("default number format (C22)", () => {
     expect(option?.yAxis[0].axisLabel.formatter?.(5)).toBe("USD 5");
   });
 });
+
+describe("default accessible name (C27)", () => {
+  test("built from the chart type and fields", () => {
+    const { getByRole } = render(
+      <LineChart data={rows} xKey="month" yKey="revenue" />,
+    );
+    expect(getByRole("img").getAttribute("aria-label")).toBe(
+      "Line chart of revenue by month",
+    );
+  });
+
+  test("uses the title when given", () => {
+    const { getByRole } = render(
+      <AreaChart data={rows} xKey="month" yKey="revenue" title="Revenue" />,
+    );
+    expect(getByRole("img").getAttribute("aria-label")).toBe(
+      "Area chart: Revenue",
+    );
+  });
+
+  test("an explicit ariaLabel wins", () => {
+    const { getByRole } = render(
+      <LineChart data={rows} xKey="month" yKey="revenue" ariaLabel="Trend" />,
+    );
+    expect(getByRole("img").getAttribute("aria-label")).toBe("Trend");
+  });
+});

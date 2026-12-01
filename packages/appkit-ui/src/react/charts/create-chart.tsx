@@ -13,6 +13,7 @@ import type {
   ScatterChartSpecificProps,
   UnifiedChartProps,
 } from "./types";
+import { formatLabel } from "./utils";
 import { ChartWrapper } from "./wrapper";
 
 /**
@@ -90,6 +91,40 @@ const CHART_PROPS: Record<ChartType, readonly string[]> = {
     "showLabels",
   ]),
 };
+
+const CHART_TYPE_NAMES: Record<ChartType, string> = {
+  bar: "Bar chart",
+  line: "Line chart",
+  area: "Area chart",
+  pie: "Pie chart",
+  donut: "Donut chart",
+  scatter: "Scatter chart",
+  radar: "Radar chart",
+  heatmap: "Heatmap",
+};
+
+/**
+ * Accessible name for a chart without `ariaLabel`, from its type and fields:
+ * "Bar chart of revenue, cost by month".
+ */
+function defaultAriaLabel(
+  chartType: ChartType,
+  title: unknown,
+  xKey: unknown,
+  yKey: unknown,
+): string {
+  const type = CHART_TYPE_NAMES[chartType];
+  if (typeof title === "string" && title) return `${type}: ${title}`;
+  const ys = (Array.isArray(yKey) ? yKey : yKey ? [yKey] : []).map((y) =>
+    formatLabel(String(y)).toLowerCase(),
+  );
+  const x =
+    typeof xKey === "string" && xKey ? formatLabel(xKey).toLowerCase() : "";
+  if (ys.length && x) return `${type} of ${ys.join(", ")} by ${x}`;
+  if (ys.length) return `${type} of ${ys.join(", ")}`;
+  if (x) return `${type} by ${x}`;
+  return type;
+}
 
 const warnedUnknownProps = new Set<string>();
 
@@ -171,6 +206,15 @@ export function createChart<TProps extends UnifiedChartProps>(
       defaults?: ChartDefaults;
     };
 
+    const label =
+      ariaLabel ??
+      defaultAriaLabel(
+        chartType,
+        chartProps.title,
+        chartProps.xKey,
+        chartProps.yKey,
+      );
+
     const wrapperProps =
       data !== undefined
         ? // ChartDataInput also admits interface-typed and readonly rows; at
@@ -181,7 +225,7 @@ export function createChart<TProps extends UnifiedChartProps>(
             error,
             height,
             className,
-            ariaLabel,
+            ariaLabel: label,
             testId,
             defaults,
           }
@@ -192,7 +236,7 @@ export function createChart<TProps extends UnifiedChartProps>(
             transformer,
             height,
             className,
-            ariaLabel,
+            ariaLabel: label,
             testId: testId ?? `${chartType}-chart-${queryKey}`,
             defaults,
           };
