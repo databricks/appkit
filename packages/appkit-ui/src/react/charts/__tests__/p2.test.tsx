@@ -96,3 +96,23 @@ describe("bar P2 (BAR-P2)", () => {
     });
   });
 });
+
+describe("line P2 (LINE-P2)", () => {
+  test("a row with an unparseable date is left out and the rest is sorted", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const norm = normalizeChartData(
+      [
+        { day: "2026-01-03", v: 3 },
+        { day: "TBD", v: 9 },
+        { day: "2026-01-01", v: 1 },
+        { day: "2026-01-02", v: 2 },
+      ],
+      "day",
+      "v",
+    );
+    expect(norm.xAxisType).toBe("time");
+    expect(norm.yDataMap.v).toEqual([1, 2, 3]);
+    expect(norm.rowIndex).toEqual([2, 3, 0]);
+    expect(warn).toHaveBeenCalled();
+  });
+});
