@@ -35,6 +35,11 @@ const ALIGN_CLASS = {
   center: "text-center",
   right: "text-right",
 } as const;
+const HEADER_JUSTIFY = {
+  left: "justify-start",
+  center: "justify-center",
+  right: "justify-end",
+} as const;
 const EMPTY_DATA: never[] = [];
 
 /**
@@ -203,16 +208,18 @@ function TableCore<TRaw, TProcessed>(props: TableCoreProps<TRaw, TProcessed>) {
         ...(config.width !== undefined ? { size: config.width } : {}),
         header: ({ column }: { column: Column<TProcessed> }) => {
           return (
-            <Button
-              variant="ghost"
-              onClick={() =>
-                column.toggleSorting(column.getIsSorted() === "asc")
-              }
-              className="h-8 px-2"
-            >
-              {formattedLabel}
-              <ArrowUpDown className="ml-2 h-4 w-4" />
-            </Button>
+            <div className={cn("flex", HEADER_JUSTIFY[align])}>
+              <Button
+                variant="ghost"
+                onClick={() =>
+                  column.toggleSorting(column.getIsSorted() === "asc")
+                }
+                className={cn("h-8 px-2", align === "right" && "-mr-2")}
+              >
+                {formattedLabel}
+                <ArrowUpDown className="ml-2 h-4 w-4" />
+              </Button>
+            </div>
           );
         },
         cell: ({ row }: { row: Row<TProcessed> }) => {

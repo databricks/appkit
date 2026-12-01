@@ -94,3 +94,13 @@ describe("DataTable columns", () => {
     warn.mockRestore();
   });
 });
+
+describe("DataTable header alignment", () => {
+  test("a numeric column's header is right-aligned like its cells", () => {
+    render(<DataTable data={[{ region: "EMEA", orders: 12 }]} />);
+    const numericHeader = screen.getByText("Orders").closest("div");
+    const textHeader = screen.getByText("Region").closest("div");
+    expect(numericHeader?.className).toContain("justify-end");
+    expect(textHeader?.className).toContain("justify-start");
+  });
+});
