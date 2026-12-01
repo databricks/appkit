@@ -356,6 +356,12 @@ export interface LineChartSpecificProps
   extends ReferenceLineProps, ZoomProps, ComboProps {
   /** Chart orientation @default "vertical" */
   orientation?: Orientation;
+  /**
+   * A KPI-tile sparkline: no axes, legend or margins, the y range fitted to
+   * the data, a gap at missing values, and a dot when there is one point.
+   * Height defaults to 48 px.
+   */
+  sparkline?: boolean;
   /** Size of the data point symbols @default 8 */
   symbolSize?: number;
   /** Show data point symbols @default false */
@@ -374,6 +380,12 @@ export interface AreaChartSpecificProps
   extends ReferenceLineProps, ZoomProps, ComboProps {
   /** Chart orientation @default "vertical" */
   orientation?: Orientation;
+  /**
+   * A KPI-tile sparkline: no axes, legend or margins, the y range fitted to
+   * the data, a gap at missing values, and a dot when there is one point.
+   * Height defaults to 48 px.
+   */
+  sparkline?: boolean;
   /** Size of the data point symbols @default 8 */
   symbolSize?: number;
   /** Show data point symbols @default false */
