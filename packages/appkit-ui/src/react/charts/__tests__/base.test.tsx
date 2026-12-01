@@ -109,6 +109,12 @@ const cartesianData = [
   { month: "Mar", revenue: 90, cost: 50 },
 ];
 
+const scatterData = [
+  { spend: 10, revenue: 100, cost: 60 },
+  { spend: 20, revenue: 120, cost: 70 },
+  { spend: 30, revenue: 90, cost: 50 },
+];
+
 const heatmapData = [
   { day: "Mon", hour: "9am", value: 3 },
   { day: "Mon", hour: "10am", value: 7 },
@@ -122,11 +128,13 @@ describe("BaseChart ECharts registration", () => {
   test.each(cartesianTypes)(
     "renders %s chart without missing-registration errors",
     async (chartType) => {
+      // A scatter needs a numeric x; the others plot months.
+      const isScatter = chartType === "scatter";
       const { container } = render(
         <BaseChart
-          data={cartesianData}
+          data={isScatter ? scatterData : cartesianData}
           chartType={chartType}
-          xKey="month"
+          xKey={isScatter ? "spend" : "month"}
           yKey={["revenue", "cost"]}
           title="Test"
         />,
@@ -482,5 +490,48 @@ describe("updates after mount (C5)", () => {
       expect(option.series).toHaveLength(1);
       expect(option.legend ?? []).toHaveLength(0);
     });
+  });
+});
+
+describe("scatter with text x (SCAT-02)", () => {
+  test("shows an error instead of an empty plot", () => {
+    const errors: string[] = [];
+    vi.mocked(console.error).mockImplementation((...args: unknown[]) => {
+      errors.push(args.map(String).join(" "));
+    });
+    const { getByRole, container } = render(
+      <BaseChart
+        data={[
+          { customer: "Acme", spend: 10 },
+          { customer: "Globex", spend: 20 },
+        ]}
+        chartType="scatter"
+        xKey="customer"
+        yKey="spend"
+      />,
+    );
+    expect(getByRole("alert").textContent).toContain(
+      'xKey "customer" holds text',
+    );
+    expect(container.querySelector("canvas")).toBeNull();
+    expect(errors.some((e) => e.includes("holds text"))).toBe(true);
+  });
+
+  test("numeric x still renders", async () => {
+    const { container, queryByRole } = render(
+      <BaseChart
+        data={[
+          { spend: 1, uptime: 2 },
+          { spend: 3, uptime: 4 },
+        ]}
+        chartType="scatter"
+        xKey="spend"
+        yKey="uptime"
+      />,
+    );
+    await waitFor(() =>
+      expect(container.querySelector("canvas")).not.toBeNull(),
+    );
+    expect(queryByRole("alert")).toBeNull();
   });
 });
