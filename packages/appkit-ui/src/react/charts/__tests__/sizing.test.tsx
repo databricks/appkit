@@ -87,3 +87,44 @@ describe("className heights and v3 default height (C11)", () => {
     expect(chartSizeStyle(208, { defaults: "v3" })).toEqual({ height: 208 });
   });
 });
+
+describe("states keep the chart box (C26)", () => {
+  test("an empty result keeps the height", () => {
+    render(
+      <ChartWrapper data={[]} testId="w" height={300}>
+        {() => <span>chart</span>}
+      </ChartWrapper>,
+    );
+    const box = screen.getByTestId("w");
+    expect(box.style.height).toBe("300px");
+    expect(box.textContent).toContain("No data available");
+  });
+
+  test("data mode shows loading in the chart box", () => {
+    render(
+      <ChartWrapper data={[]} loading testId="w" height={300}>
+        {() => <span>chart</span>}
+      </ChartWrapper>,
+    );
+    const box = screen.getByTestId("w");
+    expect(box.style.height).toBe("300px");
+    expect(box.textContent).not.toContain("No data available");
+    expect(box.querySelector(".animate-pulse")).not.toBeNull();
+  });
+
+  test("data mode shows an error in the chart box", () => {
+    render(
+      <ChartWrapper
+        data={[{ a: 1 }]}
+        error={new Error("warehouse is down")}
+        testId="w"
+        height={240}
+      >
+        {() => <span>chart</span>}
+      </ChartWrapper>,
+    );
+    const box = screen.getByTestId("w");
+    expect(box.style.height).toBe("240px");
+    expect(box.textContent).toContain("warehouse is down");
+  });
+});

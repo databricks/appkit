@@ -32,6 +32,38 @@ function isWarehouseWaiting(
   return true;
 }
 
+/**
+ * Holds a loading, empty or error state in the chart's own box, so the card
+ * doesn't collapse (a 300 px chart used to shrink to 86 px when empty).
+ */
+function StateBox({
+  className,
+  style,
+  testId,
+  children,
+}: {
+  className?: string;
+  style: ReturnType<typeof chartSizeStyle>;
+  testId?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className={["flex items-center justify-center", className]
+        .filter(Boolean)
+        .join(" ")}
+      style={style}
+      data-testid={testId}
+    >
+      {children}
+    </div>
+  );
+}
+
+function errorMessage(error: string | Error): string {
+  return typeof error === "string" ? error : error.message;
+}
+
 // ============================================================================
 // Props Types
 // ============================================================================
@@ -47,11 +79,17 @@ interface ChartWrapperQueryProps {
   transformer?: ChartTransformer;
   /** Direct data - not used in query mode */
   data?: never;
+  loading?: never;
+  error?: never;
 }
 
 interface ChartWrapperDataProps {
   /** Direct data (Arrow Table or JSON array) */
   data: ChartData;
+  /** Show the loading state instead of the chart (data mode). */
+  loading?: boolean;
+  /** Show this error instead of the chart (data mode). */
+  error?: string | Error | null;
   /** Not used in data mode */
   queryKey?: never;
   parameters?: never;
@@ -115,12 +153,28 @@ function QueryModeContent({
       </div>
     );
   }
-  if (error) return <ErrorState error={error} />;
-  if (isEmpty || !data) return <EmptyState />;
+  if (error) {
+    return (
+      <StateBox className={className} style={sizeStyle} testId={testId}>
+        <ErrorState error={error} />
+      </StateBox>
+    );
+  }
+  if (isEmpty || !data) {
+    return (
+      <StateBox className={className} style={sizeStyle} testId={testId}>
+        <EmptyState />
+      </StateBox>
+    );
+  }
 
   return (
     <ChartErrorBoundary
-      fallback={<ErrorState error="Failed to render chart" />}
+      fallback={
+        <StateBox className={className} style={sizeStyle} testId={testId}>
+          <ErrorState error="Failed to render chart" />
+        </StateBox>
+      }
     >
       <div
         className={className}
@@ -141,6 +195,8 @@ function QueryModeContent({
 
 function DataModeContent({
   data,
+  loading,
+  error,
   height,
   className,
   ariaLabel,
@@ -153,11 +209,35 @@ function DataModeContent({
     ? data.numRows === 0
     : !Array.isArray(data) || data.length === 0;
 
-  if (isEmpty) return <EmptyState />;
+  if (loading) {
+    return (
+      <div className={className} style={sizeStyle} data-testid={testId}>
+        <LoadingSkeleton height="100%" />
+      </div>
+    );
+  }
+  if (error) {
+    return (
+      <StateBox className={className} style={sizeStyle} testId={testId}>
+        <ErrorState error={errorMessage(error)} />
+      </StateBox>
+    );
+  }
+  if (isEmpty) {
+    return (
+      <StateBox className={className} style={sizeStyle} testId={testId}>
+        <EmptyState />
+      </StateBox>
+    );
+  }
 
   return (
     <ChartErrorBoundary
-      fallback={<ErrorState error="Failed to render chart" />}
+      fallback={
+        <StateBox className={className} style={sizeStyle} testId={testId}>
+          <ErrorState error="Failed to render chart" />
+        </StateBox>
+      }
     >
       <div
         className={className}
@@ -206,6 +286,8 @@ export function ChartWrapper(props: ChartWrapperProps) {
     return (
       <DataModeContent
         data={props.data}
+        loading={props.loading}
+        error={props.error}
         height={height}
         className={className}
         ariaLabel={ariaLabel}

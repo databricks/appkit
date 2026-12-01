@@ -244,6 +244,8 @@ export interface QueryProps extends ChartBaseProps {
   transformer?: ChartTransformer;
   // Discriminator: cannot use direct data with query
   data?: never;
+  loading?: never;
+  error?: never;
 }
 
 // ============================================================================
@@ -254,6 +256,13 @@ export interface QueryProps extends ChartBaseProps {
 export interface DataProps extends ChartBaseProps {
   /** Arrow Table or an array of row objects (interfaces and `as const` arrays too). */
   data: ChartDataInput;
+  /**
+   * Show the loading state instead of the chart, in the chart's box. Use it
+   * while the rows are being fetched (`data={rows ?? []} loading={!rows}`).
+   */
+  loading?: boolean;
+  /** Show this error instead of the chart, in the chart's box. */
+  error?: string | Error | null;
 
   // Discriminator: cannot use query props with direct data
   queryKey?: never;
