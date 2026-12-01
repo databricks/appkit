@@ -194,8 +194,7 @@ describe("buildCartesianOption", () => {
       expect(opt.title?.text).toBe("My Chart");
     });
 
-    test("does not apply stacking to bar charts", () => {
-      // Stacking only works for area charts, not bar charts
+    test("stacks vertical bar charts when stacked", () => {
       const ctx = createBaseContext({
         yFields: ["a", "b"],
         yDataMap: { a: [1, 2], b: [3, 4] },
@@ -212,8 +211,8 @@ describe("buildCartesianOption", () => {
         }),
       );
 
-      expect(opt.series[0].stack).toBeUndefined();
-      expect(opt.series[1].stack).toBeUndefined();
+      expect(opt.series[0].stack).toBe("total");
+      expect(opt.series[1].stack).toBe("total");
     });
   });
 
