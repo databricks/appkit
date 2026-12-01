@@ -451,3 +451,36 @@ describe("radar options (RAD-01)", () => {
     expect(pageErrors).toEqual([]);
   });
 });
+
+describe("updates after mount (C5)", () => {
+  test("series removed from yKey leave the chart", async () => {
+    const { container, rerender } = render(
+      <BaseChart
+        data={cartesianData}
+        chartType="line"
+        xKey="month"
+        yKey={["revenue", "cost"]}
+      />,
+    );
+    await waitFor(() =>
+      expect(container.querySelector("canvas")).not.toBeNull(),
+    );
+    rerender(
+      <BaseChart
+        data={cartesianData}
+        chartType="line"
+        xKey="month"
+        yKey="revenue"
+      />,
+    );
+    const root = container.querySelector("[_echarts_instance_]") as HTMLElement;
+    await waitFor(() => {
+      const option = echarts.getInstanceByDom(root)?.getOption() as {
+        series: unknown[];
+        legend?: unknown[];
+      };
+      expect(option.series).toHaveLength(1);
+      expect(option.legend ?? []).toHaveLength(0);
+    });
+  });
+});

@@ -542,7 +542,9 @@ export function BaseChart({
       style={chartSizeStyle(height)}
       className={className}
       opts={{ renderer: "canvas" }}
-      notMerge={false}
+      // Replace the option on every update: in merge mode, series, legend
+      // entries and axes that the new option no longer has stay on the chart.
+      notMerge={true}
       lazyUpdate={true}
       onEvents={onEvents}
     />
