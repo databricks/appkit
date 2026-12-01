@@ -104,3 +104,24 @@ describe("DataTable header alignment", () => {
     expect(textHeader?.className).toContain("justify-start");
   });
 });
+
+describe("DataTable sorting", () => {
+  const rows = [
+    { region: "A", orders: 1 },
+    { region: "B", orders: 3 },
+    { region: "C", orders: 2 },
+  ];
+
+  test("defaultSort sorts and headers expose aria-sort", () => {
+    render(
+      <DataTable data={rows} defaultSort={{ key: "orders", desc: true }} />,
+    );
+    const cells = screen.getAllByRole("cell").map((c) => c.textContent);
+    expect(cells.slice(0, 2)).toEqual(["B", "3"]);
+    const headers = screen.getAllByRole("columnheader");
+    expect(headers.map((h) => h.getAttribute("aria-sort"))).toEqual([
+      "none",
+      "descending",
+    ]);
+  });
+});

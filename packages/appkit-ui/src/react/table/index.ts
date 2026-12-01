@@ -4,4 +4,5 @@ export type {
   DataTableColumnFormat,
   DataTableLabels,
   DataTableProps,
+  DataTableSort,
 } from "./types";
