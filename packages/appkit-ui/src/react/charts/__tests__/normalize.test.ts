@@ -565,3 +565,36 @@ describe("x axis type from the xKey values (C1)", () => {
     expect(result.xData).toEqual(["2026-01-01", "2026-01-02"]);
   });
 });
+
+describe("axis type ignores column names and the first row (X6)", () => {
+  test.each(["month", "period"])(
+    "YYYY-MM strings under %s are categories",
+    (key) => {
+      const data = [
+        { [key]: "2026-01", n: 1 },
+        { [key]: "2026-02", n: 2 },
+      ];
+      expect(normalizeChartData(data, key, "n").chartType).toBe("categorical");
+    },
+  );
+
+  test.each(["ts", "timestamp"])(
+    "epoch numbers under %s get the same axis",
+    (key) => {
+      const data = [
+        { [key]: 1767225600000, n: 1 },
+        { [key]: 1767312000000, n: 2 },
+      ];
+      expect(normalizeChartData(data, key, "n").chartType).toBe("categorical");
+    },
+  );
+
+  test("a null in the first row keeps a date column on a time axis", () => {
+    const data = [
+      { day: null, n: 0 },
+      { day: "2026-01-01", n: 1 },
+      { day: "2026-01-02", n: 2 },
+    ];
+    expect(normalizeChartData(data, "day", "n").chartType).toBe("timeseries");
+  });
+});
