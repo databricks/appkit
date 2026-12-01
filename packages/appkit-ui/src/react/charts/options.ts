@@ -510,6 +510,28 @@ function scatterPoints(
   return points;
 }
 
+/**
+ * Axis name settings. Today: the field name at the end of the axis. With
+ * `defaults="v3"` the card title carries the axis meaning, so names are left
+ * off, except on scatter charts (two measures), where they are centred below
+ * and beside the axis.
+ */
+function axisName(
+  ctx: OptionBuilderContext,
+  isScatter: boolean,
+  axis: "x" | "y",
+  field: string | undefined,
+): Record<string, unknown> {
+  if (!field) return {};
+  if (!ctx.v3) return { name: formatLabel(field) };
+  if (!isScatter) return {};
+  return {
+    name: formatLabel(field),
+    nameLocation: "middle",
+    nameGap: axis === "x" ? 28 : 48,
+  };
+}
+
 export function buildCartesianOption(
   ctx: CartesianContext,
 ): Record<string, unknown> {
@@ -559,7 +581,7 @@ export function buildCartesianOption(
             },
           }
         : {}),
-      name: ctx.xField ? formatLabel(ctx.xField) : undefined,
+      ...axisName(ctx, isScatter, "x", ctx.xField),
       ...mergeAxisLabel(
         ui,
         isScatter || isValueX || isTimeSeries
@@ -569,7 +591,12 @@ export function buildCartesianOption(
     },
     yAxis: {
       type: "value",
-      name: ctx.yFields.length === 1 ? formatLabel(ctx.yFields[0]) : undefined,
+      ...axisName(
+        ctx,
+        isScatter,
+        "y",
+        ctx.yFields.length === 1 ? ctx.yFields[0] : undefined,
+      ),
       ...mergeAxisLabel(ui, valueAxisLabel(ctx)),
     },
     series: ctx.yFields.map((key, idx) => ({

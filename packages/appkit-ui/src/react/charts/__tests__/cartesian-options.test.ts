@@ -129,3 +129,47 @@ describe("category labels sized by width (C14)", () => {
     );
   });
 });
+
+describe("axis names (C15)", () => {
+  type Axes = {
+    xAxis: Record<string, unknown>;
+    yAxis: Record<string, unknown>;
+  };
+
+  test("today: names at the axis end", () => {
+    const option = cartesian({ yFields: ["a"] }) as unknown as Axes;
+    expect(option.xAxis.name).toBeUndefined();
+    const withField = cartesian({
+      yFields: ["a"],
+      xField: "segment",
+    }) as unknown as Axes;
+    expect(withField.xAxis.name).toBe("Segment");
+    expect(withField.yAxis.name).toBe("A");
+  });
+
+  test("v3: no axis names on bar, line and area", () => {
+    const option = cartesian({
+      yFields: ["a"],
+      xField: "segment",
+      v3: true,
+    }) as unknown as Axes;
+    expect(option.xAxis).not.toHaveProperty("name");
+    expect(option.yAxis).not.toHaveProperty("name");
+  });
+
+  test("v3: scatter keeps centred axis names", () => {
+    const option = cartesian({
+      chartType: "scatter",
+      xData: [1, 2],
+      yDataMap: { a: [3, 4] },
+      yFields: ["a"],
+      xField: "spend",
+      v3: true,
+    }) as unknown as Axes;
+    expect(option.xAxis).toMatchObject({
+      name: "Spend",
+      nameLocation: "middle",
+    });
+    expect(option.yAxis).toMatchObject({ name: "A", nameLocation: "middle" });
+  });
+});
