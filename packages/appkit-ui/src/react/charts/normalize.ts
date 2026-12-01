@@ -751,6 +751,10 @@ export interface NormalizedHeatmapData extends NormalizedChartDataBase {
   heatmapData: [number, number, number][];
   /** Source row index of each `heatmapData` cell. */
   cellRowIndex: number[];
+  /** Every value of the value column is text, so nothing can be drawn. */
+  valueIsText?: boolean;
+  /** The row (y axis) column. */
+  yAxisField?: string;
   /** Min value in the data */
   min: number;
   /** Max value in the data */
@@ -797,14 +801,21 @@ export function normalizeHeatmapData(
   }
 
   // Detect fields if not provided
+  // A key not given is picked from the columns the others don't use: the
+  // value from the numeric ones, the column and row from the rest (it used to
+  // be columns 1, 2 and 3 by position).
   const keys = Object.keys(jsonData[0]);
-  const resolvedXKey = xKey ?? keys[0];
-  const resolvedYAxisKey = yAxisKey ?? keys[1];
-  const resolvedValueKey = valueKey
-    ? Array.isArray(valueKey)
-      ? valueKey[0]
-      : valueKey
-    : keys[2];
+  const firstRow = jsonData[0];
+  const givenValueKey = Array.isArray(valueKey) ? valueKey[0] : valueKey;
+  const taken = new Set([xKey, yAxisKey, givenValueKey].filter(Boolean));
+  const free = keys.filter((k) => !taken.has(k));
+  const isNumberColumn = (k: string) => isNumericValue(firstRow[k]);
+  const resolvedValueKey =
+    givenValueKey ?? free.find(isNumberColumn) ?? free[free.length - 1];
+  const dims = free.filter((k) => k !== resolvedValueKey);
+  const resolvedXKey = xKey ?? dims[0] ?? keys[0];
+  const resolvedYAxisKey =
+    yAxisKey ?? dims.find((k) => k !== resolvedXKey) ?? keys[1];
 
   // Extract unique X and Y categories
   const xSet = new Set<string | number>();
@@ -877,7 +888,8 @@ export function normalizeHeatmapData(
     }
   }
 
-  if (nonNumeric.length > 0) {
+  const valueIsText = nonNumeric.length > 0 && heatmapData.length === 0;
+  if (nonNumeric.length > 0 && !valueIsText) {
     console.warn(
       `[appkit-ui] heatmap: ${nonNumeric.length} value(s) in "${resolvedValueKey}" are not numbers and were left empty (first: ${JSON.stringify(nonNumeric[0])}).`,
     );
@@ -909,6 +921,8 @@ export function normalizeHeatmapData(
     cellRowIndex,
     min,
     max,
+    ...(valueIsText ? { valueIsText } : {}),
+    yAxisField: resolvedYAxisKey,
   };
 }
 

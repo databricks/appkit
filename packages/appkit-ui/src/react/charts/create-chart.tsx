@@ -109,6 +109,9 @@ const CHART_PROPS: Record<ChartType, readonly string[]> = {
     "showLabels",
     "xOrder",
     "yOrder",
+    "columnKey",
+    "rowKey",
+    "valueKey",
   ]),
 };
 
