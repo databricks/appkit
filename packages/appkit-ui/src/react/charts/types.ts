@@ -90,7 +90,11 @@ export interface ChartUITokens {
 export interface ChartBaseProps {
   /** Chart title */
   title?: string;
-  /** Show legend */
+  /**
+   * Show the legend. Series charts draw it only when there are two or more
+   * series; pie and donut always; on a heatmap it is the color scale.
+   * @default true
+   */
   showLegend?: boolean;
   /**
    * Color palette to use. Auto-selected based on chart type if not specified.
@@ -347,7 +351,7 @@ export interface BarChartSpecificProps
    * horizontal.
    */
   orientation?: Orientation;
-  /** Stack bars */
+  /** Stack the series, on vertical and horizontal bars. @default false */
   stacked?: boolean;
 }
 
@@ -416,7 +420,7 @@ export interface PieChartSpecificProps {
    * @default 0 (40 on DonutChart)
    */
   innerRadius?: number;
-  /** Show labels on slices @default true */
+  /** Show labels on slices. @default true (false with `defaults="v3"`, where the legend shows name, value and share) */
   showLabels?: boolean;
   /** Label position @default "outside" */
   labelPosition?: "outside" | "inside" | "center";
