@@ -155,3 +155,25 @@ describe("DataTable toolbar", () => {
     expect(screen.queryByText("APAC")).toBeNull();
   });
 });
+
+describe("DataTable empty result", () => {
+  test("keeps the headers from columns and shows an empty row", () => {
+    render(
+      <DataTable
+        data={[]}
+        testId="orders"
+        columns={[{ key: "region" }, { key: "orders" }]}
+      />,
+    );
+    expect(screen.getByText("Region")).toBeTruthy();
+    expect(screen.getByText("Orders")).toBeTruthy();
+    expect(screen.getAllByText("No results found.").length).toBeGreaterThan(0);
+    expect(screen.getByTestId("orders")).toBeTruthy();
+  });
+
+  test("keeps className and testId without columns", () => {
+    render(<DataTable data={[]} testId="t" className="my-table" />);
+    expect(screen.getByTestId("t").className).toContain("my-table");
+    expect(screen.getByText("No data available")).toBeTruthy();
+  });
+});
