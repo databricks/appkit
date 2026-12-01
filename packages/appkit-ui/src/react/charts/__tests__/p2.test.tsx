@@ -1,0 +1,98 @@
+import { cleanup, render, waitFor } from "@testing-library/react";
+import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+
+import { BarChart } from "../bar";
+import { normalizeChartData } from "../normalize";
+import { buildCartesianOption, buildHorizontalBarOption } from "../options";
+import { chartOption, installEChartsEnv } from "./helpers/echarts-env";
+
+beforeAll(() => installEChartsEnv());
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const stackCtx = {
+  xData: ["Alpha"],
+  yDataMap: { a: [30], b: [20] },
+  yFields: ["a", "b"],
+  colors: ["#111", "#222"],
+  showLegend: true,
+};
+const items = [
+  {
+    marker: "",
+    seriesName: "A",
+    seriesIndex: 0,
+    value: 30,
+    axisValueLabel: "Alpha",
+  },
+  {
+    marker: "",
+    seriesName: "B",
+    seriesIndex: 1,
+    value: 20,
+    axisValueLabel: "Alpha",
+  },
+];
+type WithTooltip = { tooltip: { formatter: (p: unknown) => string } };
+
+describe("bar P2 (BAR-P2)", () => {
+  test("missing and empty categories get distinct labels", () => {
+    const norm = normalizeChartData(
+      [
+        { cat: null, v: 1 },
+        { cat: "", v: 2 },
+        { cat: "A", v: 3 },
+      ],
+      "cat",
+      "v",
+    );
+    expect(norm.xData).toEqual(["(null)", "(empty)", "A"]);
+  });
+
+  test("a stacked bar tooltip ends with the total", () => {
+    const vertical = buildCartesianOption({
+      ...stackCtx,
+      chartType: "bar",
+      isTimeSeries: false,
+      stacked: true,
+      smooth: false,
+      showSymbol: false,
+      symbolSize: 8,
+    }) as unknown as WithTooltip;
+    const text = vertical.tooltip.formatter(items);
+    expect(text).toContain("Total: 50");
+    // Top band (B) first.
+    expect(text.indexOf("B: 20")).toBeLessThan(text.indexOf("A: 30"));
+
+    const horizontal = buildHorizontalBarOption(
+      stackCtx,
+      true,
+    ) as unknown as WithTooltip;
+    expect(horizontal.tooltip.formatter(items)).toContain("Total: 50");
+  });
+
+  test("changing orientation after mount leaves no stale layout (C5)", async () => {
+    const rows = [
+      { cat: "A", v: 1 },
+      { cat: "B", v: 2 },
+    ];
+    const { container, rerender } = render(
+      <BarChart data={rows} xKey="cat" yKey="v" orientation="vertical" />,
+    );
+    await waitFor(() => expect(chartOption(container)).toBeDefined());
+    rerender(
+      <BarChart data={rows} xKey="cat" yKey="v" orientation="horizontal" />,
+    );
+    const fresh = render(
+      <BarChart data={rows} xKey="cat" yKey="v" orientation="horizontal" />,
+    );
+    await waitFor(() => {
+      const a = chartOption<{ grid: unknown[] }>(container);
+      const b = chartOption<{ grid: unknown[] }>(fresh.container);
+      expect(b).toBeDefined();
+      expect(a?.grid).toEqual(b?.grid);
+    });
+  });
+});

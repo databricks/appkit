@@ -18,6 +18,7 @@ import {
   sortNumericAscending,
   sortTimeSeriesAscending,
   toChartArray,
+  toChartValue,
   toChronologicalValue,
 } from "./utils";
 
@@ -245,7 +246,7 @@ function jsonValueToChartValue(
   isDateField: boolean,
 ): string | number {
   if (value === null || value === undefined) {
-    return isYValue ? 0 : "";
+    return isYValue ? 0 : NULL_X_LABEL;
   }
   if (typeof value === "number") {
     return value;
@@ -500,6 +501,20 @@ function orderHeatmapAxis(
   return values;
 }
 
+/**
+ * Labels for a missing and an empty category. Both used to be "", so two
+ * different rows got two blank labels and a click returned `name: ""`.
+ */
+export const NULL_X_LABEL = "(null)";
+const EMPTY_X_LABEL = "(empty)";
+
+/** Arrow x values: a missing value is labelled instead of turned into 0. */
+function arrowXValues(values: unknown[]): (string | number)[] {
+  return values.map((v) =>
+    v === null || v === undefined ? NULL_X_LABEL : toChartValue(v),
+  );
+}
+
 /** Column that names the spokes of a radar pivoted from entity rows. */
 export const RADAR_METRIC_KEY = "\u0000metric";
 
@@ -559,6 +574,9 @@ function sortByXAxis(
   yDataMap: Record<string, ChartValue[]>;
   rowIndex: number[];
 } {
+  if (xAxisType === "category") {
+    xData = xData.map((x) => (x === "" ? EMPTY_X_LABEL : x));
+  }
   const tracked: Record<string, ChartValue[]> = {
     ...yDataMap,
     [ROW_INDEX_KEY]: xData.map((_, i) => i),
@@ -654,7 +672,7 @@ export function normalizeChartData(
         : inferXType(rawXData));
     const chartType = xAxisType === "time" ? "timeseries" : "categorical";
 
-    let xData = toChartArray(rawXData);
+    let xData = arrowXValues(rawXData);
     let yDataMap: Record<string, ChartValue[]> = {};
     for (const key of resolvedYKeys) {
       yDataMap[key] = toChartArray(rawYDataMap[key] ?? [], keepNulls);

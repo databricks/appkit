@@ -35,6 +35,7 @@ import { chartSizeStyle } from "./constants";
 import {
   normalizeChartData,
   normalizeHeatmapData,
+  NULL_X_LABEL,
   pivotRadarEntities,
   RADAR_METRIC_KEY,
   unknownKeysMessage,
@@ -143,7 +144,7 @@ function scatterXError(normalized: {
   xData: (string | number)[];
   xField: string;
 }): string | null {
-  const values = normalized.xData.filter((x) => x !== "");
+  const values = normalized.xData.filter((x) => x !== "" && x !== NULL_X_LABEL);
   if (values.length === 0) return null;
   const numeric = values.some(
     (x) =>

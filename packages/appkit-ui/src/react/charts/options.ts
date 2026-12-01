@@ -182,6 +182,45 @@ function toMeasureValue(value: unknown): string | number {
   return scalar == null ? "" : String(scalar);
 }
 
+interface AxisTooltipItem {
+  marker?: string;
+  seriesName?: string;
+  seriesIndex?: number;
+  value?: unknown;
+  axisValueLabel?: string;
+}
+
+/**
+ * Axis tooltip for a stack: one line per series and a total. `topFirst` lists
+ * the top band first, the order a vertical stack reads in (series 1 is the
+ * bottom band).
+ */
+function stackedTooltip(ctx: OptionBuilderContext, topFirst: boolean) {
+  return (params: unknown) => {
+    const items = (
+      Array.isArray(params) ? params : [params]
+    ) as AxisTooltipItem[];
+    const ordered = topFirst ? [...items].reverse() : items;
+    const format = (value: string | number, field: string | undefined) =>
+      ctx.valueFormatter && field
+        ? ctx.valueFormatter(value, field)
+        : String(value);
+    let total = 0;
+    const lines = ordered.map((item) => {
+      const value = toMeasureValue(item.value);
+      const n = Number(value);
+      if (value !== "" && Number.isFinite(n)) total += n;
+      const field = ctx.yFields[item.seriesIndex ?? 0];
+      const text = value === "" ? "-" : format(value, field);
+      // `marker` is the series swatch, HTML built by ECharts.
+      return `${item.marker ?? ""}${escapeHtml(item.seriesName ?? "")}: ${escapeHtml(text)}`;
+    });
+    const head = escapeHtml(items[0]?.axisValueLabel ?? "");
+    const totalLine = `<b>Total: ${escapeHtml(format(total, ctx.yFields[0]))}</b>`;
+    return [head, ...lines, totalLine].join("<br/>");
+  };
+}
+
 function tooltipValueFormatter(formatter: ChartValueFormatter, field: string) {
   return (value: unknown) => formatter(toMeasureValue(value), field);
 }
@@ -660,6 +699,9 @@ export function buildHorizontalBarOption(
       ...tooltipTokens(ui),
       trigger: "axis",
       axisPointer: { type: "shadow" },
+      ...(stacked && hasMultipleSeries
+        ? { formatter: stackedTooltip(ctx, false) }
+        : {}),
     },
     legend:
       ctx.showLegend && hasMultipleSeries
@@ -1130,6 +1172,10 @@ export function buildCartesianOption(
       trigger: isScatter ? "item" : "axis",
       // Scatter: both measures, named, not just y.
       ...(isScatter ? { formatter: scatterTooltip(ctx, isTimeScatter) } : {}),
+      // Stacked bars: every series and the total, top band first.
+      ...(stacked && hasMultipleSeries && chartType === "bar"
+        ? { formatter: stackedTooltip(ctx, true) }
+        : {}),
     },
     legend:
       ctx.showLegend && hasMultipleSeries
