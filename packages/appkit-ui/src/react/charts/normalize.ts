@@ -429,6 +429,46 @@ function pivotLongRows(
   return { rows: Array.from(byX.values()), seriesNames };
 }
 
+/** Column that names the spokes of a radar pivoted from entity rows. */
+export const RADAR_METRIC_KEY = "\u0000metric";
+
+/**
+ * Turns one row per entity (`name, speed, power, range`) into the one row
+ * per metric a radar draws (`metric, <entity 1>, <entity 2>`). The entity
+ * names, from `entityKey` (or the first text column), become the series.
+ */
+export function pivotRadarEntities(
+  data: ChartData,
+  entityKey: string | undefined,
+  metrics: readonly string[],
+): {
+  rows: Record<string, unknown>[];
+  entities: string[];
+  entityRows: Record<string, unknown>[];
+} {
+  const entityRows = (
+    isArrowTable(data) ? extractJsonFromArrow(data) : data
+  ) as Record<string, unknown>[];
+  const first = entityRows[0] ?? {};
+  const key =
+    entityKey ??
+    Object.keys(first).find((k) => typeof first[k] === "string") ??
+    Object.keys(first)[0];
+  const entities = entityRows.map((row, i) =>
+    row[key] === null || row[key] === undefined
+      ? `Row ${i + 1}`
+      : String(row[key]),
+  );
+  const rows = metrics.map((metric) => {
+    const row: Record<string, unknown> = { [RADAR_METRIC_KEY]: metric };
+    entityRows.forEach((entity, i) => {
+      row[entities[i]] = entity[metric];
+    });
+    return row;
+  });
+  return { rows, entities, entityRows };
+}
+
 /** Key that carries source row indices through the x sorts. */
 const ROW_INDEX_KEY = "\u0000row";
 
