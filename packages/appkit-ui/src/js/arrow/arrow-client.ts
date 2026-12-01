@@ -152,7 +152,30 @@ export class ArrowClient {
    *
    * @returns xData for axis, yDataMap for series data
    */
-  static extractChartData(table: Table, xKey: string, yKeys: string[]) {
+  static extractChartData(
+    table: Table,
+    xKey: string,
+    yKeys: string[],
+  ): {
+    xData: (string | number)[];
+    yDataMap: Record<string, (string | number)[]>;
+  };
+  /** With `keepNulls`, null cells stay `null` instead of becoming 0. */
+  static extractChartData(
+    table: Table,
+    xKey: string,
+    yKeys: string[],
+    opts: { keepNulls: boolean },
+  ): {
+    xData: (string | number | null)[];
+    yDataMap: Record<string, (string | number | null)[]>;
+  };
+  static extractChartData(
+    table: Table,
+    xKey: string,
+    yKeys: string[],
+    opts: { keepNulls: boolean } = { keepNulls: false },
+  ) {
     // Early exit for empty tables - return cached empty object
     if (table.numRows === 0) {
       return EMPTY_RESULT;
@@ -175,14 +198,22 @@ export class ArrowClient {
 
     // Extract X column using proper value extraction
     const xCol = table.getChild(xKey);
-    const xData = extractColumnValues(xCol, decimalDivisors.get(xKey));
+    const xData = extractColumnValues(
+      xCol,
+      decimalDivisors.get(xKey),
+      opts.keepNulls,
+    );
 
     // Extract Y columns using proper value extraction
-    const yDataMap: Record<string, (string | number)[]> = {};
+    const yDataMap: Record<string, (string | number | null)[]> = {};
     for (let i = 0; i < yKeys.length; i++) {
       const key = yKeys[i];
       const col = table.getChild(key);
-      yDataMap[key] = extractColumnValues(col, decimalDivisors.get(key));
+      yDataMap[key] = extractColumnValues(
+        col,
+        decimalDivisors.get(key),
+        opts.keepNulls,
+      );
     }
 
     return { xData, yDataMap };
@@ -386,17 +417,18 @@ const EMPTY_RESULT: {
 function extractColumnValues(
   col: { length: number; get: (i: number) => unknown } | null | undefined,
   divisor?: number,
-): (string | number)[] {
+  keepNulls = false,
+): (string | number | null)[] {
   if (!col) return [];
 
   // Pre-allocate array for better performance with large datasets
   const len = col.length;
-  const result: (string | number)[] = new Array(len);
+  const result: (string | number | null)[] = new Array(len);
 
   for (let i = 0; i < len; i++) {
     const val = col.get(i);
     if (val === null || val === undefined) {
-      result[i] = 0;
+      result[i] = keepNulls ? null : 0;
     } else if (typeof val === "bigint") {
       // Apply decimal scaling if needed
       const num = Number(val);

@@ -41,6 +41,9 @@ export type ChartType =
   | "radar"
   | "heatmap";
 
+/** One measure value after normalization; `null` is a gap (v3 defaults). */
+export type ChartValue = string | number | null;
+
 /** Data that can be passed to unified charts */
 export type ChartData = Table | Record<string, unknown>[];
 
@@ -260,6 +263,11 @@ export interface LineChartSpecificProps {
   showSymbol?: boolean;
   /** Smooth line curves @default true */
   smooth?: boolean;
+  /**
+   * Draw the line across missing values instead of leaving a gap. Only applies
+   * with `defaults="v3"`, where missing values stay missing. @default false
+   */
+  connectNulls?: boolean;
 }
 
 /** Props specific to area charts */
@@ -270,6 +278,11 @@ export interface AreaChartSpecificProps {
   showSymbol?: boolean;
   /** Smooth line curves @default true */
   smooth?: boolean;
+  /**
+   * Draw the line across missing values instead of leaving a gap. Only applies
+   * with `defaults="v3"`, where missing values stay missing. @default false
+   */
+  connectNulls?: boolean;
   /** Stack areas @default false */
   stacked?: boolean;
 }
@@ -343,7 +356,7 @@ export interface NormalizedChartDataBase {
 
 /** Normalized chart data for rendering (standard charts) */
 export interface NormalizedChartData extends NormalizedChartDataBase {
-  yDataMap: Record<string, (string | number)[]>;
+  yDataMap: Record<string, ChartValue[]>;
 }
 
 /** Type guard to check if data is an Arrow Table */

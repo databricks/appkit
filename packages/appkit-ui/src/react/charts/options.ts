@@ -1,5 +1,10 @@
 import { FALLBACK_UI_TOKENS } from "./constants";
-import type { ChartType, ChartUITokens, ChartValueFormatter } from "./types";
+import type {
+  ChartType,
+  ChartUITokens,
+  ChartValue,
+  ChartValueFormatter,
+} from "./types";
 import {
   createTimeSeriesData,
   escapeHtml,
@@ -13,7 +18,7 @@ import {
 
 export interface OptionBuilderContext {
   xData: (string | number)[];
-  yDataMap: Record<string, (string | number)[]>;
+  yDataMap: Record<string, ChartValue[]>;
   yFields: string[];
   colors: string[];
   title?: string;
@@ -30,6 +35,8 @@ export interface CartesianContext extends OptionBuilderContext {
   isValueX?: boolean;
   stacked: boolean;
   smooth: boolean;
+  /** Draw line/area across `null` values instead of leaving a gap. */
+  connectNulls?: boolean;
   showSymbol: boolean;
   symbolSize: number;
   /**
@@ -464,6 +471,7 @@ export function buildCartesianOption(
             ? createTimeSeriesData(ctx.xData, ctx.yDataMap[key])
             : ctx.yDataMap[key],
       smooth: isLineLike ? smooth : undefined,
+      connectNulls: isLineLike && ctx.connectNulls ? true : undefined,
       showSymbol: isLineLike ? showSymbol : undefined,
       symbol: isScatter ? "circle" : undefined,
       // Symbol size applies to line/area as well as scatter, so an interactive

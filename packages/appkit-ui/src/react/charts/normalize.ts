@@ -6,6 +6,7 @@ import { getTypeIdSets } from "@/js/arrow/lazy-arrow";
 import { NAME_FIELD_PATTERNS } from "./constants";
 import type {
   ChartData,
+  ChartValue,
   NormalizedChartData,
   NormalizedChartDataBase,
   Orientation,
@@ -210,12 +211,13 @@ function extractFromJson(
   xField: string,
   yFields: string[],
   xIsDateField: boolean,
+  keepNulls: boolean,
 ): {
   xData: (string | number)[];
-  yDataMap: Record<string, (string | number)[]>;
+  yDataMap: Record<string, ChartValue[]>;
 } {
   const xData: (string | number)[] = [];
-  const yDataMap: Record<string, (string | number)[]> = {};
+  const yDataMap: Record<string, ChartValue[]> = {};
 
   for (const field of yFields) {
     yDataMap[field] = [];
@@ -224,7 +226,12 @@ function extractFromJson(
   for (const row of data) {
     xData.push(jsonValueToChartValue(row[xField], false, xIsDateField));
     for (const field of yFields) {
-      yDataMap[field].push(jsonValueToChartValue(row[field], true, false));
+      const value = row[field];
+      yDataMap[field].push(
+        keepNulls && isMissing(value)
+          ? null
+          : jsonValueToChartValue(value, true, false),
+      );
     }
   }
 
@@ -304,6 +311,8 @@ export function unknownKeysMessage(
 export interface NormalizeOptions {
   /** Overrides the x axis type inferred from the `xKey` values. */
   xType?: XAxisType;
+  /** Keep missing measures as `null` (a gap) instead of 0. v3 default. */
+  keepNulls?: boolean;
 }
 
 function isArrowTemporalField(table: Table, key: string): boolean {
@@ -333,8 +342,11 @@ export function normalizeChartData(
       yKey,
     );
 
+    const keepNulls = opts.keepNulls === true;
     const { xData: rawXData, yDataMap: rawYDataMap } =
-      ArrowClient.extractChartData(table, resolvedXKey, resolvedYKeys);
+      ArrowClient.extractChartData(table, resolvedXKey, resolvedYKeys, {
+        keepNulls,
+      });
 
     const xAxisType: XAxisType =
       opts.xType ??
@@ -344,9 +356,9 @@ export function normalizeChartData(
     const chartType = xAxisType === "time" ? "timeseries" : "categorical";
 
     let xData = toChartArray(rawXData);
-    let yDataMap: Record<string, (string | number)[]> = {};
+    let yDataMap: Record<string, ChartValue[]> = {};
     for (const key of resolvedYKeys) {
-      yDataMap[key] = toChartArray(rawYDataMap[key] ?? []);
+      yDataMap[key] = toChartArray(rawYDataMap[key] ?? [], keepNulls);
     }
 
     if (chartType === "timeseries") {
@@ -392,12 +404,16 @@ export function normalizeChartData(
     resolvedXKey,
     resolvedYKeys,
     chartType === "timeseries",
+    opts.keepNulls === true,
   );
 
   let xData = toChartArray(rawXData);
-  let yDataMap: Record<string, (string | number)[]> = {};
+  let yDataMap: Record<string, ChartValue[]> = {};
   for (const key of resolvedYKeys) {
-    yDataMap[key] = toChartArray(rawYDataMap[key] ?? []);
+    yDataMap[key] = toChartArray(
+      rawYDataMap[key] ?? [],
+      opts.keepNulls === true,
+    );
   }
 
   if (chartType === "timeseries") {
@@ -458,6 +474,7 @@ export function normalizeHeatmapData(
   xKey?: string,
   yAxisKey?: string,
   valueKey?: string | string[],
+  opts: { keepNulls?: boolean } = {},
 ): NormalizedHeatmapData {
   // First, get the standard normalization
   const jsonData = isArrowTable(data)
@@ -519,7 +536,10 @@ export function normalizeHeatmapData(
   for (const row of jsonData) {
     const xVal = jsonValueToChartValue(row[resolvedXKey], false, false);
     const yVal = jsonValueToChartValue(row[resolvedYAxisKey], false, false);
-    const value = jsonValueToChartValue(row[resolvedValueKey], true, false);
+    const rawValue = row[resolvedValueKey];
+    // v3: a missing value is an empty cell, not a 0 that skews the scale.
+    if (opts.keepNulls && isMissing(rawValue)) continue;
+    const value = jsonValueToChartValue(rawValue, true, false);
 
     const xIdx = xIndexMap.get(xVal);
     const yIdx = yIndexMap.get(yVal);

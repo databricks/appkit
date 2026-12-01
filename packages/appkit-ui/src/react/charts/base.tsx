@@ -151,6 +151,8 @@ export interface BaseChartProps {
   showSymbol?: boolean;
   /** Smooth line curves (line/area charts) @default true */
   smooth?: boolean;
+  /** Connect line/area across missing values (v3 only) @default false */
+  connectNulls?: boolean;
   /** Stack series @default false */
   stacked?: boolean;
   /** Symbol size for scatter charts @default 8 */
@@ -223,6 +225,7 @@ export function BaseChart({
   colors: customColors,
   showSymbol = false,
   smooth = true,
+  connectNulls = false,
   stacked = false,
   symbolSize = 8,
   showArea = true,
@@ -237,7 +240,9 @@ export function BaseChart({
   className,
   onDataClick,
   selected,
+  defaults,
 }: BaseChartProps) {
+  const v3 = defaults === "v3";
   // Determine the appropriate color palette based on chart type
   const resolvedPalette = colorPalette ?? getDefaultPalette(chartType);
   const themeColors = useThemeColors(resolvedPalette);
@@ -296,9 +301,12 @@ export function BaseChart({
   const normalized = useMemo(
     () =>
       chartType === "heatmap"
-        ? normalizeHeatmapData(data, xKey, yAxisKey, yKey)
-        : normalizeChartData(data, xKey, yKey, orientation, { xType }),
-    [data, xKey, yKey, yAxisKey, orientation, chartType, xType],
+        ? normalizeHeatmapData(data, xKey, yAxisKey, yKey, { keepNulls: v3 })
+        : normalizeChartData(data, xKey, yKey, orientation, {
+            xType,
+            keepNulls: v3,
+          }),
+    [data, xKey, yKey, yAxisKey, orientation, chartType, xType, v3],
   );
 
   // Memoize option building
@@ -387,6 +395,7 @@ export function BaseChart({
         isValueX: isValueX && !isHorizontal,
         stacked,
         smooth,
+        connectNulls,
         showSymbol,
         symbolSize,
         interactive,
@@ -409,6 +418,7 @@ export function BaseChart({
     labelPosition,
     stacked,
     smooth,
+    connectNulls,
     showSymbol,
     symbolSize,
     showArea,

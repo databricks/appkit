@@ -1381,3 +1381,31 @@ describe("xType value axis (C1)", () => {
     ]);
   });
 });
+
+describe("connectNulls (C2)", () => {
+  const base = {
+    xData: ["a", "b", "c"],
+    yDataMap: { y: [1, null, 3] },
+    yFields: ["y"],
+    colors: ["#000"],
+    showLegend: false,
+    chartType: "line" as const,
+    isTimeSeries: false,
+    stacked: false,
+    smooth: false,
+    showSymbol: false,
+    symbolSize: 4,
+  };
+  type Opt = { series: { data: unknown[]; connectNulls?: boolean }[] };
+
+  test("null stays in the series data and leaves a gap by default", () => {
+    const opt = buildCartesianOption(base) as Opt;
+    expect(opt.series[0].data).toEqual([1, null, 3]);
+    expect(opt.series[0].connectNulls).toBeUndefined();
+  });
+
+  test("connectNulls draws across the gap", () => {
+    const opt = buildCartesianOption({ ...base, connectNulls: true }) as Opt;
+    expect(opt.series[0].connectNulls).toBe(true);
+  });
+});

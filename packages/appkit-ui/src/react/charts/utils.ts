@@ -1,4 +1,4 @@
-import type { ChartClickDatum } from "./types";
+import type { ChartClickDatum, ChartValue } from "./types";
 
 // ============================================================================
 // Chart Utility Functions
@@ -12,6 +12,14 @@ import type { ChartClickDatum } from "./types";
 export function toChartValue(value: unknown): string | number {
   if (value === null || value === undefined) {
     return 0;
+  }
+  return toChartValueOrNull(value) ?? 0;
+}
+
+/** Like {@link toChartValue}, but keeps `null` and `undefined` as `null`. */
+function toChartValueOrNull(value: unknown): ChartValue {
+  if (value === null || value === undefined) {
+    return null;
   }
   if (typeof value === "bigint") {
     return Number(value);
@@ -28,9 +36,11 @@ export function toChartValue(value: unknown): string | number {
 /**
  * Converts an array of values to chart-compatible types.
  */
-export function toChartArray(data: unknown[]): (string | number)[] {
+export function toChartArray(data: unknown[]): (string | number)[];
+export function toChartArray(data: unknown[], keepNulls: boolean): ChartValue[];
+export function toChartArray(data: unknown[], keepNulls = false): ChartValue[] {
   if (data.length === 0) return [];
-  return data.map(toChartValue);
+  return data.map(keepNulls ? toChartValueOrNull : toChartValue);
 }
 
 export { formatLabel } from "@/js";
@@ -66,10 +76,10 @@ export function truncateLabel(value: string, maxLength = 15): string {
  */
 export function createTimeSeriesData(
   xData: (string | number)[],
-  yData: (string | number)[],
-): [string | number, string | number][] {
+  yData: ChartValue[],
+): [string | number, ChartValue][] {
   const len = xData.length;
-  const result: [string | number, string | number][] = new Array(len);
+  const result: [string | number, ChartValue][] = new Array(len);
   for (let i = 0; i < len; i++) {
     result[i] = [xData[i], yData[i]];
   }
@@ -82,11 +92,11 @@ export function createTimeSeriesData(
  */
 export function sortNumericAscending(
   xData: (string | number)[],
-  yDataMap: Record<string, (string | number)[]>,
+  yDataMap: Record<string, ChartValue[]>,
   yFields: string[],
 ): {
   xData: (string | number)[];
-  yDataMap: Record<string, (string | number)[]>;
+  yDataMap: Record<string, ChartValue[]>;
 } {
   if (xData.length <= 1) {
     return { xData, yDataMap };
@@ -96,7 +106,7 @@ export function sortNumericAscending(
   indices.sort((a, b) => Number(xData[a]) - Number(xData[b]));
 
   const sortedXData = indices.map((i) => Number(xData[i]));
-  const sortedYDataMap: Record<string, (string | number)[]> = {};
+  const sortedYDataMap: Record<string, ChartValue[]> = {};
   for (const key of yFields) {
     const original = yDataMap[key];
     sortedYDataMap[key] = indices.map((i) => original[i]);
@@ -336,11 +346,11 @@ export function toChronologicalValue(value: unknown): number | null {
  */
 export function sortTimeSeriesAscending(
   xData: (string | number)[],
-  yDataMap: Record<string, (string | number)[]>,
+  yDataMap: Record<string, ChartValue[]>,
   yFields: string[],
 ): {
   xData: (string | number)[];
-  yDataMap: Record<string, (string | number)[]>;
+  yDataMap: Record<string, ChartValue[]>;
 } {
   if (xData.length <= 1) {
     return { xData, yDataMap };
@@ -362,7 +372,7 @@ export function sortTimeSeriesAscending(
   }
 
   const sortedXData = indices.map((i) => xData[i]);
-  const sortedYDataMap: Record<string, (string | number)[]> = {
+  const sortedYDataMap: Record<string, ChartValue[]> = {
     ...yDataMap,
   };
   for (const key of yFields) {

@@ -630,3 +630,47 @@ describe("one key given (SCAT-03)", () => {
     expect(result.xField).toBe("uptime_pct");
   });
 });
+
+describe("missing measures (C2, v3)", () => {
+  const data = [
+    { day: "2026-01-01", n: 1 },
+    { day: "2026-01-02", n: null },
+    { day: "2026-01-03" },
+    { day: "2026-01-04", n: "" },
+    { day: "2026-01-05", n: 5 },
+  ];
+
+  test("without v3, missing measures stay 0", () => {
+    expect(normalizeChartData(data, "day", "n").yDataMap.n).toEqual([
+      1, 0, 0, 0, 5,
+    ]);
+  });
+
+  test("with keepNulls, missing measures are null", () => {
+    expect(
+      normalizeChartData(data, "day", "n", undefined, { keepNulls: true })
+        .yDataMap.n,
+    ).toEqual([1, null, null, null, 5]);
+  });
+
+  test("heatmap: a missing value is an empty cell with keepNulls", () => {
+    const rows = [
+      { x: "a", y: "r", v: 2 },
+      { x: "b", y: "r", v: null },
+      { x: "c", y: "r", v: 8 },
+    ];
+    const legacy = normalizeHeatmapData(rows, "x", "y", "v");
+    expect(legacy.heatmapData).toEqual([
+      [0, 0, 2],
+      [1, 0, 0],
+      [2, 0, 8],
+    ]);
+    const v3 = normalizeHeatmapData(rows, "x", "y", "v", { keepNulls: true });
+    expect(v3.heatmapData).toEqual([
+      [0, 0, 2],
+      [2, 0, 8],
+    ]);
+    expect(v3.min).toBe(2);
+    expect(v3.xData).toEqual(["a", "b", "c"]);
+  });
+});
