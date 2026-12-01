@@ -111,6 +111,7 @@ export type {
   ChartData,
   ChartDataInput,
   ChartDefaults,
+  ChartReferenceLine,
   ChartRow,
   ChartType,
   ChartUITokens,

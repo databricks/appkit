@@ -561,3 +561,37 @@ describe("scatter over dates (SCAT-05)", () => {
     expect(option.series[0].data[0][0]).toBe(new Date(2026, 0, 1).getTime());
   });
 });
+
+describe("reference lines (C31)", () => {
+  test.each([
+    ["line", undefined],
+    ["bar", "horizontal"],
+  ] as const)(
+    "%s %s draws a labelled markLine",
+    async (chartType, orientation) => {
+      const { container } = render(
+        <BaseChart
+          data={cartesianData}
+          chartType={chartType}
+          orientation={orientation}
+          xKey="month"
+          yKey="revenue"
+          referenceLines={[{ value: 100, label: "Target" }]}
+        />,
+      );
+      await waitFor(() =>
+        expect(container.querySelector("canvas")).not.toBeNull(),
+      );
+      const root = container.querySelector(
+        "[_echarts_instance_]",
+      ) as HTMLElement;
+      const option = echarts.getInstanceByDom(root)?.getOption() as {
+        series: { markLine?: { data: Record<string, unknown>[] } }[];
+      };
+      const line = option.series[0].markLine?.data[0];
+      expect(line?.[orientation ? "xAxis" : "yAxis"]).toBe(100);
+      expect((line?.label as { formatter: string }).formatter).toBe("Target");
+      expect(registrationErrors).toEqual([]);
+    },
+  );
+});

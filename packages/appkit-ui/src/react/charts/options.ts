@@ -1,5 +1,6 @@
 import { FALLBACK_UI_TOKENS } from "./constants";
 import type {
+  ChartReferenceLine,
   ChartType,
   ChartUITokens,
   ChartValue,
@@ -39,6 +40,8 @@ export interface OptionBuilderContext {
   v3?: boolean;
   /** Measured chart width in px, when known. Sizes axis labels. */
   chartWidth?: number;
+  /** Target or reference lines at values of the value axis. */
+  referenceLines?: ChartReferenceLine[];
 }
 
 export interface CartesianContext extends OptionBuilderContext {
@@ -368,19 +371,23 @@ export function buildHorizontalBarOption(
           }
         : {}),
     },
-    series: ctx.yFields.map((key, idx) => ({
-      name: formatLabel(key),
-      type: "bar",
-      data: ctx.yDataMap[key],
-      stack: stacked ? "total" : undefined,
-      itemStyle: { borderRadius: [0, 4, 4, 0] },
-      color: ctx.colors[idx % ctx.colors.length],
-      tooltip: ctx.valueFormatter
-        ? {
-            valueFormatter: tooltipValueFormatter(ctx.valueFormatter, key),
-          }
-        : undefined,
-    })),
+    series: withReferenceLines(
+      ctx.yFields.map((key, idx) => ({
+        name: formatLabel(key),
+        type: "bar",
+        data: ctx.yDataMap[key],
+        stack: stacked ? "total" : undefined,
+        itemStyle: { borderRadius: [0, 4, 4, 0] },
+        color: ctx.colors[idx % ctx.colors.length],
+        tooltip: ctx.valueFormatter
+          ? {
+              valueFormatter: tooltipValueFormatter(ctx.valueFormatter, key),
+            }
+          : undefined,
+      })),
+      ctx,
+      "xAxis",
+    ),
   };
 }
 
@@ -575,6 +582,46 @@ function singleDateRange(
 }
 
 /**
+ * Reference lines as an ECharts `markLine` on the first series, at values of
+ * the value axis (`yAxis`, or `xAxis` on horizontal bars).
+ */
+function referenceMarkLine(
+  ctx: OptionBuilderContext,
+  valueAxis: "xAxis" | "yAxis",
+): Record<string, unknown> | undefined {
+  const lines = ctx.referenceLines?.filter((l) => Number.isFinite(l.value));
+  if (!lines?.length) return undefined;
+  const ui = ctx.ui ?? FALLBACK_UI_TOKENS;
+  const field = ctx.yFields[0] ?? "";
+  const format = ctx.valueFormatter ?? ctx.axisValueFormatter;
+  return {
+    silent: true,
+    symbol: "none",
+    lineStyle: { color: ui.axisTitle, type: "dashed", width: 1 },
+    label: { color: ui.axisTitle, position: "insideEndTop" },
+    data: lines.map((line) => ({
+      [valueAxis]: line.value,
+      label: {
+        formatter:
+          line.label ??
+          (format ? format(line.value, field) : String(line.value)),
+      },
+    })),
+  };
+}
+
+/** Adds the reference lines to the first series of `series`. */
+function withReferenceLines(
+  series: Record<string, unknown>[],
+  ctx: OptionBuilderContext,
+  valueAxis: "xAxis" | "yAxis",
+): Record<string, unknown>[] {
+  const markLine = referenceMarkLine(ctx, valueAxis);
+  if (!markLine || series.length === 0) return series;
+  return [{ ...series[0], markLine }, ...series.slice(1)];
+}
+
+/**
  * Axis name settings. Today: the field name at the end of the axis. With
  * `defaults="v3"` the card title carries the axis meaning, so names are left
  * off, except on scatter charts (two measures), where they are centred below
@@ -707,7 +754,11 @@ export function buildCartesianOption(
       ),
       ...mergeAxisLabel(ui, valueAxisLabel(ctx)),
     },
-    series: ctx.yFields.map((key, idx) => ({
+    series: withReferenceLines(cartesianSeries(), ctx, "yAxis"),
+  };
+
+  function cartesianSeries(): Record<string, unknown>[] {
+    return ctx.yFields.map((key, idx) => ({
       name: formatLabel(key),
       type: seriesType,
       data: isScatter
@@ -753,8 +804,8 @@ export function buildCartesianOption(
             valueFormatter: tooltipValueFormatter(ctx.valueFormatter, key),
           }
         : undefined,
-    })),
-  };
+    }));
+  }
 }
 
 // ============================================================================
