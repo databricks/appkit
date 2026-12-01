@@ -449,6 +449,14 @@ export interface HeatmapChartSpecificProps {
   max?: number;
   /** Show value labels on cells @default false */
   showLabels?: boolean;
+  /**
+   * Column order: these values first, in this order. Unset: weekdays and
+   * months in calendar order, numbers ascending, dates chronologically,
+   * other text in row order.
+   */
+  xOrder?: readonly (string | number)[];
+  /** Row order, as {@link HeatmapChartSpecificProps.xOrder}. */
+  yOrder?: readonly (string | number)[];
 }
 
 // ============================================================================

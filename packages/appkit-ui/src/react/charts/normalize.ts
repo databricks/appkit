@@ -429,6 +429,77 @@ function pivotLongRows(
   return { rows: Array.from(byX.values()), seriesNames };
 }
 
+const WEEKDAYS = [
+  ["mon", "monday"],
+  ["tue", "tues", "tuesday"],
+  ["wed", "wednesday"],
+  ["thu", "thur", "thurs", "thursday"],
+  ["fri", "friday"],
+  ["sat", "saturday"],
+  ["sun", "sunday"],
+];
+const MONTHS = [
+  ["jan", "january"],
+  ["feb", "february"],
+  ["mar", "march"],
+  ["apr", "april"],
+  ["may"],
+  ["jun", "june"],
+  ["jul", "july"],
+  ["aug", "august"],
+  ["sep", "sept", "september"],
+  ["oct", "october"],
+  ["nov", "november"],
+  ["dec", "december"],
+];
+
+/** Position of `value` in a list of named periods, or -1. */
+function periodIndex(names: string[][], value: string | number): number {
+  const key = String(value).trim().toLowerCase().replace(/\.$/, "");
+  return names.findIndex((forms) => forms.includes(key));
+}
+
+/**
+ * Heatmap axis order. `order` lists values to put first, in that order.
+ * Otherwise weekdays (Monday first) and month names are put in calendar
+ * order, numbers (such as hours) ascending and date strings chronologically;
+ * any other categories keep their first-appearance order.
+ */
+function orderHeatmapAxis(
+  values: (string | number)[],
+  order?: readonly (string | number)[],
+): (string | number)[] {
+  if (order?.length) {
+    const rank = new Map(order.map((v, i) => [String(v), i]));
+    const listed = values
+      .filter((v) => rank.has(String(v)))
+      .sort((a, b) => (rank.get(String(a)) ?? 0) - (rank.get(String(b)) ?? 0));
+    return [...listed, ...values.filter((v) => !rank.has(String(v)))];
+  }
+  for (const names of [WEEKDAYS, MONTHS]) {
+    if (values.length > 0 && values.every((v) => periodIndex(names, v) >= 0)) {
+      return [...values].sort(
+        (a, b) => periodIndex(names, a) - periodIndex(names, b),
+      );
+    }
+  }
+  if (values.length > 0 && values.every(isNumericValue)) {
+    return [...values].sort((a, b) => Number(a) - Number(b));
+  }
+  const times = values.map(toChronologicalValue);
+  if (
+    values.length > 0 &&
+    values.every((v) => typeof v === "string") &&
+    times.every((t) => t !== null)
+  ) {
+    return values
+      .map((v, i) => ({ v, t: times[i] as number }))
+      .sort((a, b) => a.t - b.t)
+      .map(({ v }) => v);
+  }
+  return values;
+}
+
 /** Column that names the spokes of a radar pivoted from entity rows. */
 export const RADAR_METRIC_KEY = "\u0000metric";
 
@@ -700,7 +771,11 @@ export function normalizeHeatmapData(
   xKey?: string,
   yAxisKey?: string,
   valueKey?: string | string[],
-  opts: { keepNulls?: boolean } = {},
+  opts: {
+    keepNulls?: boolean;
+    xOrder?: readonly (string | number)[];
+    yOrder?: readonly (string | number)[];
+  } = {},
 ): NormalizedHeatmapData {
   // First, get the standard normalization
   const jsonData = isArrowTable(data)
@@ -742,8 +817,8 @@ export function normalizeHeatmapData(
     ySet.add(yVal);
   }
 
-  const xData = Array.from(xSet);
-  const yAxisData = Array.from(ySet);
+  const xData = orderHeatmapAxis(Array.from(xSet), opts.xOrder);
+  const yAxisData = orderHeatmapAxis(Array.from(ySet), opts.yOrder);
 
   // Create index maps for fast lookup
   const xIndexMap = new Map<string | number, number>();
@@ -758,6 +833,8 @@ export function normalizeHeatmapData(
   // Build heatmap data and track min/max
   const heatmapData: [number, number, number][] = [];
   const cellRowIndex: number[] = [];
+  const cellAt = new Map<string, number>();
+  let repeated = 0;
   const nonNumeric: unknown[] = [];
   let min = Number.POSITIVE_INFINITY;
   let max = Number.NEGATIVE_INFINITY;
@@ -785,10 +862,18 @@ export function normalizeHeatmapData(
     }
 
     if (xIdx !== undefined && yIdx !== undefined) {
-      heatmapData.push([xIdx, yIdx, numValue]);
-      cellRowIndex.push(rowIdx);
-      min = Math.min(min, numValue);
-      max = Math.max(max, numValue);
+      // Repeated (x, y) pairs are summed into one cell instead of drawn on
+      // top of each other.
+      const cellKey = `${xIdx}:${yIdx}`;
+      const existing = cellAt.get(cellKey);
+      if (existing !== undefined) {
+        heatmapData[existing][2] += numValue;
+        repeated++;
+      } else {
+        cellAt.set(cellKey, heatmapData.length);
+        heatmapData.push([xIdx, yIdx, numValue]);
+        cellRowIndex.push(rowIdx);
+      }
     }
   }
 
@@ -796,6 +881,16 @@ export function normalizeHeatmapData(
     console.warn(
       `[appkit-ui] heatmap: ${nonNumeric.length} value(s) in "${resolvedValueKey}" are not numbers and were left empty (first: ${JSON.stringify(nonNumeric[0])}).`,
     );
+  }
+
+  if (repeated > 0) {
+    console.warn(
+      `[appkit-ui] heatmap: ${repeated} row(s) repeat an existing (${resolvedXKey}, ${resolvedYAxisKey}) cell; their values were summed. Aggregate in SQL to choose another rule.`,
+    );
+  }
+  for (const [, , value] of heatmapData) {
+    min = Math.min(min, value);
+    max = Math.max(max, value);
   }
 
   // Handle edge case where no valid data was found
