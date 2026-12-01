@@ -239,6 +239,34 @@ function extractFromJson(
  * Normalizes chart data from either Arrow or JSON format.
  * Converts BigInt and Date values to chart-compatible types.
  */
+/**
+ * Resolves the x and y keys. A key the caller gave is never auto-detected for
+ * the other axis, so `xKey` alone can't also become the only y field.
+ */
+function resolveKeys(
+  detected: { xField: string; yFields: string[] },
+  allKeys: string[],
+  xKey: string | undefined,
+  yKey: string | string[] | undefined,
+): { resolvedXKey: string; resolvedYKeys: string[] } {
+  const givenY = yKey ? (Array.isArray(yKey) ? yKey : [yKey]) : undefined;
+  const resolvedXKey =
+    xKey ??
+    (givenY?.includes(detected.xField)
+      ? (allKeys.find((k) => !givenY.includes(k)) ?? detected.xField)
+      : detected.xField);
+  if (givenY) return { resolvedXKey, resolvedYKeys: givenY };
+  const detectedY = detected.yFields.filter((k) => k !== resolvedXKey);
+  const resolvedYKeys =
+    detectedY.length > 0
+      ? detectedY
+      : allKeys.filter((k) => k !== resolvedXKey).slice(0, 1);
+  return {
+    resolvedXKey,
+    resolvedYKeys: resolvedYKeys.length > 0 ? resolvedYKeys : detected.yFields,
+  };
+}
+
 /** Extra normalization options. */
 export interface NormalizeOptions {
   /** Overrides the x axis type inferred from the `xKey` values. */
@@ -265,12 +293,12 @@ export function normalizeChartData(
   if (isArrowTable(data)) {
     const table = data as Table;
     const detected = ArrowClient.detectFieldsFromArrow(table, orientation);
-    const resolvedXKey = xKey ?? detected.xField;
-    const resolvedYKeys = yKey
-      ? Array.isArray(yKey)
-        ? yKey
-        : [yKey]
-      : detected.yFields;
+    const { resolvedXKey, resolvedYKeys } = resolveKeys(
+      detected,
+      table.schema.fields.map((f) => f.name),
+      xKey,
+      yKey,
+    );
 
     const { xData: rawXData, yDataMap: rawYDataMap } =
       ArrowClient.extractChartData(table, resolvedXKey, resolvedYKeys);
@@ -315,12 +343,12 @@ export function normalizeChartData(
   // JSON Array
   const jsonData = data as Record<string, unknown>[];
   const detected = detectFieldsFromJson(jsonData, orientation);
-  const resolvedXKey = xKey ?? detected.xField;
-  const resolvedYKeys = yKey
-    ? Array.isArray(yKey)
-      ? yKey
-      : [yKey]
-    : detected.yFields;
+  const { resolvedXKey, resolvedYKeys } = resolveKeys(
+    detected,
+    jsonData.length > 0 ? Object.keys(jsonData[0]) : [],
+    xKey,
+    yKey,
+  );
 
   const xAxisType: XAxisType =
     opts.xType ?? inferXType(columnValues(jsonData, resolvedXKey));

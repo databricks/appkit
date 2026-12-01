@@ -611,3 +611,22 @@ describe("scatter auto-detection (SCAT-01)", () => {
     expect(result.yFields).toEqual(["monthly_spend", "uptime_pct"]);
   });
 });
+
+describe("one key given (SCAT-03)", () => {
+  const data = [
+    { monthly_spend: 100, uptime_pct: 99.1 },
+    { monthly_spend: 200, uptime_pct: 98.4 },
+  ];
+
+  test("xKey alone: y is another column", () => {
+    const result = normalizeChartData(data, "uptime_pct");
+    expect(result.xField).toBe("uptime_pct");
+    expect(result.yFields).toEqual(["monthly_spend"]);
+  });
+
+  test("yKey alone: x is another column", () => {
+    const result = normalizeChartData(data, undefined, "monthly_spend");
+    expect(result.yFields).toEqual(["monthly_spend"]);
+    expect(result.xField).toBe("uptime_pct");
+  });
+});
