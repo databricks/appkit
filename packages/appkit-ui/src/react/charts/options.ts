@@ -505,9 +505,12 @@ function toFiniteNumber(value: unknown): number | null {
  * number, so null, empty and text values are all handled the same way.
  */
 /** Scatter tooltip: the series name, then both fields with their values. */
-function scatterTooltip(ctx: OptionBuilderContext) {
+function scatterTooltip(ctx: OptionBuilderContext, xIsTime = false) {
   const xField = ctx.xField ?? "x";
   const format = (value: unknown, field: string) => {
+    if (xIsTime && field === xField && typeof value === "number") {
+      return formatTimeLabel(value, ctx.xDateOnly === true);
+    }
     const v =
       typeof value === "number" || typeof value === "string" ? value : "";
     return ctx.valueFormatter ? ctx.valueFormatter(v, field) : String(v);
@@ -602,12 +605,14 @@ export function buildCartesianOption(
   const hasMultipleSeries = ctx.yFields.length > 1;
   const seriesType = chartType === "area" ? "line" : chartType;
   const isScatter = chartType === "scatter";
+  // A scatter over dates plots them on a time axis, not as epoch numbers.
+  const isTimeScatter = isScatter && isTimeSeries;
   const isLineLike = chartType === "line" || chartType === "area";
   // Bars over dates use a category axis of formatted dates: on a time axis
   // the first and last bars stick out of the plot, the first tick labels
   // collide ("2026" over "2") and the last label is dropped.
   const isTimeBar = chartType === "bar" && isTimeSeries;
-  const isTimeAxis = isTimeSeries && !isTimeBar;
+  const isTimeAxis = isTimeSeries && !isTimeBar && !isScatter;
   const dateLabel = (value: string | number) =>
     formatTimeLabel(Number(value), ctx.xDateOnly === true);
 
@@ -617,7 +622,7 @@ export function buildCartesianOption(
       ...tooltipTokens(ui),
       trigger: isScatter ? "item" : "axis",
       // Scatter: both measures, named, not just y.
-      ...(isScatter ? { formatter: scatterTooltip(ctx) } : {}),
+      ...(isScatter ? { formatter: scatterTooltip(ctx, isTimeScatter) } : {}),
     },
     legend:
       ctx.showLegend && hasMultipleSeries
@@ -631,8 +636,14 @@ export function buildCartesianOption(
       containLabel: true,
     },
     xAxis: {
-      type: isScatter || isValueX ? "value" : isTimeAxis ? "time" : "category",
-      ...(isScatter ? { scale: true } : {}),
+      type: isTimeScatter
+        ? "time"
+        : isScatter || isValueX
+          ? "value"
+          : isTimeAxis
+            ? "time"
+            : "category",
+      ...(isScatter && !isTimeScatter ? { scale: true } : {}),
       data: isScatter || isValueX || isTimeAxis ? undefined : ctx.xData,
       // Date-only data: the tooltip header shows the day, not midnight.
       // (Omit the key otherwise: an explicit `undefined` breaks ECharts.)
