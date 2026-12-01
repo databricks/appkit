@@ -173,3 +173,25 @@ describe("axis names (C15)", () => {
     expect(option.yAxis).toMatchObject({ name: "A", nameLocation: "middle" });
   });
 });
+
+describe("horizontal bar grid (C16)", () => {
+  test("reserves label space with pixel margins", () => {
+    const option = buildHorizontalBarOption(
+      {
+        xData: ["A", "B"],
+        yDataMap: { a: [1, 2] },
+        yFields: ["a"],
+        colors: ["#ff0000"],
+        showLegend: true,
+      },
+      false,
+    ) as { grid: Record<string, unknown> };
+    expect(option.grid).toEqual({
+      left: 8,
+      right: 24,
+      top: 12,
+      bottom: 8,
+      containLabel: true,
+    });
+  });
+});
