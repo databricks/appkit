@@ -230,6 +230,31 @@ function allZero(normalized: {
   );
 }
 
+/**
+ * Heatmap color scale bounds. A diverging palette is centred on 0 (the data
+ * range widened to be symmetric) unless `min` or `max` is given, so the
+ * middle color always means zero.
+ */
+function heatmapScale(
+  dataMin: number,
+  dataMax: number,
+  min: number | undefined,
+  max: number | undefined,
+  palette: ChartColorPalette,
+): { min: number; max: number } {
+  if (
+    palette === "diverging" &&
+    min === undefined &&
+    max === undefined &&
+    dataMin < 0 &&
+    dataMax > 0
+  ) {
+    const extent = Math.max(Math.abs(dataMin), Math.abs(dataMax));
+    return { min: -extent, max: extent };
+  }
+  return { min: min ?? dataMin, max: max ?? dataMax };
+}
+
 /** Colors in the categorical palette before they repeat. */
 const MAX_DISTINCT_COLORS = 8;
 
@@ -718,8 +743,13 @@ export function BaseChart({
         ...baseCtx,
         yAxisData: heatmapNorm.yAxisData,
         heatmapData: heatmapNorm.heatmapData,
-        min: min ?? heatmapNorm.min,
-        max: typeof max === "number" ? max : heatmapNorm.max,
+        ...heatmapScale(
+          heatmapNorm.min,
+          heatmapNorm.max,
+          min,
+          typeof max === "number" ? max : undefined,
+          resolvedPalette,
+        ),
         // Unset: labels when they fit the cells.
         showLabels: showLabelsProp,
       });
