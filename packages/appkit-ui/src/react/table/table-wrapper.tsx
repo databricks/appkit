@@ -13,7 +13,7 @@ import {
   type VisibilityState,
 } from "@tanstack/react-table";
 import type { Table as ArrowTable } from "apache-arrow";
-import { ArrowUpDown } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { useAnalyticsQuery } from "..";
@@ -134,6 +134,7 @@ function TableCore<TRaw, TProcessed>(props: TableCoreProps<TRaw, TProcessed>) {
     error,
     transformer,
     columns,
+    defaultSort,
     children,
     className,
     ariaLabel,
@@ -143,7 +144,11 @@ function TableCore<TRaw, TProcessed>(props: TableCoreProps<TRaw, TProcessed>) {
     pageSize = 10,
   } = props;
 
-  const [sorting, setSorting] = useState<SortingState>([]);
+  const [sorting, setSorting] = useState<SortingState>(() =>
+    defaultSort
+      ? [{ id: defaultSort.key, desc: defaultSort.desc ?? false }]
+      : [],
+  );
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
@@ -217,7 +222,7 @@ function TableCore<TRaw, TProcessed>(props: TableCoreProps<TRaw, TProcessed>) {
                 className={cn("h-8 px-2", align === "right" && "-mr-2")}
               >
                 {formattedLabel}
-                <ArrowUpDown className="ml-2 h-4 w-4" />
+                <SortIcon direction={column.getIsSorted()} />
               </Button>
             </div>
           );
@@ -327,4 +332,12 @@ function TableCore<TRaw, TProcessed>(props: TableCoreProps<TRaw, TProcessed>) {
       {children(table)}
     </section>
   );
+}
+
+function SortIcon({ direction }: { direction: false | "asc" | "desc" }) {
+  const className = "ml-2 h-4 w-4";
+  if (direction === "asc") return <ArrowUp className={className} aria-hidden />;
+  if (direction === "desc")
+    return <ArrowDown className={className} aria-hidden />;
+  return <ArrowUpDown className={cn(className, "opacity-50")} aria-hidden />;
 }

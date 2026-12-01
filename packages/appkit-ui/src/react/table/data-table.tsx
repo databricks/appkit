@@ -90,6 +90,7 @@ export function DataTable(props: DataTableProps) {
     enableRowSelection,
     onRowSelectionChange,
     columns,
+    defaultSort,
     children,
     pageSize = 10,
     pageSizeOptions = [10, 25, 50, 100],
@@ -115,6 +116,7 @@ export function DataTable(props: DataTableProps) {
       className={className}
       transformer={transform}
       columns={columns}
+      defaultSort={defaultSort}
       enableRowSelection={enableRowSelection}
       onRowSelectionChange={onRowSelectionChange}
       pageSize={pageSize}
@@ -200,9 +202,19 @@ export function DataTable(props: DataTableProps) {
                       <TableRow key={headerGroup.id}>
                         {headerGroup.headers.map((header) => {
                           const isSelectColumn = header.column.id === "select";
+                          const sorted = header.column.getIsSorted();
                           return (
                             <TableHead
                               key={header.id}
+                              aria-sort={
+                                !header.column.getCanSort()
+                                  ? undefined
+                                  : sorted === "asc"
+                                    ? "ascending"
+                                    : sorted === "desc"
+                                      ? "descending"
+                                      : "none"
+                              }
                               style={{
                                 width: header.getSize(),
                                 position: "relative",

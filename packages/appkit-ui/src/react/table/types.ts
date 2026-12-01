@@ -60,7 +60,17 @@ export type TableDataSource =
 export type TableWrapperProps<TRaw = any, TProcessed = any> = TableDataSource &
   TableWrapperOptions<TRaw, TProcessed>;
 
+/** Initial sort of a table. */
+export interface DataTableSort {
+  /** Column key to sort by. */
+  key: string;
+  /** Sort descending. @default false */
+  desc?: boolean;
+}
+
 interface TableWrapperOptions<TRaw, TProcessed> {
+  /** Initial sort. */
+  defaultSort?: DataTableSort;
   /** Columns to show, in order. Defaults to every key of the first row. */
   columns?: DataTableColumn<TProcessed>[];
   /**
@@ -90,6 +100,8 @@ interface TableWrapperOptions<TRaw, TProcessed> {
 export type DataTableProps = TableDataSource & DataTableOptions;
 
 interface DataTableOptions {
+  /** Initial sort, e.g. `{ key: "revenue", desc: true }`. Headers show the direction and set `aria-sort`. */
+  defaultSort?: DataTableSort;
   /**
    * Columns to show, in order, with label, format, alignment, width and custom cell content.
    * Defaults to every key of the first row with the format inferred from the values.
