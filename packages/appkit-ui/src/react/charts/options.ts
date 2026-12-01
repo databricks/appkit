@@ -652,6 +652,9 @@ export function buildPieOption(
             overflow: "truncate",
           },
           tooltip: { show: true },
+          // Hiding a slice used to rescale the rest to a full circle with no
+          // sign that a part was missing.
+          selectedMode: false,
         }
       : undefined,
     series: [
@@ -663,14 +666,25 @@ export function buildPieOption(
           : `${PIE_OUTER_RADIUS}%`,
         center: layout.center,
         data: pieData,
+        // Inside labels in the slice color vanished on their own slice; they
+        // are white with a dark outline. "center" used to draw only the first
+        // slice's label in the middle; it now shows the hovered slice.
         label: {
-          show: showLabels,
+          show: showLabels && labelPosition !== "center",
           position: labelPosition,
           formatter: "{b}: {d}%",
-          color: "inherit",
-          textBorderWidth: 0,
+          ...(labelPosition === "inside"
+            ? {
+                color: "#fff",
+                textBorderColor: "rgba(0, 0, 0, 0.45)",
+                textBorderWidth: 2,
+              }
+            : { color: "inherit", textBorderWidth: 0 }),
         },
         emphasis: {
+          ...(showLabels && labelPosition === "center"
+            ? { label: { show: true, fontWeight: 600 } }
+            : {}),
           itemStyle: {
             shadowBlur: 10,
             shadowOffsetX: 0,
