@@ -118,6 +118,28 @@ function getDefaultPalette(chartType: ChartType): ChartColorPalette {
 }
 
 // ============================================================================
+// Bar Orientation
+// ============================================================================
+
+/** With `defaults="v3"`: most labels a vertical bar chart takes. */
+const VERTICAL_BAR_MAX_LABELS = 7;
+/** With `defaults="v3"`: longest label a vertical bar chart takes. */
+const VERTICAL_BAR_MAX_LABEL_LENGTH = 10;
+
+/**
+ * The v3 rule for a BarChart without `orientation`: numbers (such as years)
+ * and up to 7 short labels are vertical; anything else is horizontal. Time
+ * axes are vertical before this is asked.
+ */
+function fitsVerticalBars(xData: (string | number)[]): boolean {
+  if (xData.every((x) => typeof x === "number")) return true;
+  return (
+    xData.length <= VERTICAL_BAR_MAX_LABELS &&
+    xData.every((x) => String(x).length <= VERTICAL_BAR_MAX_LABEL_LENGTH)
+  );
+}
+
+// ============================================================================
 // Component Props
 // ============================================================================
 
@@ -134,7 +156,7 @@ export interface BaseChartProps {
   xType?: XAxisType;
   /** Column naming the series in long rows. See {@link ChartBaseProps.seriesKey}. */
   seriesKey?: string;
-  /** Chart orientation @default "vertical" */
+  /** Chart orientation. For bars, see `BarChartSpecificProps`. */
   orientation?: Orientation;
   /**
    * Chart height in pixels. Without it the chart fills its parent, at least
@@ -392,10 +414,11 @@ export function BaseChart({
       !isRadar &&
       !isHeatmap &&
       (orientation === "horizontal" ||
-        (detectedChartType === "categorical" &&
+        (!orientation &&
+          chartType === "bar" &&
+          detectedChartType === "categorical" &&
           !isValueX &&
-          !orientation &&
-          chartType === "bar"));
+          (!v3 || !fitsVerticalBars(xData))));
     const isTimeSeries =
       detectedChartType === "timeseries" &&
       !isHorizontal &&

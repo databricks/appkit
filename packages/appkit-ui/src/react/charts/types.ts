@@ -266,7 +266,12 @@ export type UnifiedChartProps = QueryProps | DataProps;
 
 /** Props specific to bar charts */
 export interface BarChartSpecificProps {
-  /** Chart orientation @default "vertical" */
+  /**
+   * Bar orientation. When unset, dates are vertical and category labels are
+   * horizontal. With `defaults="v3"`: dates, numbers (such as years) and up
+   * to 7 labels of at most 10 characters are vertical; anything else is
+   * horizontal.
+   */
   orientation?: Orientation;
   /** Stack bars */
   stacked?: boolean;
