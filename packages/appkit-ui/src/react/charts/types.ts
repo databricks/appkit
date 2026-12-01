@@ -144,8 +144,15 @@ export interface ChartBaseProps {
   /** Test ID for automated testing */
   testId?: string;
 
-  /** Additional ECharts options to merge */
-  options?: Record<string, unknown>;
+  /**
+   * Additional ECharts options. An object is deep-merged into the built option
+   * (`series`, `xAxis`, `yAxis` and `grid` entry by entry, so a patch for the
+   * first series keeps its data). A function receives the built option and
+   * returns the option to render.
+   */
+  options?:
+    | Record<string, unknown>
+    | ((built: Record<string, unknown>) => Record<string, unknown>);
 
   /**
    * `(value: string | number, field: string) => string`. Formats measure values in the chart's built-in value
