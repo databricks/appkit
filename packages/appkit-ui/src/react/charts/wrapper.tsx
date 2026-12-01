@@ -7,7 +7,7 @@ import { chartSizeStyle } from "./constants";
 import { EmptyState } from "./empty";
 import { ErrorState } from "./error";
 import { LoadingSkeleton, ResourceWaitingPlaceholder } from "./loading";
-import type { ChartData, DataFormat } from "./types";
+import type { ChartData, ChartTransformer, DataFormat } from "./types";
 import { isArrowTable } from "./types";
 
 const WAREHOUSE_ERROR_STATES = new Set(["DELETED", "DELETING"]);
@@ -38,8 +38,8 @@ interface ChartWrapperQueryProps {
   parameters?: Record<string, unknown>;
   /** Data format preference */
   format?: DataFormat;
-  /** Transform data after fetching */
-  transformer?: <T>(data: T) => T;
+  /** Reshape the fetched rows. See {@link ChartTransformer}. */
+  transformer?: ChartTransformer;
   /** Direct data - not used in query mode */
   data?: never;
 }

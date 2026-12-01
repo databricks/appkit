@@ -392,10 +392,10 @@ describe("useChartData", () => {
         error: null,
       });
 
-      const transformer = vi.fn(<T>(data: T): T => {
-        const arr = data as { value: number }[];
-        return arr.map((d) => ({ ...d, doubled: d.value * 2 })) as T;
-      });
+      // Rows in, rows out: a reshape needs no casts.
+      const transformer = vi.fn((rows: Record<string, unknown>[]) =>
+        rows.map((d) => ({ ...d, doubled: Number(d.value) * 2 })),
+      );
 
       const { result } = renderHook(() =>
         useChartData({
@@ -443,6 +443,30 @@ describe("useChartData", () => {
       );
 
       consoleSpy.mockRestore();
+    });
+
+    test("passes Arrow results to the transformer as rows (C29)", async () => {
+      const { tableFromArrays } = await import("apache-arrow");
+      const table = tableFromArrays({
+        region: ["east", "west"],
+        revenue: Float64Array.from([1, 2]),
+      });
+      mockUseAnalyticsQuery.mockReturnValue({
+        data: table,
+        loading: false,
+        error: null,
+      });
+      const transformer = vi.fn((rows: Record<string, unknown>[]) =>
+        rows.filter((r) => r.region === "west"),
+      );
+      const { result } = renderHook(() =>
+        useChartData({ queryKey: "test", transformer }),
+      );
+      expect(transformer).toHaveBeenCalledWith([
+        { region: "east", revenue: 1 },
+        { region: "west", revenue: 2 },
+      ]);
+      expect(result.current.data).toEqual([{ region: "west", revenue: 2 }]);
     });
 
     test("does not apply transformer when data is null", () => {

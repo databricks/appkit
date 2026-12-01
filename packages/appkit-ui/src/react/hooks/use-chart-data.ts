@@ -1,7 +1,13 @@
 import type { Table } from "apache-arrow";
 import { useMemo } from "react";
 
-import type { ChartData, DataFormat } from "../charts/types";
+import type {
+  ChartData,
+  ChartRow,
+  ChartTransformer,
+  DataFormat,
+} from "../charts/types";
+import { isArrowTable } from "../charts/types";
 import type { WarehouseStatus } from "./types";
 import { useAnalyticsQuery } from "./use-analytics-query";
 
@@ -25,8 +31,8 @@ export interface UseChartDataOptions {
    * @default "auto"
    */
   format?: DataFormat;
-  /** Transform data after fetching */
-  transformer?: <T>(data: T) => T;
+  /** Reshape the fetched rows (rows in, rows out). Arrow results arrive as rows. */
+  transformer?: ChartTransformer;
 }
 
 export interface UseChartDataResult {
@@ -140,7 +146,11 @@ export function useChartData(options: UseChartDataOptions): UseChartDataResult {
     // Apply transformer if provided
     if (transformer) {
       try {
-        return transformer(rawData);
+        const data = rawData as ChartData;
+        const rows: ChartRow[] = isArrowTable(data)
+          ? Array.from(data, (row) => ({ ...row.toJSON() }))
+          : (data as ChartRow[]);
+        return transformer(rows);
       } catch (err) {
         console.error("[useChartData] Transformer error:", err);
         return rawData;
