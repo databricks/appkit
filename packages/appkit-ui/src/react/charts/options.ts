@@ -742,8 +742,29 @@ export interface HeatmapContext extends OptionBuilderContext {
   min: number;
   /** Max value for color scale */
   max: number;
-  /** Show value labels on cells */
-  showLabels: boolean;
+  /** Show value labels on cells. Unset: only when they fit (see {@link heatmapLabelsFit}). */
+  showLabels?: boolean;
+}
+
+/** Most cells a heatmap labels by default. */
+const HEATMAP_MAX_LABELLED_CELLS = 100;
+/** Narrowest cell that gets a label, in px. */
+const HEATMAP_MIN_LABEL_CELL_WIDTH = 32;
+
+/**
+ * Default for heatmap cell labels: on for up to 100 cells, when each cell is
+ * at least 32 px wide (measured), or there are at most 12 columns (before the
+ * chart is measured). Labels used to be on always and printed over each other
+ * past about ten columns.
+ */
+function heatmapLabelsFit(ctx: HeatmapContext): boolean {
+  const columns = ctx.xData.length;
+  if (columns * ctx.yAxisData.length > HEATMAP_MAX_LABELLED_CELLS) return false;
+  if (ctx.chartWidth) {
+    // The plot gets about 70% of the width (grid left and right 15%).
+    return (ctx.chartWidth * 0.7) / columns >= HEATMAP_MIN_LABEL_CELL_WIDTH;
+  }
+  return columns <= 12;
 }
 
 export function buildHeatmapOption(
@@ -817,7 +838,7 @@ export function buildHeatmapOption(
         ...(valueField ? { name: formatLabel(valueField) } : {}),
         data: ctx.heatmapData,
         label: {
-          show: ctx.showLabels,
+          show: ctx.showLabels ?? heatmapLabelsFit(ctx),
           formatter: (params: { data: [number, number, number] }) =>
             formatHeatmapValue(params.data[2]),
         },

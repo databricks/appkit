@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { normalizeHeatmapData } from "../normalize";
+import { buildHeatmapOption } from "../options";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -57,5 +58,31 @@ describe("heatmap axis order (C21)", () => {
     expect(norm.heatmapData).toEqual([[0, 0, 5]]);
     expect(norm.max).toBe(5);
     expect(warn).toHaveBeenCalled();
+  });
+});
+
+describe("heatmap labels (HM-01)", () => {
+  const ctx = (columns: number, rows: number, chartWidth?: number) => ({
+    xData: Array.from({ length: columns }, (_, i) => i),
+    yAxisData: Array.from({ length: rows }, (_, i) => `r${i}`),
+    heatmapData: [[0, 0, 1]] as [number, number, number][],
+    yDataMap: {},
+    yFields: ["n"],
+    colors: ["#eee", "#111"],
+    showLegend: true,
+    min: 0,
+    max: 1,
+    chartWidth,
+  });
+  const shown = (opt: unknown) =>
+    (opt as { series: { label: { show: boolean } }[] }).series[0].label.show;
+
+  test("on for a small grid, off for 7 x 24 and for narrow cells", () => {
+    expect(shown(buildHeatmapOption(ctx(5, 5)))).toBe(true);
+    expect(shown(buildHeatmapOption(ctx(24, 7)))).toBe(false);
+    expect(shown(buildHeatmapOption(ctx(10, 5, 280)))).toBe(false);
+    expect(shown(buildHeatmapOption({ ...ctx(24, 7), showLabels: true }))).toBe(
+      true,
+    );
   });
 });

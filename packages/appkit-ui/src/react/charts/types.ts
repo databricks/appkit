@@ -445,7 +445,10 @@ export interface HeatmapChartSpecificProps {
   min?: number;
   /** Max value for color scale (auto-detected if not provided) */
   max?: number;
-  /** Show value labels on cells @default false */
+  /**
+   * Show value labels on cells. Unset: on for up to 100 cells when each cell
+   * is wide enough for a label.
+   */
   showLabels?: boolean;
   /**
    * Column order: these values first, in this order. Unset: weekdays and
