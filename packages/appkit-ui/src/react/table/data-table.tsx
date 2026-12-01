@@ -48,7 +48,7 @@ import type { DataTableLabels, DataTableProps, TableDataSource } from "./types";
  *
  * @param props - Props for the DataTable component
  * @param props.queryKey - The query key to fetch the data
- * @param props.parameters - The parameters to pass to the query. Required - use `{}` if none.
+ * @param props.parameters - The parameters to pass to the query (optional)
  * @param props.filterColumn - The column to filter by
  * @param props.filterPlaceholder - The placeholder for the filter input
  * @param props.children - Optional children for full control mode

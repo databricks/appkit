@@ -37,8 +37,8 @@ export type TableDataSource =
   | {
       /** The query key to fetch the data */
       queryKey: string;
-      /** The parameters to pass to the query */
-      parameters: Record<string, any>;
+      /** The parameters to pass to the query. Optional, as on charts. */
+      parameters?: Record<string, any>;
       data?: never;
       loading?: never;
       error?: never;
