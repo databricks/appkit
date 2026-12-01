@@ -174,6 +174,21 @@ function radarGeometry(instance: ECharts) {
   }
 }
 
+/**
+ * A pie can't show a negative part of a whole: it used to drop the slice from
+ * the ring, keep it in the legend and compute shares over the positive values.
+ */
+function pieValueError(normalized: {
+  yFields: string[];
+  yDataMap?: Record<string, (string | number | null)[]>;
+}): string | null {
+  const field = normalized.yFields[0];
+  const values = field ? (normalized.yDataMap?.[field] ?? []) : [];
+  const negative = values.find((v) => v !== null && Number(v) < 0);
+  if (negative === undefined) return null;
+  return `yKey "${field}" has negative values (such as ${negative}). A pie shows parts of a whole; use a BarChart for values that can be negative.`;
+}
+
 // ============================================================================
 // Bar Orientation
 // ============================================================================
@@ -444,11 +459,18 @@ export function BaseChart({
   );
 
   // Data a chart can't draw is reported instead of drawing an empty plot.
+  const isPieChart = chartType === "pie" || chartType === "donut";
   const chartError = useMemo(
     () =>
-      keyError ?? (chartType === "scatter" ? scatterXError(normalized) : null),
-    [keyError, chartType, normalized],
+      keyError ??
+      (chartType === "scatter"
+        ? scatterXError(normalized)
+        : isPieChart && "yDataMap" in normalized
+          ? pieValueError(normalized)
+          : null),
+    [keyError, chartType, isPieChart, normalized],
   );
+
   useEffect(() => {
     if (chartError) {
       console.error(`[appkit-ui] ${chartType} chart: ${chartError}`);
