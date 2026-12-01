@@ -46,3 +46,51 @@ describe("DataTable data mode", () => {
     expect(screen.getByText(/boom/)).toBeTruthy();
   });
 });
+
+describe("DataTable columns", () => {
+  const rows = [
+    { "count(1)": 3, region: "EMEA", growth_pct: 12.5, cost_center: 4521 },
+  ];
+
+  test("keeps keys that are not identifiers", () => {
+    render(<DataTable data={rows} />);
+    expect(screen.getByText("count(1)")).toBeTruthy();
+    expect(screen.getByText("3")).toBeTruthy();
+  });
+
+  test("never formats by name: no USD for cost or growth keys", () => {
+    render(<DataTable data={rows} />);
+    expect(screen.getByText("12.5")).toBeTruthy();
+    expect(screen.getByText("4521")).toBeTruthy();
+    expect(screen.queryByText(/\$/)).toBeNull();
+  });
+
+  test("columns sets order, label, format, alignment and custom cells", () => {
+    render(
+      <DataTable
+        data={rows}
+        columns={[
+          { key: "region", label: "Sales region" },
+          {
+            key: "growth_pct",
+            label: "Growth",
+            format: (v) => `${v}%`,
+            align: "center",
+          },
+          { key: "cost_center", cell: (v) => <a href={`/cc/${v}`}>cc</a> },
+        ]}
+      />,
+    );
+    expect(screen.getByText("Sales region")).toBeTruthy();
+    expect(screen.getByText("12.5%").className).toContain("text-center");
+    expect(screen.getByText("cc").getAttribute("href")).toBe("/cc/4521");
+    expect(screen.queryByText("count(1)")).toBeNull();
+  });
+
+  test("warns about a column key that is not in the rows", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    render(<DataTable data={rows} columns={[{ key: "regoin" }]} />);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('"regoin"'));
+    warn.mockRestore();
+  });
+});

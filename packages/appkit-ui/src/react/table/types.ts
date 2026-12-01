@@ -2,6 +2,31 @@ import type { RowSelectionState, Table } from "@tanstack/react-table";
 
 import type { ChartDataInput } from "../charts/types";
 
+/** How a column's cells are formatted when no `cell` renderer is given. */
+export type DataTableColumnFormat =
+  | "number"
+  | "text"
+  | "boolean"
+  | "date"
+  | "timestamp"
+  | "json";
+
+/** One column of a DataTable. Columns are shown in the order given. */
+export interface DataTableColumn<TRow = any> {
+  /** Row key to read. Any key works, including ones like `count(1)`. */
+  key: string;
+  /** Header text. Defaults to the key in Title Case (or the key as written when it is not an identifier). */
+  label?: string;
+  /** Cell format, or a function returning the cell text. Defaults to the type inferred from the values. */
+  format?: DataTableColumnFormat | ((value: unknown, row: TRow) => string);
+  /** Text alignment. Defaults to right for numbers, left otherwise. */
+  align?: "left" | "center" | "right";
+  /** Column width in pixels. */
+  width?: number;
+  /** Custom cell content (links, badges, actions). Overrides `format`. */
+  cell?: (value: unknown, row: TRow) => React.ReactNode;
+}
+
 /** Where a table's rows come from: an analytics query, or rows you already have. */
 export type TableDataSource =
   | {
@@ -36,6 +61,8 @@ export type TableWrapperProps<TRaw = any, TProcessed = any> = TableDataSource &
   TableWrapperOptions<TRaw, TProcessed>;
 
 interface TableWrapperOptions<TRaw, TProcessed> {
+  /** Columns to show, in order. Defaults to every key of the first row. */
+  columns?: DataTableColumn<TProcessed>[];
   /**
    * Optional function to transform raw data before creating table.
    * A new function reference re-runs it and resets the table to the first page,
@@ -63,6 +90,11 @@ interface TableWrapperOptions<TRaw, TProcessed> {
 export type DataTableProps = TableDataSource & DataTableOptions;
 
 interface DataTableOptions {
+  /**
+   * Columns to show, in order, with label, format, alignment, width and custom cell content.
+   * Defaults to every key of the first row with the format inferred from the values.
+   */
+  columns?: DataTableColumn[];
   /** The column to filter by */
   filterColumn?: string;
   /** Optional placeholder for the filter input */

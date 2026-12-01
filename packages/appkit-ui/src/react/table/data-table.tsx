@@ -40,8 +40,8 @@ import type { DataTableLabels, DataTableProps, TableDataSource } from "./types";
  *  - Responsive design
  *  - Supports opinionated mode (auto columns) and full-control mode (`children(table)`)
  *
- * In opinionated mode the columns are the keys of the first row that match `/^[a-zA-Z_][a-zA-Z0-9_]*$/` (other
- * keys are dropped), headed by the key in Title Case. Cells are formatted by the column's type, inferred from all
+ * In opinionated mode the columns are `columns` when given, otherwise every key of the first row, headed by the key
+ * in Title Case (a key such as `count(1)` is shown as written). Cells are formatted by the column's type, inferred from all
  * of its values and never from its name: numbers (and numeric text such as DECIMAL strings) are right-aligned at full
  * precision, with separators above four digits; text with a leading zero ("02134") stays text; booleans show as
  * true/false; timestamps as `YYYY-MM-DD HH:MM:SS`; objects as JSON; null and empty values as a dash.
@@ -89,6 +89,7 @@ export function DataTable(props: DataTableProps) {
     className,
     enableRowSelection,
     onRowSelectionChange,
+    columns,
     children,
     pageSize = 10,
     pageSizeOptions = [10, 25, 50, 100],
@@ -113,6 +114,7 @@ export function DataTable(props: DataTableProps) {
       testId={testId}
       className={className}
       transformer={transform}
+      columns={columns}
       enableRowSelection={enableRowSelection}
       onRowSelectionChange={onRowSelectionChange}
       pageSize={pageSize}
@@ -177,13 +179,13 @@ export function DataTable(props: DataTableProps) {
                       return (
                         <DropdownMenuCheckboxItem
                           key={column.id}
-                          className="capitalize"
                           checked={column.getIsVisible()}
                           onCheckedChange={(value) =>
                             column.toggleVisibility(!!value)
                           }
                         >
-                          {formatFieldLabel(column.id)}
+                          {(column.columnDef.meta as { label?: string })
+                            ?.label ?? formatFieldLabel(column.id)}
                         </DropdownMenuCheckboxItem>
                       );
                     })}
