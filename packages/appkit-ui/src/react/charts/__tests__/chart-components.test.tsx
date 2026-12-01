@@ -184,3 +184,33 @@ describe("combo chart renders (C33)", () => {
     expect(option?.series[1].yAxisIndex).toBe(1);
   });
 });
+
+describe("many series (C18)", () => {
+  const rows = ["Jan", "Feb"].map((month, m) => {
+    const row: Record<string, unknown> = { month };
+    for (let i = 1; i <= 12; i++) row[`s${i}`] = i + m;
+    return row;
+  });
+  const keys = Array.from({ length: 12 }, (_, i) => `s${i + 1}`);
+
+  test("the legend scrolls in one row and a warning says colors repeat", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { container } = render(
+      <LineChart data={rows} xKey="month" yKey={keys} />,
+    );
+    const option = await waitFor(() => {
+      const o = chartOption<{
+        legend: { type: string }[];
+        grid: { bottom: unknown }[];
+      }>(container);
+      expect(o).toBeDefined();
+      return o as NonNullable<typeof o>;
+    });
+    expect(option.legend[0].type).toBe("scroll");
+    expect(option.grid[0].bottom).toBe(36);
+    expect(
+      warn.mock.calls.some(([m]) => String(m).includes("colors repeat")),
+    ).toBe(true);
+    warn.mockRestore();
+  });
+});

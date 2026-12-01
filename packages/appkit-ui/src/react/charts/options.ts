@@ -153,9 +153,16 @@ function categoryYLabelWidth(ctx: OptionBuilderContext): number {
   return Math.round(Math.min(220, Math.max(60, ctx.chartWidth * 0.3)));
 }
 
-function legendTextStyle(ui: ChartUITokens) {
-  return { textStyle: { color: ui.axisTitle } };
+/**
+ * Series legend: one scrolling row, so many series never wrap over the axis
+ * labels (the old legend wrapped in a fixed 20% band).
+ */
+function seriesLegend(ui: ChartUITokens) {
+  return { type: "scroll", textStyle: { color: ui.axisTitle } };
 }
+
+/** Height reserved under a cartesian plot for the one-row legend, in px. */
+const LEGEND_BAND = 36;
 
 function tooltipTokens(ui: ChartUITokens) {
   return {
@@ -208,7 +215,7 @@ export function buildRadarOption(
     tooltip: { ...tooltipTokens(ui), trigger: "item" },
     legend:
       ctx.showLegend && ctx.yFields.length > 1
-        ? { top: "bottom", ...legendTextStyle(ui) }
+        ? { top: "bottom", ...seriesLegend(ui) }
         : undefined,
     radar: {
       indicator: ctx.xData.map((name) => ({
@@ -556,7 +563,7 @@ export function buildHorizontalBarOption(
     },
     legend:
       ctx.showLegend && hasMultipleSeries
-        ? { top: "bottom", ...legendTextStyle(ui) }
+        ? { top: "bottom", ...seriesLegend(ui) }
         : undefined,
     ...(ctx.zoom ? { dataZoom: zoomComponents("y") } : {}),
     // Pixel margins, with the label space reserved by containLabel: the old
@@ -984,8 +991,8 @@ export function buildCartesianOption(
     legend:
       ctx.showLegend && hasMultipleSeries
         ? zoom
-          ? { bottom: ZOOM_SLIDER_SIZE + 12, ...legendTextStyle(ui) }
-          : { top: "bottom", ...legendTextStyle(ui) }
+          ? { bottom: ZOOM_SLIDER_SIZE + 12, ...seriesLegend(ui) }
+          : { top: "bottom", ...seriesLegend(ui) }
         : undefined,
     ...(zoom ? { dataZoom: zoomComponents("x") } : {}),
     grid: {
@@ -998,7 +1005,7 @@ export function buildCartesianOption(
           ? ZOOM_SLIDER_SIZE + 52
           : ZOOM_SLIDER_SIZE + 20
         : ctx.showLegend && hasMultipleSeries
-          ? "20%"
+          ? LEGEND_BAND
           : "15%",
       containLabel: true,
     },

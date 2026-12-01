@@ -199,6 +199,9 @@ function pieIsEmpty(normalized: {
   return !values.some((v) => v !== null && Number(v) > 0);
 }
 
+/** Colors in the categorical palette before they repeat. */
+const MAX_DISTINCT_COLORS = 8;
+
 // ============================================================================
 // Bar Orientation
 // ============================================================================
@@ -498,6 +501,23 @@ export function BaseChart({
       console.error(`[appkit-ui] ${chartType} chart: ${chartError}`);
     }
   }, [chartError, chartType]);
+
+  // The palette has 8 colors: past 8 series or slices, colors repeat.
+  const colorCount =
+    chartType === "pie" || chartType === "donut"
+      ? v3
+        ? 0
+        : normalized.xData.length
+      : chartType === "heatmap"
+        ? 0
+        : normalized.yFields.length;
+  useEffect(() => {
+    if (colorCount > MAX_DISTINCT_COLORS) {
+      console.warn(
+        `[appkit-ui] ${chartType} chart: ${colorCount} ${chartType === "pie" || chartType === "donut" ? "slices" : "series"} share ${MAX_DISTINCT_COLORS} colors, so colors repeat. Show the top ${MAX_DISTINCT_COLORS - 1} and group the rest as "Other" (pies do this with defaults="v3").`,
+      );
+    }
+  }, [colorCount, chartType]);
 
   // Long rows without a seriesKey draw a sawtooth; say how to fix it.
   const repeatedX = useMemo(() => {
