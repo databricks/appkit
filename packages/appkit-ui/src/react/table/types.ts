@@ -148,6 +148,11 @@ interface DataTableOptions {
   children?: (table: Table<any>) => React.ReactNode;
   /** Number of rows to display per page */
   pageSize?: number;
+  /**
+   * Height at which the table body scrolls (pixels or a CSS length), with the header kept in view.
+   * @default 600
+   */
+  maxHeight?: number | string;
   /** Options for the page size selector */
   pageSizeOptions?: number[];
 }

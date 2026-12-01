@@ -231,3 +231,14 @@ describe("DataTable row events", () => {
     expect(onRowClick).not.toHaveBeenCalled();
   });
 });
+
+describe("DataTable maxHeight", () => {
+  test("defaults to 600 px and can be changed", () => {
+    const { container, rerender } = render(<DataTable data={[{ a: 1 }]} />);
+    const scroller = () =>
+      container.querySelector(".overflow-y-auto") as HTMLElement;
+    expect(scroller().style.maxHeight).toBe("600px");
+    rerender(<DataTable data={[{ a: 1 }]} maxHeight="50vh" />);
+    expect(scroller().style.maxHeight).toBe("50vh");
+  });
+});
