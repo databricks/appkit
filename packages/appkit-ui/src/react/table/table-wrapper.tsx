@@ -175,18 +175,22 @@ function TableCore<TRaw, TProcessed>(props: TableCoreProps<TRaw, TProcessed>) {
   );
 
   const tableColumns = useMemo(() => {
-    if (!hasData) return [];
+    // An empty result still has headers when `columns` names them.
+    if (!hasData && !columns) return [];
 
-    if (!processedData[0] || typeof processedData[0] !== "object") {
+    if (
+      hasData &&
+      (!processedData[0] || typeof processedData[0] !== "object")
+    ) {
       console.warn("Invalid data format for DataTable");
       return [];
     }
 
-    const firstRow = processedData[0] as Record<string, unknown>;
+    const firstRow = (processedData[0] ?? {}) as Record<string, unknown>;
     const configs: DataTableColumn<TProcessed>[] =
       columns ?? Object.keys(firstRow).map((key) => ({ key }));
     for (const config of configs) {
-      if (!(config.key in firstRow)) {
+      if (hasData && !(config.key in firstRow)) {
         console.warn(
           `[DataTable] Column "${config.key}" is not in the rows. Available keys: ${Object.keys(firstRow).join(", ")}`,
         );
@@ -331,7 +335,18 @@ function TableCore<TRaw, TProcessed>(props: TableCoreProps<TRaw, TProcessed>) {
       />
     );
 
-  if (!hasData) return <EmptyState />;
+  // Keep the wrapper (className, testId) for an empty result. With known
+  // columns the table renders its headers and an empty row.
+  if (!hasData && tableColumns.length === 0)
+    return (
+      <section
+        className={className}
+        aria-label={ariaLabel}
+        data-testid={testId}
+      >
+        <EmptyState />
+      </section>
+    );
 
   return (
     <section className={className} aria-label={ariaLabel} data-testid={testId}>
