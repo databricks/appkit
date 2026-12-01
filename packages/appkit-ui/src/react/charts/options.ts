@@ -236,10 +236,31 @@ function radarAxisMaxima(ctx: OptionBuilderContext): number[] {
 export function buildRadarOption(
   ctx: OptionBuilderContext,
   showArea = true,
+  max?: number | readonly number[],
 ): Record<string, unknown> {
   const ui = ctx.ui ?? FALLBACK_UI_TOKENS;
   const formatter = ctx.valueFormatter;
-  const axisMax = radarAxisMaxima(ctx);
+  const dataMax = radarAxisMaxima(ctx);
+  const axisMax = dataMax.map((value, i) => {
+    const given = typeof max === "number" ? max : max?.[i];
+    return given !== undefined && Number.isFinite(given) && given > 0
+      ? given
+      : value;
+  });
+  // Ring values: on the first spoke when all spokes share a scale, on every
+  // spoke when they don't.
+  const sharedScale = axisMax.every((value) => value === axisMax[0]);
+  const ringFormatter = ctx.axisValueFormatter ?? formatter;
+  const field = ctx.yFields[0];
+  const ringLabel = {
+    show: true,
+    showMinLabel: false,
+    color: ui.axisLabel,
+    fontSize: 10,
+    ...(ringFormatter && field
+      ? { formatter: (value: number) => ringFormatter(value, field) }
+      : {}),
+  };
 
   return {
     ...buildBaseOption(ctx),
@@ -252,6 +273,7 @@ export function buildRadarOption(
       indicator: ctx.xData.map((name, i) => ({
         name: String(name),
         max: axisMax[i],
+        ...(i === 0 || !sharedScale ? { axisLabel: ringLabel } : {}),
       })),
       shape: "polygon",
       axisName: { color: ui.axisTitle },

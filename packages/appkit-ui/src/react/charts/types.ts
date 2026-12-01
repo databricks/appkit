@@ -422,6 +422,11 @@ export interface PieChartSpecificProps {
 export interface RadarChartSpecificProps {
   /** Show area fill @default true */
   showArea?: boolean;
+  /**
+   * The rim value: one number for every metric (e.g. `100` for scores), or
+   * one per metric in row order. Unset: the data's largest value rounded up.
+   */
+  max?: number | readonly number[];
 }
 
 /** Props specific to heatmap charts */

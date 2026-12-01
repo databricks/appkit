@@ -37,7 +37,7 @@ describe("chart-specific props (X8)", () => {
 
   test("a prop the chart type ignores warns in development", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const props = { min: 0, max: 100 } as Record<string, unknown>;
+    const props = { min: 0, yAxisKey: "x" } as Record<string, unknown>;
     render(
       <RadarChart
         data={[
@@ -51,7 +51,7 @@ describe("chart-specific props (X8)", () => {
     );
     expect(
       warn.mock.calls.some((c) =>
-        String(c[0]).includes("RadarChart ignores `min`, `max`"),
+        String(c[0]).includes("RadarChart ignores `min`, `yAxisKey`"),
       ),
     ).toBe(true);
   });

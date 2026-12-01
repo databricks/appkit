@@ -99,7 +99,7 @@ const CHART_PROPS: Record<ChartType, readonly string[]> = {
   ]),
   pie: PIE_PROPS,
   donut: PIE_PROPS,
-  radar: allKeys<RadarChartSpecificProps>()(["showArea"]),
+  radar: allKeys<RadarChartSpecificProps>()(["showArea", "max"]),
   heatmap: allKeys<HeatmapChartSpecificProps>()([
     "yAxisKey",
     "min",
