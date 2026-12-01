@@ -148,3 +148,19 @@ describe("TableWrapper inline transformer", () => {
     expect(pageIndex).toBe(1);
   });
 });
+
+describe("TableWrapper parameters", () => {
+  test("parameters are optional in query mode", () => {
+    mockUseAnalyticsQuery.mockReturnValue({
+      data: rows,
+      loading: false,
+      error: null,
+    });
+    render(
+      <TableWrapper queryKey="q">
+        {(table) => <span>{table.getRowModel().rows.length}</span>}
+      </TableWrapper>,
+    );
+    expect(mockUseAnalyticsQuery).toHaveBeenCalledWith("q", undefined);
+  });
+});
