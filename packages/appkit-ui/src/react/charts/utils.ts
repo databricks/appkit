@@ -318,6 +318,9 @@ export function mapToDatum(
 
 const DATE_STRING_PATTERN = /^\d{4}-\d{2}-\d{2}(?:$|[T\s])/;
 const DATE_ONLY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+/** A timestamp with no zone, e.g. Spark's default `2026-01-01 10:00:00.123456`. */
+const ZONELESS_TIMESTAMP_PATTERN =
+  /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?$/;
 
 /** True when every value is a DATE string (`YYYY-MM-DD`, no time). */
 export function isDateOnlyColumn(values: readonly unknown[]): boolean {
@@ -361,6 +364,25 @@ export function toChronologicalValue(value: unknown): number | null {
   if (dateOnly) {
     const [, y, m, d] = dateOnly;
     const local = new Date(Number(y), Number(m) - 1, Number(d));
+    return local.getMonth() === Number(m) - 1 ? local.getTime() : null;
+  }
+
+  // A timestamp with no zone is a wall-clock time, read the same way as a
+  // DATE: in the viewer's zone, so DATE and DATE_TRUNC columns line up and the
+  // value renders the same for every viewer. Only a value with `Z` or an
+  // offset is an absolute instant.
+  const zoneless = ZONELESS_TIMESTAMP_PATTERN.exec(value);
+  if (zoneless) {
+    const [, y, m, d, hh, mm, ss = "0", frac = "0"] = zoneless;
+    const local = new Date(
+      Number(y),
+      Number(m) - 1,
+      Number(d),
+      Number(hh),
+      Number(mm),
+      Number(ss),
+      Number(frac.slice(0, 3).padEnd(3, "0")),
+    );
     return local.getMonth() === Number(m) - 1 ? local.getTime() : null;
   }
 

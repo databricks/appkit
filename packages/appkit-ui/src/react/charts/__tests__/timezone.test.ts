@@ -62,3 +62,35 @@ describe("DATE strings west of UTC (C6)", () => {
     expect(header).toBe("2026-01-01");
   });
 });
+
+describe("one timezone rule (X7)", () => {
+  test("a DATE and a zone-less DATE_TRUNC timestamp of the same day agree", () => {
+    expect(toChronologicalValue("2026-01-01 00:00:00")).toBe(
+      toChronologicalValue("2026-01-01"),
+    );
+    expect(toChronologicalValue("2026-01-01T00:00:00.000000")).toBe(
+      toChronologicalValue("2026-01-01"),
+    );
+  });
+
+  test("a zone-less timestamp is a wall-clock time", () => {
+    const d = new Date(
+      toChronologicalValue("2026-03-05 14:30:15.250") as number,
+    );
+    expect([
+      d.getHours(),
+      d.getMinutes(),
+      d.getSeconds(),
+      d.getMilliseconds(),
+    ]).toEqual([14, 30, 15, 250]);
+  });
+
+  test("a timestamp with Z or an offset stays an absolute instant", () => {
+    expect(toChronologicalValue("2026-01-01T00:00:00Z")).toBe(
+      Date.UTC(2026, 0, 1),
+    );
+    expect(toChronologicalValue("2026-01-01T00:00:00+02:00")).toBe(
+      Date.UTC(2025, 11, 31, 22),
+    );
+  });
+});
