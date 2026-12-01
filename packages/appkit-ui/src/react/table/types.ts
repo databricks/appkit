@@ -97,6 +97,8 @@ interface TableWrapperOptions<TRaw, TProcessed> {
   enableRowSelection?: boolean;
   /** Callback function to handle row selection changes */
   onRowSelectionChange?: (rowSelection: RowSelectionState) => void;
+  /** Called with the selected rows whenever the selection changes */
+  onSelectionChange?: (rows: TProcessed[]) => void;
   /** Number of rows to display per page */
   pageSize?: number;
 }
@@ -138,8 +140,12 @@ interface DataTableOptions {
   className?: string;
   /** Enable row selection with checkboxes */
   enableRowSelection?: boolean;
-  /** Callback function to handle row selection changes */
+  /** Callback function to handle row selection changes (TanStack index map; prefer `onSelectionChange`) */
   onRowSelectionChange?: (rowSelection: RowSelectionState) => void;
+  /** Called with the selected rows themselves whenever the selection changes. Needs `enableRowSelection`. */
+  onSelectionChange?: (rows: any[]) => void;
+  /** Called with the row when a row is clicked, or activated with Enter. Rows become focusable. */
+  onRowClick?: (row: any) => void;
   /** Optional children for full control mode */
   children?: (table: Table<any>) => React.ReactNode;
   /** Number of rows to display per page */

@@ -198,3 +198,36 @@ describe("DataTable column widths", () => {
     expect(note.getAttribute("title")).toBe("a very long note");
   });
 });
+
+describe("DataTable row events", () => {
+  const rows = [
+    { region: "EMEA", orders: 12 },
+    { region: "APAC", orders: 70 },
+  ];
+
+  test("onRowClick receives the row, by click or Enter", () => {
+    const onRowClick = vi.fn();
+    render(<DataTable data={rows} onRowClick={onRowClick} />);
+    const row = screen.getByText("APAC").closest("tr") as HTMLElement;
+    fireEvent.click(row);
+    fireEvent.keyDown(row, { key: "Enter" });
+    expect(onRowClick).toHaveBeenNthCalledWith(1, rows[1]);
+    expect(onRowClick).toHaveBeenNthCalledWith(2, rows[1]);
+  });
+
+  test("onSelectionChange receives the selected rows; a checkbox click is not a row click", () => {
+    const onSelectionChange = vi.fn();
+    const onRowClick = vi.fn();
+    render(
+      <DataTable
+        data={rows}
+        enableRowSelection
+        onSelectionChange={onSelectionChange}
+        onRowClick={onRowClick}
+      />,
+    );
+    fireEvent.click(screen.getAllByLabelText("Select row")[0]);
+    expect(onSelectionChange).toHaveBeenLastCalledWith([rows[0]]);
+    expect(onRowClick).not.toHaveBeenCalled();
+  });
+});

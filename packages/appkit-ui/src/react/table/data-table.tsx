@@ -89,6 +89,8 @@ export function DataTable(props: DataTableProps) {
     className,
     enableRowSelection,
     onRowSelectionChange,
+    onSelectionChange,
+    onRowClick,
     columns,
     defaultSort,
     toolbar = true,
@@ -120,6 +122,7 @@ export function DataTable(props: DataTableProps) {
       defaultSort={defaultSort}
       enableRowSelection={enableRowSelection}
       onRowSelectionChange={onRowSelectionChange}
+      onSelectionChange={onSelectionChange}
       pageSize={pageSize}
     >
       {(table) => {
@@ -247,6 +250,24 @@ export function DataTable(props: DataTableProps) {
                         <TableRow
                           key={row.id}
                           data-state={row.getIsSelected() && "selected"}
+                          {...(onRowClick
+                            ? {
+                                tabIndex: 0,
+                                className: "cursor-pointer",
+                                onClick: (event: React.MouseEvent) => {
+                                  if (isControlTarget(event.target)) return;
+                                  onRowClick(row.original);
+                                },
+                                onKeyDown: (event: React.KeyboardEvent) => {
+                                  if (
+                                    event.key === "Enter" &&
+                                    event.target === event.currentTarget
+                                  ) {
+                                    onRowClick(row.original);
+                                  }
+                                },
+                              }
+                            : {})}
                         >
                           {row.getVisibleCells().map((cell) => {
                             const isSelectColumn = cell.column.id === "select";
@@ -354,4 +375,12 @@ function explicitWidth(column: {
 }): number | undefined {
   // TanStack fills `size` with 150 for every column, so read the width the caller set.
   return (column.columnDef.meta as { width?: number } | undefined)?.width;
+}
+
+/** A click on a checkbox, button or link inside the row is not a row click. */
+function isControlTarget(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    target.closest('button, a, input, [role="checkbox"]') !== null
+  );
 }

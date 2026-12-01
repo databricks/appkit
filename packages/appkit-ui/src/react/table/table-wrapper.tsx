@@ -141,6 +141,7 @@ function TableCore<TRaw, TProcessed>(props: TableCoreProps<TRaw, TProcessed>) {
     testId,
     enableRowSelection = false,
     onRowSelectionChange,
+    onSelectionChange,
     pageSize = 10,
   } = props;
 
@@ -331,6 +332,16 @@ function TableCore<TRaw, TProcessed>(props: TableCoreProps<TRaw, TProcessed>) {
       },
     },
   });
+
+  // Report the selected rows themselves, not only TanStack's index map.
+  useEffect(() => {
+    if (onSelectionChange && enableRowSelection) {
+      onSelectionChange(
+        table.getSelectedRowModel().rows.map((row) => row.original),
+      );
+    }
+    // `table` is stable; the selection state drives this effect.
+  }, [rowSelection, onSelectionChange, enableRowSelection]);
 
   if (loading) return <LoadingSkeleton />;
   if (error)
