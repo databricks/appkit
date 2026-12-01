@@ -282,8 +282,25 @@ export type UnifiedChartProps = QueryProps | DataProps;
 // Chart-Specific Props
 // ============================================================================
 
+/** A horizontal (or, on a horizontal bar chart, vertical) target or reference line. */
+export interface ChartReferenceLine {
+  /** Value on the value axis where the line is drawn. */
+  value: number;
+  /** Label at the end of the line. Defaults to the formatted value. */
+  label?: string;
+}
+
+/** Props of charts with a value axis (bar, line, area, scatter). */
+interface ReferenceLineProps {
+  /**
+   * Target or reference lines across the plot, at values of the value axis
+   * (`[{ value: 100, label: "Target" }]`).
+   */
+  referenceLines?: ChartReferenceLine[];
+}
+
 /** Props specific to bar charts */
-export interface BarChartSpecificProps {
+export interface BarChartSpecificProps extends ReferenceLineProps {
   /**
    * Bar orientation. When unset, dates are vertical and category labels are
    * horizontal. With `defaults="v3"`: dates, numbers (such as years) and up
@@ -296,7 +313,7 @@ export interface BarChartSpecificProps {
 }
 
 /** Props specific to line charts */
-export interface LineChartSpecificProps {
+export interface LineChartSpecificProps extends ReferenceLineProps {
   /** Size of the data point symbols @default 8 */
   symbolSize?: number;
   /** Show data point symbols @default false */
@@ -311,7 +328,7 @@ export interface LineChartSpecificProps {
 }
 
 /** Props specific to area charts */
-export interface AreaChartSpecificProps {
+export interface AreaChartSpecificProps extends ReferenceLineProps {
   /** Size of the data point symbols @default 8 */
   symbolSize?: number;
   /** Show data point symbols @default false */
@@ -328,7 +345,7 @@ export interface AreaChartSpecificProps {
 }
 
 /** Props specific to scatter charts */
-export interface ScatterChartSpecificProps {
+export interface ScatterChartSpecificProps extends ReferenceLineProps {
   /** Symbol size @default 8 */
   symbolSize?: number;
 }

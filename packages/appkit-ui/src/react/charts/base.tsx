@@ -19,6 +19,7 @@ import {
 import {
   GridComponent,
   LegendComponent,
+  MarkLineComponent,
   TitleComponent,
   TooltipComponent,
   VisualMapComponent,
@@ -52,6 +53,7 @@ import type {
   ChartColorPalette,
   ChartData,
   ChartDefaults,
+  ChartReferenceLine,
   ChartType,
   ChartValueFormatter,
   Orientation,
@@ -67,8 +69,8 @@ import { formatCompactNumber, formatFullNumber, mapToDatum } from "./utils";
 // full `echarts` entry keeps unused chart types (graph, sankey, gauge, ...)
 // out of consumer bundles.
 //
-// If you add a new chart type or use a new ECharts feature (e.g. dataZoom,
-// toolbox, markLine), register it here. Consumers passing custom `options`
+// If you add a new chart type or use a new ECharts feature (e.g. toolbox,
+// markArea), register it here. Consumers passing custom `options`
 // that need extra features can register them in their own app via
 // `import { use } from "echarts/core"`.
 //
@@ -93,6 +95,7 @@ echarts.use([
   LegendComponent, // `legend`
   GridComponent, // `grid` / `xAxis` / `yAxis`
   VisualMapComponent, // `visualMap` (heatmap color scale)
+  MarkLineComponent, // `markLine` (referenceLines)
   // Features
   LegacyGridContainLabel, // `grid.containLabel` (cartesian option builder)
   // Renderer (BaseChart always renders with `renderer: "canvas"`)
@@ -227,7 +230,7 @@ export interface BaseChartProps {
    * Additional ECharts options to merge.
    *
    * Only the built-in feature set is registered by this package, so options
-   * referencing extra ECharts features (`dataZoom`, `toolbox`, `markLine`,
+   * referencing extra ECharts features (`toolbox`, `dataZoom`,
    * `markArea`, `graphic`, `dataset`, top-level `axisPointer`, ...) require
    * registering them in your app via `import { use } from "echarts/core"`.
    * This only works when your `echarts` resolves to the same module
@@ -257,6 +260,8 @@ export interface BaseChartProps {
   selected?: string | string[];
   /** Opt into the v3 defaults. See {@link ChartDefaults}. */
   defaults?: ChartDefaults;
+  /** Target or reference lines (bar, line, area, scatter). */
+  referenceLines?: ChartReferenceLine[];
 }
 
 // ============================================================================
@@ -298,6 +303,7 @@ export function BaseChart({
   onDataClick,
   selected,
   defaults,
+  referenceLines,
 }: BaseChartProps) {
   const v3 = defaults === "v3";
   // v3: straight lines. Smoothing invents values between points (a one-day
@@ -467,6 +473,7 @@ export function BaseChart({
       xDateOnly,
       v3,
       chartWidth,
+      referenceLines,
     };
     const isPie = chartType === "pie" || chartType === "donut";
     const isRadar = chartType === "radar";
@@ -559,6 +566,7 @@ export function BaseChart({
     interactive,
     v3,
     chartWidth,
+    referenceLines,
   ]);
 
   // Heatmap data uses axis indexes; preserve labels for click results instead

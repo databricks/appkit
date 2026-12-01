@@ -64,21 +64,30 @@ const PIE_PROPS = allKeys<PieChartSpecificProps>()([
 
 /** Props each chart type reads, beyond the shared ones. */
 const CHART_PROPS: Record<ChartType, readonly string[]> = {
-  bar: allKeys<BarChartSpecificProps>()(["orientation", "stacked"]),
+  bar: allKeys<BarChartSpecificProps>()([
+    "orientation",
+    "stacked",
+    "referenceLines",
+  ]),
   line: allKeys<LineChartSpecificProps>()([
+    "referenceLines",
     "symbolSize",
     "showSymbol",
     "smooth",
     "connectNulls",
   ]),
   area: allKeys<AreaChartSpecificProps>()([
+    "referenceLines",
     "symbolSize",
     "showSymbol",
     "smooth",
     "connectNulls",
     "stacked",
   ]),
-  scatter: allKeys<ScatterChartSpecificProps>()(["symbolSize"]),
+  scatter: allKeys<ScatterChartSpecificProps>()([
+    "symbolSize",
+    "referenceLines",
+  ]),
   pie: PIE_PROPS,
   donut: PIE_PROPS,
   radar: allKeys<RadarChartSpecificProps>()(["showArea"]),
