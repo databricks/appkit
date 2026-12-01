@@ -40,5 +40,9 @@ describe("generated chart docs", () => {
     // Data mode is the right choice for shared results and stub rows (D5).
     expect(page).toContain("Pass `data=&#123;rows&#125;` when several");
     expect(page).not.toContain("instead of pre-fetching data");
+    // Each chart page says when to use it, what rows it needs and what goes wrong (D1).
+    for (const label of ["Use when:", "Not when:", "Rows:", "Gotchas:"]) {
+      expect(page).toContain(`**${label}**`);
+    }
   });
 });

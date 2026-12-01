@@ -43,6 +43,14 @@ export default function LineChartExample() {
 
 Line Chart component for time-series and trend visualization.
 
+**Use when:** a measure changes over time.
+
+**Not when:** under 4 periods (vertical BarChart); over 5 series (top 4 plus "Other" in SQL).
+
+**Rows:** one per period, a DATE or TIMESTAMP column and a measure; several series as one column each or long rows plus `seriesKey`.
+
+**Gotchas:** the x axis is a time axis only when every `xKey` value is a date. Missing values draw as 0 unless `defaults="v3"`, which leaves a gap. Lines are smoothed unless `smooth=&#123;false&#125;` or `defaults="v3"`. For a KPI tile use `sparkline`.
+
 **Important:** This component uses Apache ECharts architecture. Configure it via props, not by passing child components.
 
 **Data:** pass `queryKey` (and `parameters`) when the chart owns its query. Pass `data=&#123;rows&#125;` when several

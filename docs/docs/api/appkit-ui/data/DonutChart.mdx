@@ -37,6 +37,14 @@ export default function DonutChartExample() {
 
 Donut Chart component (Pie chart with inner radius).
 
+**Use when:** 2 to 5 parts of one whole, with the total in the hole (`centerLabel`).
+
+**Not when:** 6 or more parts, or parts of similar size (horizontal BarChart); negative values (BarChart).
+
+**Rows:** one per part, sorted descending: a name column and a value column. Pass both keys.
+
+**Gotchas:** `innerRadius` is clamped to 63; `innerRadius=&#123;0&#125;` draws a pie.
+
 **Important:** This component uses Apache ECharts architecture. Configure it via props, not by passing child components.
 
 **Data:** pass `queryKey` (and `parameters`) when the chart owns its query. Pass `data=&#123;rows&#125;` when several

@@ -47,6 +47,14 @@ export default function BarChartExample() {
 
 Bar Chart component for categorical comparisons.
 
+**Use when:** comparing one measure across 3 to 15 categories, or across up to 12 periods.
+
+**Not when:** more than 15 categories (DataTable); more than 12 periods (LineChart); 2 to 5 parts of one whole (DonutChart); one category (a KPI tile).
+
+**Rows:** one per category, already sorted in SQL; a category column (text) and a measure column (number). Several series: one measure column each, or long rows plus `seriesKey`.
+
+**Gotchas:** categories keep their row order, numbers and years included (`xType="value"` sorts them). Pass `orientation` if the automatic rule picks the wrong one. Cast DECIMAL to DOUBLE in SQL, or pass the strings: both parse.
+
 **Important:** This component uses Apache ECharts architecture. Configure it via props, not by passing child components.
 
 **Data:** pass `queryKey` (and `parameters`) when the chart owns its query. Pass `data=&#123;rows&#125;` when several
