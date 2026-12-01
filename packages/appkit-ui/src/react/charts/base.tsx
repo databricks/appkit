@@ -118,6 +118,28 @@ function getDefaultPalette(chartType: ChartType): ChartColorPalette {
 }
 
 // ============================================================================
+// Data Checks
+// ============================================================================
+
+/**
+ * A scatter x axis is numeric (or time): text x values draw nothing. Returns
+ * the message to show, or null when at least one x value is a number.
+ */
+function scatterXError(normalized: {
+  xData: (string | number)[];
+  xField: string;
+}): string | null {
+  const values = normalized.xData.filter((x) => x !== "");
+  if (values.length === 0) return null;
+  const numeric = values.some(
+    (x) =>
+      typeof x === "number" || (x.trim() !== "" && Number.isFinite(Number(x))),
+  );
+  if (numeric) return null;
+  return `xKey "${normalized.xField}" holds text (such as ${JSON.stringify(values[0])}). A scatter chart needs numbers or dates on x; use a BarChart for categories.`;
+}
+
+// ============================================================================
 // Bar Orientation
 // ============================================================================
 
@@ -354,9 +376,6 @@ export function BaseChart({
     () => unknownKeysMessage(data, { xKey, yKey, yAxisKey, seriesKey }),
     [data, xKey, yKey, yAxisKey, seriesKey],
   );
-  useEffect(() => {
-    if (keyError) console.error(`[appkit-ui] ${chartType} chart: ${keyError}`);
-  }, [keyError, chartType]);
 
   // Memoize data normalization
   const normalized = useMemo(
@@ -379,6 +398,18 @@ export function BaseChart({
           }),
     [data, xKey, yKey, yAxisKey, orientation, chartType, xType, v3, seriesKey],
   );
+
+  // Data a chart can't draw is reported instead of drawing an empty plot.
+  const chartError = useMemo(
+    () =>
+      keyError ?? (chartType === "scatter" ? scatterXError(normalized) : null),
+    [keyError, chartType, normalized],
+  );
+  useEffect(() => {
+    if (chartError) {
+      console.error(`[appkit-ui] ${chartType} chart: ${chartError}`);
+    }
+  }, [chartError, chartType]);
 
   // Long rows without a seriesKey draw a sawtooth; say how to fix it.
   const repeatedX = useMemo(() => {
@@ -571,14 +602,14 @@ export function BaseChart({
     [interactive],
   );
 
-  if (keyError) {
+  if (chartError) {
     return (
       <div
         role="alert"
         className="flex items-center justify-center p-4 text-center text-sm text-destructive"
         style={sizeStyle}
       >
-        {keyError}
+        {chartError}
       </div>
     );
   }
