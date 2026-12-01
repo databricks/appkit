@@ -323,11 +323,14 @@ export function buildHorizontalBarOption(
       ctx.showLegend && hasMultipleSeries
         ? { top: "bottom", ...legendTextStyle(ui) }
         : undefined,
+    // Pixel margins, with the label space reserved by containLabel: the old
+    // fixed 20% left and 5% bottom clipped long labels and the value ticks.
     grid: {
-      left: "20%",
-      right: "10%",
-      top: ctx.title ? "15%" : "5%",
-      bottom: ctx.showLegend && hasMultipleSeries ? "15%" : "5%",
+      left: 8,
+      right: 24,
+      top: ctx.title ? 40 : 12,
+      bottom: ctx.showLegend && hasMultipleSeries ? 40 : 8,
+      containLabel: true,
     },
     xAxis: { type: "value", ...mergeAxisLabel(ui, valueAxisLabel(ctx)) },
     yAxis: {
