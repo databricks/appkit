@@ -321,3 +321,40 @@ describe("a single data point (X5)", () => {
     expect(option.series[0].barMaxWidth).toBe(80);
   });
 });
+
+describe("scatter axes and tooltip (C19)", () => {
+  const scatter = () =>
+    cartesian({
+      chartType: "scatter",
+      xData: [5000, 5500, 6000],
+      yDataMap: { uptime_pct: [97, 98.5, 99.5] },
+      yFields: ["uptime_pct"],
+      xField: "monthly_spend",
+    }) as unknown as {
+      xAxis: { scale?: boolean };
+      yAxis: { scale?: boolean };
+      tooltip: { formatter: (p: unknown) => string };
+    };
+
+  test("both axes fit the data", () => {
+    const option = scatter();
+    expect(option.xAxis.scale).toBe(true);
+    expect(option.yAxis.scale).toBe(true);
+  });
+
+  test("the tooltip shows both fields", () => {
+    const text = scatter().tooltip.formatter({
+      seriesName: "Uptime Pct",
+      seriesIndex: 0,
+      value: [5500, 98.5],
+    });
+    expect(text).toContain("5500");
+    expect(text).toContain("98.5");
+    expect(text).toMatch(/Monthly Spend: 5500/);
+  });
+
+  test("bar value axes still start at 0", () => {
+    const option = cartesian() as unknown as { yAxis: { scale?: boolean } };
+    expect(option.yAxis.scale).toBeUndefined();
+  });
+});
