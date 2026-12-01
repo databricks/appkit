@@ -649,9 +649,11 @@ describe("buildPieOption", () => {
 
   test("uses default inner radius for donut type", () => {
     const ctx = createBaseContext();
-    const opt = asOption(buildPieOption(ctx, "donut", 0, true, "inside"));
+    const opt = asOption(
+      buildPieOption(ctx, "donut", undefined, true, "inside"),
+    );
 
-    // Donut type with 0 innerRadius uses 40% default
+    // Donut type without innerRadius uses 40% default
     expect(opt.series[0].radius).toEqual(["40%", "70%"]);
   });
 

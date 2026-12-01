@@ -400,7 +400,11 @@ export interface ScatterChartSpecificProps
 
 /** Props specific to pie/donut charts */
 export interface PieChartSpecificProps {
-  /** Inner radius for donut charts (0-100%) @default 0 */
+  /**
+   * Hole radius in percent of the chart, clamped to 0 to 63 (90% of the
+   * outer radius). `0` draws a plain pie, also on DonutChart.
+   * @default 0 (40 on DonutChart)
+   */
   innerRadius?: number;
   /** Show labels on slices @default true */
   showLabels?: boolean;

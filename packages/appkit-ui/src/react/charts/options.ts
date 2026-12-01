@@ -248,6 +248,26 @@ export function buildRadarOption(
 /** With `defaults="v3"`: most slices a pie draws before the tail becomes "Other". */
 const PIE_MAX_SLICES = 5;
 
+/** Outer radius of a pie, in percent of the chart's half-size. */
+const PIE_OUTER_RADIUS = 70;
+/** Largest hole, as a share of the outer radius. */
+const MAX_HOLE_SHARE = 0.9;
+
+/**
+ * The donut hole radius in percent, clamped to 0 up to 90% of the outer
+ * radius (it used to pass the outer radius from 70 up and overflow the card
+ * at 100). A DonutChart without `innerRadius` gets 40; `innerRadius={0}`
+ * means no hole.
+ */
+function pieHoleRadius(
+  chartType: "pie" | "donut",
+  innerRadius: number | undefined,
+): number {
+  const requested = innerRadius ?? (chartType === "donut" ? 40 : 0);
+  if (!Number.isFinite(requested) || requested <= 0) return 0;
+  return Math.min(requested, PIE_OUTER_RADIUS * MAX_HOLE_SHARE);
+}
+
 interface PieSlice {
   name: string;
   value: ChartValue;
@@ -283,7 +303,7 @@ interface PieOptionExtras {
 export function buildPieOption(
   ctx: OptionBuilderContext,
   chartType: "pie" | "donut",
-  innerRadius: number,
+  innerRadius: number | undefined,
   showLabels: boolean,
   labelPosition: string,
   extras: PieOptionExtras = {},
@@ -301,7 +321,8 @@ export function buildPieOption(
   const drawn = rawSlices.filter((slice) => sliceValue(slice) > 0);
   const pieData = ctx.v3 ? v3Slices(drawn) : drawn;
 
-  const isDonut = chartType === "donut" || innerRadius > 0;
+  const hole = pieHoleRadius(chartType, innerRadius);
+  const isDonut = hole > 0;
   const formatter = ctx.valueFormatter;
   const shortFormatter = ctx.axisValueFormatter ?? formatter;
   const total = pieData.reduce((sum, slice) => sum + sliceValue(slice), 0);
@@ -388,7 +409,9 @@ export function buildPieOption(
       {
         type: "pie",
         ...(valueField ? { name: formatLabel(valueField) } : {}),
-        radius: isDonut ? [`${innerRadius || 40}%`, "70%"] : "70%",
+        radius: isDonut
+          ? [`${hole}%`, `${PIE_OUTER_RADIUS}%`]
+          : `${PIE_OUTER_RADIUS}%`,
         center,
         data: pieData,
         label: {
