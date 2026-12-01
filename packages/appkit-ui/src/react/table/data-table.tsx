@@ -221,7 +221,8 @@ export function DataTable(props: DataTableProps) {
                                       : "none"
                               }
                               style={{
-                                width: header.getSize(),
+                                // Only an explicit width is fixed; other columns size to their content.
+                                width: explicitWidth(header.column),
                                 position: "relative",
                               }}
                               className={
@@ -253,7 +254,7 @@ export function DataTable(props: DataTableProps) {
                               <TableCell
                                 key={cell.id}
                                 style={{
-                                  width: cell.column.getSize(),
+                                  width: explicitWidth(cell.column),
                                 }}
                                 className={
                                   isSelectColumn ? "w-[40px] p-0" : undefined
@@ -346,4 +347,11 @@ function dataSource(props: DataTableProps): TableDataSource {
   return props.data !== undefined
     ? { data: props.data, loading: props.loading, error: props.error }
     : { queryKey: props.queryKey, parameters: props.parameters };
+}
+
+function explicitWidth(column: {
+  columnDef: { meta?: unknown };
+}): number | undefined {
+  // TanStack fills `size` with 150 for every column, so read the width the caller set.
+  return (column.columnDef.meta as { width?: number } | undefined)?.width;
 }

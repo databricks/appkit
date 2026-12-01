@@ -177,3 +177,24 @@ describe("DataTable empty result", () => {
     expect(screen.getByText("No data available")).toBeTruthy();
   });
 });
+
+describe("DataTable column widths", () => {
+  test("columns size to content unless a width is given", () => {
+    render(
+      <DataTable
+        data={[{ region: "EMEA", note: "a very long note" }]}
+        columns={[
+          { key: "region", width: 120 },
+          { key: "note", truncate: 80 },
+        ]}
+      />,
+    );
+    const [regionHead, noteHead] = screen.getAllByRole("columnheader");
+    expect(regionHead.style.width).toBe("120px");
+    expect(noteHead.style.width).toBe("");
+    const note = screen.getByText("a very long note");
+    expect(note.className).toContain("truncate");
+    expect(note.style.maxWidth).toBe("80px");
+    expect(note.getAttribute("title")).toBe("a very long note");
+  });
+});

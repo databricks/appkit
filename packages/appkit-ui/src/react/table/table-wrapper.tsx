@@ -214,7 +214,7 @@ function TableCore<TRaw, TProcessed>(props: TableCoreProps<TRaw, TProcessed>) {
         id: key,
         // accessorFn, not accessorKey: a key with dots or brackets is read as written.
         accessorFn: (row: TProcessed) => (row as Record<string, unknown>)[key],
-        meta: { label: formattedLabel, align },
+        meta: { label: formattedLabel, align, width: config.width },
         ...(config.width !== undefined ? { size: config.width } : {}),
         header: ({ column }: { column: Column<TProcessed> }) => {
           return (
@@ -239,12 +239,22 @@ function TableCore<TRaw, TProcessed>(props: TableCoreProps<TRaw, TProcessed>) {
             : typeof format === "function"
               ? format(value, row.original)
               : formatCell(value, kind);
+          const truncate = config.truncate;
           return (
             <div
               className={cn(
                 ALIGN_CLASS[align],
                 kind === "number" && !config.cell && "font-mono",
+                truncate && "truncate",
               )}
+              style={
+                truncate
+                  ? { maxWidth: typeof truncate === "number" ? truncate : 240 }
+                  : undefined
+              }
+              title={
+                truncate && typeof content === "string" ? content : undefined
+              }
             >
               {content}
             </div>
@@ -257,6 +267,7 @@ function TableCore<TRaw, TProcessed>(props: TableCoreProps<TRaw, TProcessed>) {
       return [
         {
           id: "select",
+          meta: { width: CHECKBOX_COLUMN_WIDTH },
           maxSize: CHECKBOX_COLUMN_WIDTH,
           minSize: CHECKBOX_COLUMN_WIDTH,
           header: ({ table }: { table: Table<TProcessed> }) => (
