@@ -4,6 +4,7 @@ import type {
   BarChartSpecificProps,
   ChartBaseProps,
   ChartData,
+  ChartDefaults,
   ChartType,
   HeatmapChartSpecificProps,
   LineChartSpecificProps,
@@ -148,6 +149,7 @@ export function createChart<TProps extends UnifiedChartProps>(
       className,
       ariaLabel,
       testId,
+      defaults,
       // All remaining props pass through to BaseChart
       ...chartProps
     } = props as TProps & {
@@ -160,13 +162,21 @@ export function createChart<TProps extends UnifiedChartProps>(
       className?: string;
       ariaLabel?: string;
       testId?: string;
+      defaults?: ChartDefaults;
     };
 
     const wrapperProps =
       data !== undefined
         ? // ChartDataInput also admits interface-typed and readonly rows; at
           // runtime they're the same plain objects the chart reads.
-          { data: data as ChartData, height, className, ariaLabel, testId }
+          {
+            data: data as ChartData,
+            height,
+            className,
+            ariaLabel,
+            testId,
+            defaults,
+          }
         : {
             queryKey: queryKey as string,
             parameters,
@@ -176,6 +186,7 @@ export function createChart<TProps extends UnifiedChartProps>(
             className,
             ariaLabel,
             testId: testId ?? `${chartType}-chart-${queryKey}`,
+            defaults,
           };
 
     return (
@@ -186,6 +197,7 @@ export function createChart<TProps extends UnifiedChartProps>(
             chartType={chartType}
             height={height}
             className={className}
+            defaults={defaults}
             {...chartProps}
           />
         )}

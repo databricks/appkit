@@ -106,7 +106,11 @@ export interface ChartBaseProps {
    * sequential and diverging palettes), held to the same formats.
    */
   colors?: string[];
-  /** Chart height in pixels. Defaults to filling its parent (see `chartSizeStyle`). */
+  /**
+   * Chart height in pixels. Without it the chart fills its parent, at least
+   * 160 px (300 px with `defaults="v3"`). A className height such as
+   * `h-[400px]` also works.
+   */
   height?: number;
   /** Additional CSS classes */
   className?: string;
