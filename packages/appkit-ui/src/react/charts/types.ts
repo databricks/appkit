@@ -460,6 +460,12 @@ export interface HeatmapChartSpecificProps {
   xOrder?: readonly (string | number)[];
   /** Row order, as {@link HeatmapChartSpecificProps.xOrder}. */
   yOrder?: readonly (string | number)[];
+  /** The column dimension; same as `xKey`. */
+  columnKey?: string;
+  /** The row dimension; same as `yAxisKey`. */
+  rowKey?: string;
+  /** The numeric cell value; same as `yKey`. */
+  valueKey?: string;
 }
 
 // ============================================================================

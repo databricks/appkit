@@ -362,6 +362,10 @@ export interface BaseChartProps {
   showValues?: boolean;
   /** Per-`yKey` series type and value axis (bar, line, area). */
   series?: Record<string, ChartSeriesConfig>;
+  /** Heatmap aliases for xKey (columns), yAxisKey (rows) and yKey (values). */
+  columnKey?: string;
+  rowKey?: string;
+  valueKey?: string;
   /** Heatmap column and row order overrides. */
   xOrder?: readonly (string | number)[];
   yOrder?: readonly (string | number)[];
@@ -400,7 +404,10 @@ export function BaseChart({
   showLabels: showLabelsProp,
   labelPosition = "outside",
   centerLabel,
-  yAxisKey,
+  yAxisKey: yAxisKeyProp,
+  columnKey,
+  rowKey,
+  valueKey,
   min,
   max,
   options: customOptions,
@@ -426,8 +433,10 @@ export function BaseChart({
     [chartType, dataProp, xKeyProp, metrics],
   );
   const data = radarPivot?.rows ?? dataProp;
-  const xKey = radarPivot ? RADAR_METRIC_KEY : xKeyProp;
-  const yKey = radarPivot ? radarPivot.entities : yKeyProp;
+  // Heatmap aliases: columnKey, rowKey and valueKey name the three roles.
+  const xKey = radarPivot ? RADAR_METRIC_KEY : (columnKey ?? xKeyProp);
+  const yKey = radarPivot ? radarPivot.entities : (valueKey ?? yKeyProp);
+  const yAxisKey = rowKey ?? yAxisKeyProp;
   const v3 = defaults === "v3";
   // v3 pies and donuts carry name, value and share in the legend instead of
   // slice labels, which overlap and get cut.
@@ -512,7 +521,12 @@ export function BaseChart({
     () =>
       radarPivot
         ? unknownKeysMessage(dataProp, { xKey: xKeyProp, metrics })
-        : unknownKeysMessage(data, { xKey, yKey, yAxisKey, seriesKey }),
+        : unknownKeysMessage(data, {
+            [columnKey ? "columnKey" : "xKey"]: xKey,
+            [valueKey ? "valueKey" : "yKey"]: yKey,
+            [rowKey ? "rowKey" : "yAxisKey"]: yAxisKey,
+            seriesKey,
+          }),
     [
       radarPivot,
       dataProp,
@@ -523,6 +537,9 @@ export function BaseChart({
       yKey,
       yAxisKey,
       seriesKey,
+      columnKey,
+      rowKey,
+      valueKey,
     ],
   );
 
@@ -576,7 +593,9 @@ export function BaseChart({
           ? pieValueError(normalized)
           : isRadarChart && "yDataMap" in normalized
             ? radarValueError(normalized)
-            : null),
+            : "valueIsText" in normalized && normalized.valueIsText
+              ? `The value column "${normalized.yFields[0]}" holds text, so no cell can be drawn. A heatmap needs a column (xKey or columnKey), a row (yAxisKey or rowKey) and a numeric value (yKey or valueKey); "${String(normalized.yFields[0])}" looks like the row, so pass it as yAxisKey.`
+              : null),
     [keyError, chartType, isPieChart, isRadarChart, normalized],
   );
   // All-zero pies used to draw a full ring of equal "0%" slices, and an
