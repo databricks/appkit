@@ -20,15 +20,21 @@ import { useAnalyticsQuery } from "..";
 import type { ChartData, ChartDataInput } from "../charts/types";
 import { isArrowTable } from "../charts/types";
 import { formatFieldLabel, SAFE_KEY_REGEX } from "../lib/format";
+import { cn } from "../lib/utils";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { formatCell, inferColumnKind } from "./cell-format";
 import { EmptyState } from "./empty";
 import { ErrorState } from "./error";
 import { LoadingSkeleton } from "./loading";
-import type { TableWrapperProps } from "./types";
+import type { DataTableColumn, TableWrapperProps } from "./types";
 
 const CHECKBOX_COLUMN_WIDTH = 40;
+const ALIGN_CLASS = {
+  left: "text-left",
+  center: "text-center",
+  right: "text-right",
+} as const;
 const EMPTY_DATA: never[] = [];
 
 /**
@@ -122,6 +128,7 @@ function TableCore<TRaw, TProcessed>(props: TableCoreProps<TRaw, TProcessed>) {
     loading,
     error,
     transformer,
+    columns,
     children,
     className,
     ariaLabel,
@@ -164,43 +171,70 @@ function TableCore<TRaw, TProcessed>(props: TableCoreProps<TRaw, TProcessed>) {
       return [];
     }
 
-    const dataColumns = Object.keys(processedData[0] as object)
-      .filter((key) => SAFE_KEY_REGEX.test(key))
-      .map((key) => {
-        const formattedLabel = formatFieldLabel(key);
-        const kind = inferColumnKind(
-          processedData.map((row) => (row as Record<string, unknown>)[key]),
+    const firstRow = processedData[0] as Record<string, unknown>;
+    const configs: DataTableColumn<TProcessed>[] =
+      columns ?? Object.keys(firstRow).map((key) => ({ key }));
+    for (const config of configs) {
+      if (!(config.key in firstRow)) {
+        console.warn(
+          `[DataTable] Column "${config.key}" is not in the rows. Available keys: ${Object.keys(firstRow).join(", ")}`,
         );
-        return {
-          accessorKey: key,
-          header: ({ column }: { column: Column<TProcessed> }) => {
-            return (
-              <Button
-                variant="ghost"
-                onClick={() =>
-                  column.toggleSorting(column.getIsSorted() === "asc")
-                }
-                className="h-8 px-2"
-              >
-                {formattedLabel}
-                <ArrowUpDown className="ml-2 h-4 w-4" />
-              </Button>
+      }
+    }
+
+    const dataColumns = configs.map((config) => {
+      const key = config.key;
+      const formattedLabel =
+        config.label ??
+        (SAFE_KEY_REGEX.test(key) ? formatFieldLabel(key) : key);
+      const format = config.format;
+      const kind =
+        typeof format === "string"
+          ? format
+          : inferColumnKind(
+              processedData.map((row) => (row as Record<string, unknown>)[key]),
             );
-          },
-          cell: ({ row }: { row: Row<TProcessed> }) => {
-            const text = formatCell(row.getValue(key), kind);
-            return (
-              <div
-                className={
-                  kind === "number" ? "text-right font-mono" : undefined
-                }
-              >
-                {text}
-              </div>
-            );
-          },
-        };
-      });
+      const align = config.align ?? (kind === "number" ? "right" : "left");
+      return {
+        id: key,
+        // accessorFn, not accessorKey: a key with dots or brackets is read as written.
+        accessorFn: (row: TProcessed) => (row as Record<string, unknown>)[key],
+        meta: { label: formattedLabel, align },
+        ...(config.width !== undefined ? { size: config.width } : {}),
+        header: ({ column }: { column: Column<TProcessed> }) => {
+          return (
+            <Button
+              variant="ghost"
+              onClick={() =>
+                column.toggleSorting(column.getIsSorted() === "asc")
+              }
+              className="h-8 px-2"
+            >
+              {formattedLabel}
+              <ArrowUpDown className="ml-2 h-4 w-4" />
+            </Button>
+          );
+        },
+        cell: ({ row }: { row: Row<TProcessed> }) => {
+          const value = row.getValue(key);
+          const content = config.cell
+            ? config.cell(value, row.original)
+            : typeof format === "function"
+              ? format(value, row.original)
+              : formatCell(value, kind);
+          return (
+            <div
+              className={cn(
+                ALIGN_CLASS[align],
+                kind === "number" && !config.cell && "font-mono",
+              )}
+            >
+              {content}
+            </div>
+          );
+        },
+      };
+    });
 
     if (enableRowSelection) {
       return [
@@ -239,7 +273,7 @@ function TableCore<TRaw, TProcessed>(props: TableCoreProps<TRaw, TProcessed>) {
     }
 
     return dataColumns;
-  }, [hasData, processedData, enableRowSelection]);
+  }, [hasData, processedData, enableRowSelection, columns]);
 
   const table = useReactTable({
     data: processedData,
