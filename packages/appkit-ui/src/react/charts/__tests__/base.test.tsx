@@ -535,3 +535,29 @@ describe("scatter with text x (SCAT-02)", () => {
     expect(queryByRole("alert")).toBeNull();
   });
 });
+
+describe("scatter over dates (SCAT-05)", () => {
+  test("plots DATE strings on a time axis", async () => {
+    const { container } = render(
+      <BaseChart
+        data={[
+          { day: "2026-01-01", v: 1 },
+          { day: "2026-01-05", v: 3 },
+        ]}
+        chartType="scatter"
+        xKey="day"
+        yKey="v"
+      />,
+    );
+    await waitFor(() =>
+      expect(container.querySelector("canvas")).not.toBeNull(),
+    );
+    const root = container.querySelector("[_echarts_instance_]") as HTMLElement;
+    const option = echarts.getInstanceByDom(root)?.getOption() as {
+      xAxis: { type: string }[];
+      series: { data: [number, number][] }[];
+    };
+    expect(option.xAxis[0].type).toBe("time");
+    expect(option.series[0].data[0][0]).toBe(new Date(2026, 0, 1).getTime());
+  });
+});
