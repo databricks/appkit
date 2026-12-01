@@ -26,10 +26,14 @@ import {
 import * as echarts from "echarts/core";
 import { LegacyGridContainLabel } from "echarts/features";
 import { CanvasRenderer } from "echarts/renderers";
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 
 import { chartSizeStyle } from "./constants";
-import { normalizeChartData, normalizeHeatmapData } from "./normalize";
+import {
+  normalizeChartData,
+  normalizeHeatmapData,
+  unknownKeysMessage,
+} from "./normalize";
 import {
   applySelectionEmphasis,
   buildCartesianOption,
@@ -279,6 +283,15 @@ export function BaseChart({
     }
   }, []);
 
+  // A key that is not in the rows would draw a flat zero series; report it.
+  const keyError = useMemo(
+    () => unknownKeysMessage(data, { xKey, yKey, yAxisKey }),
+    [data, xKey, yKey, yAxisKey],
+  );
+  useEffect(() => {
+    if (keyError) console.error(`[appkit-ui] ${chartType} chart: ${keyError}`);
+  }, [keyError, chartType]);
+
   // Memoize data normalization
   const normalized = useMemo(
     () =>
@@ -447,6 +460,18 @@ export function BaseChart({
         : undefined,
     [interactive],
   );
+
+  if (keyError) {
+    return (
+      <div
+        role="alert"
+        className="flex items-center justify-center p-4 text-center text-sm text-destructive"
+        style={chartSizeStyle(height)}
+      >
+        {keyError}
+      </div>
+    );
+  }
 
   if (!option) {
     return (

@@ -331,3 +331,32 @@ describe("BaseChart sizing", () => {
     expect(root.style.minHeight).toBe("");
   });
 });
+
+describe("unknown keys (C3)", () => {
+  test("a yKey that is not in the rows shows an error with the available keys", () => {
+    const errors: string[] = [];
+    vi.mocked(console.error).mockImplementation((...args: unknown[]) => {
+      errors.push(args.map(String).join(" "));
+    });
+    const { getByRole, container } = render(
+      <BaseChart
+        data={cartesianData}
+        chartType="bar"
+        xKey="month"
+        yKey="revnue"
+      />,
+    );
+    const alert = getByRole("alert");
+    expect(alert.textContent).toContain('yKey "revnue"');
+    expect(alert.textContent).toContain("Available keys: month, revenue, cost");
+    expect(container.querySelector("canvas")).toBeNull();
+    expect(errors.some((e) => e.includes('yKey "revnue"'))).toBe(true);
+  });
+
+  test("an unknown xKey is reported too", () => {
+    const { getByRole } = render(
+      <BaseChart data={cartesianData} chartType="line" xKey="mnth" />,
+    );
+    expect(getByRole("alert").textContent).toContain('xKey "mnth"');
+  });
+});

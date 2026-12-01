@@ -267,6 +267,39 @@ function resolveKeys(
   };
 }
 
+/** Column names available in chart data (Arrow schema, or keys of any row). */
+function availableKeys(data: ChartData): string[] {
+  if (isArrowTable(data)) return data.schema.fields.map((f) => f.name);
+  const keys = new Set<string>();
+  for (const row of data as Record<string, unknown>[]) {
+    if (row && typeof row === "object") {
+      for (const key of Object.keys(row)) keys.add(key);
+    }
+  }
+  return Array.from(keys);
+}
+
+/**
+ * Returns a message naming the keys that are not in the data, or `null` when
+ * every given key exists. Empty data is never reported.
+ */
+export function unknownKeysMessage(
+  data: ChartData,
+  keys: Record<string, string | readonly string[] | undefined>,
+): string | null {
+  const available = availableKeys(data);
+  if (available.length === 0) return null;
+  const missing: string[] = [];
+  for (const [prop, value] of Object.entries(keys)) {
+    if (value === undefined) continue;
+    for (const key of Array.isArray(value) ? value : [value]) {
+      if (!available.includes(key)) missing.push(`${prop} "${key}"`);
+    }
+  }
+  if (missing.length === 0) return null;
+  return `Unknown ${missing.join(", ")}. Available keys: ${available.join(", ")}.`;
+}
+
 /** Extra normalization options. */
 export interface NormalizeOptions {
   /** Overrides the x axis type inferred from the `xKey` values. */
