@@ -415,3 +415,39 @@ describe("repeated x values (C7)", () => {
     ).toBe(false);
   });
 });
+
+describe("radar options (RAD-01)", () => {
+  test("a partial radar option keeps the metric list and renders", async () => {
+    const pageErrors: unknown[] = [];
+    const onError = (e: ErrorEvent) => pageErrors.push(e.error);
+    window.addEventListener("error", onError);
+    const { container } = render(
+      <BaseChart
+        data={[
+          { metric: "Speed", a: 80 },
+          { metric: "Power", a: 60 },
+          { metric: "Range", a: 70 },
+        ]}
+        chartType="radar"
+        xKey="metric"
+        yKey="a"
+        options={{ radar: { splitNumber: 4 } }}
+      />,
+    );
+    await waitFor(() =>
+      expect(container.querySelector("canvas")).not.toBeNull(),
+    );
+    window.removeEventListener("error", onError);
+    const root = container.querySelector("[_echarts_instance_]") as HTMLElement;
+    const option = echarts.getInstanceByDom(root)?.getOption() as {
+      radar: { indicator: { name: string }[]; splitNumber: number }[];
+    };
+    expect(option.radar[0].indicator.map((i) => i.name)).toEqual([
+      "Speed",
+      "Power",
+      "Range",
+    ]);
+    expect(option.radar[0].splitNumber).toBe(4);
+    expect(pageErrors).toEqual([]);
+  });
+});
