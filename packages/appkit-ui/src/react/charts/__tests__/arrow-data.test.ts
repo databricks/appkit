@@ -46,3 +46,48 @@ describe("Arrow Table as data (X1)", () => {
     }
   });
 });
+
+describe("one detection path for Arrow and JSON (C28)", () => {
+  const cases: Record<string, unknown[]>[] = [
+    { region: ["east", "west"], revenue: [1, 2] },
+    { period: ["Q1", "Q2"], revenue: [1, 2] },
+    { day: ["2026-01-01", "2026-01-02"], revenue: [1, 2] },
+    {
+      created_at: ["2026-01-01", "2026-01-02"],
+      day: ["2026-02-01", "2026-02-02"],
+      revenue: [1, 2],
+    },
+    { user_id: ["a", "b"], label: ["x", "y"], revenue: [1, 2] },
+  ];
+
+  test.each(cases.map((c) => [Object.keys(c).join(","), c]))(
+    "%s detects the same fields",
+    (_name, columns) => {
+      const cols = columns as Record<string, unknown[]>;
+      const table = tableFromArrays(
+        Object.fromEntries(
+          Object.entries(cols).map(([k, v]) => [
+            k,
+            typeof v[0] === "number" ? Float64Array.from(v as number[]) : v,
+          ]),
+        ) as Parameters<typeof tableFromArrays>[0],
+      );
+      const rows = cols[Object.keys(cols)[0]].map((_, i) =>
+        Object.fromEntries(Object.entries(cols).map(([k, v]) => [k, v[i]])),
+      );
+      const fromArrow = normalizeChartData(table);
+      const fromJson = normalizeChartData(rows);
+      expect(fromArrow.xField).toBe(fromJson.xField);
+      expect(fromArrow.yFields).toEqual(fromJson.yFields);
+      expect(fromArrow.chartType).toBe(fromJson.chartType);
+    },
+  );
+
+  test("a text column named period is not a date in Arrow either", () => {
+    const table = tableFromArrays({
+      period: ["Q1", "Q2"],
+      revenue: Float64Array.from([1, 2]),
+    });
+    expect(normalizeChartData(table).chartType).toBe("categorical");
+  });
+});
