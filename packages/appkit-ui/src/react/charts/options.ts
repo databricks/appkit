@@ -504,6 +504,33 @@ function toFiniteNumber(value: unknown): number | null {
  * Scatter points: a point is dropped when either value is missing or not a
  * number, so null, empty and text values are all handled the same way.
  */
+/** Scatter tooltip: the series name, then both fields with their values. */
+function scatterTooltip(ctx: OptionBuilderContext) {
+  const xField = ctx.xField ?? "x";
+  const format = (value: unknown, field: string) => {
+    const v =
+      typeof value === "number" || typeof value === "string" ? value : "";
+    return ctx.valueFormatter ? ctx.valueFormatter(v, field) : String(v);
+  };
+  return (params: {
+    seriesName?: string;
+    value?: unknown;
+    seriesIndex?: number;
+  }) => {
+    const [x, y] = Array.isArray(params.value) ? params.value : [];
+    const yField = ctx.yFields[params.seriesIndex ?? 0] ?? "y";
+    const rows = [
+      `${escapeHtml(formatLabel(xField))}: ${escapeHtml(format(x, xField))}`,
+      `${escapeHtml(formatLabel(yField))}: ${escapeHtml(format(y, yField))}`,
+    ];
+    const head =
+      ctx.yFields.length > 1 && params.seriesName
+        ? `${escapeHtml(params.seriesName)}<br/>`
+        : "";
+    return head + rows.join("<br/>");
+  };
+}
+
 function scatterPoints(
   xData: (string | number)[],
   yData: ChartValue[],
@@ -586,7 +613,12 @@ export function buildCartesianOption(
 
   return {
     ...buildBaseOption(ctx),
-    tooltip: { ...tooltipTokens(ui), trigger: isScatter ? "item" : "axis" },
+    tooltip: {
+      ...tooltipTokens(ui),
+      trigger: isScatter ? "item" : "axis",
+      // Scatter: both measures, named, not just y.
+      ...(isScatter ? { formatter: scatterTooltip(ctx) } : {}),
+    },
     legend:
       ctx.showLegend && hasMultipleSeries
         ? { top: "bottom", ...legendTextStyle(ui) }
@@ -600,6 +632,7 @@ export function buildCartesianOption(
     },
     xAxis: {
       type: isScatter || isValueX ? "value" : isTimeAxis ? "time" : "category",
+      ...(isScatter ? { scale: true } : {}),
       data: isScatter || isValueX || isTimeAxis ? undefined : ctx.xData,
       // Date-only data: the tooltip header shows the day, not midnight.
       // (Omit the key otherwise: an explicit `undefined` breaks ECharts.)
@@ -645,6 +678,8 @@ export function buildCartesianOption(
     },
     yAxis: {
       type: "value",
+      // Scatter axes fit the data instead of starting at 0.
+      ...(isScatter ? { scale: true } : {}),
       ...axisName(
         ctx,
         isScatter,
