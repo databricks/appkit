@@ -253,9 +253,11 @@ export function buildPieOption(
   labelPosition: string,
 ): Record<string, unknown> {
   const ui = ctx.ui ?? FALLBACK_UI_TOKENS;
+  // `sourceIndex` maps a clicked slice back to its x position.
   const pieData = ctx.xData.map((name, i) => ({
     name: String(name),
     value: ctx.yDataMap[ctx.yFields[0]]?.[i] ?? 0,
+    sourceIndex: i,
   }));
 
   const isDonut = chartType === "donut" || innerRadius > 0;
@@ -290,6 +292,7 @@ export function buildPieOption(
     series: [
       {
         type: "pie",
+        ...(valueField ? { name: formatLabel(valueField) } : {}),
         radius: isDonut ? [`${innerRadius || 40}%`, "70%"] : "70%",
         center: ["60%", "50%"],
         // Keep very small categories pointer-selectable. ECharts still reports
@@ -487,6 +490,7 @@ export function buildHeatmapOption(
     series: [
       {
         type: "heatmap",
+        ...(valueField ? { name: formatLabel(valueField) } : {}),
         data: ctx.heatmapData,
         label: {
           show: ctx.showLabels,
@@ -560,17 +564,27 @@ function scatterOpacity(count: number): number {
   return 0.2;
 }
 
+/** Positions in `xData` that become scatter points (both values numbers). */
+export function scatterPointIndices(
+  xData: (string | number)[],
+  yData: readonly ChartValue[],
+): number[] {
+  const indices: number[] = [];
+  for (let i = 0; i < xData.length; i++) {
+    if (toFiniteNumber(xData[i]) !== null && toFiniteNumber(yData[i]) !== null)
+      indices.push(i);
+  }
+  return indices;
+}
+
 function scatterPoints(
   xData: (string | number)[],
   yData: ChartValue[],
 ): [number, number][] {
-  const points: [number, number][] = [];
-  for (let i = 0; i < xData.length; i++) {
-    const x = toFiniteNumber(xData[i]);
-    const y = toFiniteNumber(yData[i]);
-    if (x !== null && y !== null) points.push([x, y]);
-  }
-  return points;
+  return scatterPointIndices(xData, yData).map((i) => [
+    toFiniteNumber(xData[i]) as number,
+    toFiniteNumber(yData[i]) as number,
+  ]);
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
