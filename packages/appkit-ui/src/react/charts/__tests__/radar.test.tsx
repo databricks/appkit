@@ -90,3 +90,38 @@ describe("values a radar can't draw (RAD-04)", () => {
     expect(getByText("No data")).toBeTruthy();
   });
 });
+
+describe("one row per entity (RAD-06)", () => {
+  test("metrics turns entity rows into spokes and polygons", async () => {
+    const { container } = render(
+      <RadarChart
+        data={[
+          { team: "Red", speed: 70, power: 50, range: 90 },
+          { team: "Blue", speed: 40, power: 80, range: 60 },
+        ]}
+        xKey="team"
+        metrics={["speed", "power", "range"]}
+      />,
+    );
+    const option = await radarOption(container);
+    expect(option.radar[0].indicator.map((i) => i.name)).toEqual([
+      "speed",
+      "power",
+      "range",
+    ]);
+    expect(option.series[0].data.map((d) => d.name)).toEqual(["Red", "Blue"]);
+    expect(option.series[0].data[1].value).toEqual([40, 80, 60]);
+  });
+
+  test("an unknown metric is reported", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { getByRole } = render(
+      <RadarChart
+        data={[{ team: "Red", speed: 70 }]}
+        xKey="team"
+        metrics={["speed", "power"]}
+      />,
+    );
+    expect(getByRole("alert").textContent).toContain('metrics "power"');
+  });
+});

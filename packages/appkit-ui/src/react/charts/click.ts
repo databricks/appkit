@@ -18,6 +18,8 @@ export interface ClickContext {
   cellRowIndex?: number[];
   /** Series label of each y field, in order. */
   seriesLabels: string[];
+  /** Radar with `metrics`: the entity row behind each series. */
+  seriesRows?: Record<string, unknown>[];
 }
 
 interface RadarGeometry {
@@ -178,6 +180,8 @@ export function resolveClickDatum(
   }
   if (ctx.chartType === "radar" && ctx.xData[position] !== undefined) {
     result.name = String(ctx.xData[position]);
+    const entityRow = ctx.seriesRows?.[datum.dataIndex];
+    if (entityRow) result.row = entityRow;
   }
   if (ctx.chartType === "scatter") result.dataIndex = rowIdx ?? position;
   return result;

@@ -425,6 +425,13 @@ export interface RadarChartSpecificProps {
    * one per metric in row order. Unset: the data's largest value rounded up.
    */
   max?: number | readonly number[];
+  /**
+   * Metric columns, for data with one row per entity (the shape a SQL query
+   * returns: `name, speed, power, range`). Each listed column becomes a
+   * spoke and each row a polygon named by `xKey` (or the first text column).
+   * Without it, rows are metrics and `yKey` columns are the series.
+   */
+  metrics?: readonly string[];
 }
 
 /** Props specific to heatmap charts */

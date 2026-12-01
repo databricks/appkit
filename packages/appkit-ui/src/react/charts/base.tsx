@@ -35,6 +35,8 @@ import { chartSizeStyle } from "./constants";
 import {
   normalizeChartData,
   normalizeHeatmapData,
+  pivotRadarEntities,
+  RADAR_METRIC_KEY,
   unknownKeysMessage,
 } from "./normalize";
 import {
@@ -360,6 +362,8 @@ export interface BaseChartProps {
   showValues?: boolean;
   /** Per-`yKey` series type and value axis (bar, line, area). */
   series?: Record<string, ChartSeriesConfig>;
+  /** Radar: metric columns of one-row-per-entity data. */
+  metrics?: readonly string[];
 }
 
 // ============================================================================
@@ -371,10 +375,10 @@ export interface BaseChartProps {
  * Renders using ECharts for consistent output across both formats.
  */
 export function BaseChart({
-  data,
+  data: dataProp,
   chartType,
-  xKey,
-  yKey,
+  xKey: xKeyProp,
+  yKey: yKeyProp,
   xType,
   seriesKey,
   orientation,
@@ -406,7 +410,19 @@ export function BaseChart({
   zoom = false,
   showValues = false,
   series: seriesConfig,
+  metrics,
 }: BaseChartProps) {
+  // Radar with `metrics`: rows are entities; pivot to one row per metric.
+  const radarPivot = useMemo(
+    () =>
+      chartType === "radar" && metrics?.length
+        ? pivotRadarEntities(dataProp, xKeyProp, metrics)
+        : null,
+    [chartType, dataProp, xKeyProp, metrics],
+  );
+  const data = radarPivot?.rows ?? dataProp;
+  const xKey = radarPivot ? RADAR_METRIC_KEY : xKeyProp;
+  const yKey = radarPivot ? radarPivot.entities : yKeyProp;
   const v3 = defaults === "v3";
   // v3 pies and donuts carry name, value and share in the legend instead of
   // slice labels, which overlap and get cut.
@@ -485,8 +501,21 @@ export function BaseChart({
 
   // A key that is not in the rows would draw a flat zero series; report it.
   const keyError = useMemo(
-    () => unknownKeysMessage(data, { xKey, yKey, yAxisKey, seriesKey }),
-    [data, xKey, yKey, yAxisKey, seriesKey],
+    () =>
+      radarPivot
+        ? unknownKeysMessage(dataProp, { xKey: xKeyProp, metrics })
+        : unknownKeysMessage(data, { xKey, yKey, yAxisKey, seriesKey }),
+    [
+      radarPivot,
+      dataProp,
+      xKeyProp,
+      metrics,
+      data,
+      xKey,
+      yKey,
+      yAxisKey,
+      seriesKey,
+    ],
   );
 
   // Memoize data normalization
@@ -748,9 +777,12 @@ export function BaseChart({
         "cellRowIndex" in normalized
           ? (normalized.cellRowIndex as number[])
           : undefined,
-      seriesLabels: normalized.yFields.map((f) => formatLabel(f)),
+      seriesLabels: radarPivot
+        ? radarPivot.entities
+        : normalized.yFields.map((f) => formatLabel(f)),
+      seriesRows: radarPivot?.entityRows,
     }),
-    [chartType, data, normalized],
+    [chartType, data, normalized, radarPivot],
   );
   const clickContextRef = useRef(clickContext);
   clickContextRef.current = clickContext;
