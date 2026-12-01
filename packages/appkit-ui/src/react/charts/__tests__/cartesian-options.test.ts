@@ -278,3 +278,46 @@ describe("selection that matches nothing, and date bars (X4)", () => {
     expect(applySelectionEmphasis(pie, "Z")).toBe(pie);
   });
 });
+
+describe("a single data point (X5)", () => {
+  test("line and area show the symbol of a one-point series", () => {
+    for (const chartType of ["line", "area"] as const) {
+      const option = cartesian({
+        chartType,
+        xData: ["Jan"],
+        yDataMap: { a: [5] },
+        yFields: ["a"],
+      });
+      expect(option.series[0].showSymbol).toBe(true);
+    }
+  });
+
+  test("a series with several points keeps showSymbol off", () => {
+    const option = cartesian({ chartType: "line", yFields: ["a"] });
+    expect(option.series[0].showSymbol).toBe(false);
+  });
+
+  test("a single date pads the time axis by a day", () => {
+    const day = new Date(2026, 0, 1).getTime();
+    const option = cartesian({
+      chartType: "line",
+      xData: [day],
+      yDataMap: { a: [5] },
+      yFields: ["a"],
+      isTimeSeries: true,
+      xDateOnly: true,
+    }) as unknown as { xAxis: Record<string, number> };
+    expect(option.xAxis.min).toBe(day - 86400000);
+    expect(option.xAxis.max).toBe(day + 86400000);
+    expect(option.xAxis.minInterval).toBe(86400000);
+  });
+
+  test("a single bar is capped in width", () => {
+    const option = cartesian({
+      xData: ["Only"],
+      yDataMap: { a: [5] },
+      yFields: ["a"],
+    });
+    expect(option.series[0].barMaxWidth).toBe(80);
+  });
+});
