@@ -159,3 +159,26 @@ describe("small and zero slices (PIE-03)", () => {
     expect(option.series[0].minAngle ?? 0).toBe(0);
   });
 });
+
+describe("hole radius (PIE-05)", () => {
+  test("is clamped to 90% of the outer radius", async () => {
+    const { container } = render(
+      <DonutChart data={sevenSlices} xKey="seg" yKey="v" innerRadius={100} />,
+    );
+    const option = await pieOption(container);
+    expect(option.series[0].radius).toEqual(["63%", "70%"]);
+  });
+
+  test("0 on a DonutChart draws a pie, unset gives 40", async () => {
+    const zero = render(
+      <DonutChart data={sevenSlices} xKey="seg" yKey="v" innerRadius={0} />,
+    );
+    expect((await pieOption(zero.container)).series[0].radius).toBe("70%");
+    cleanup();
+    const unset = render(<DonutChart data={sevenSlices} xKey="seg" yKey="v" />);
+    expect((await pieOption(unset.container)).series[0].radius).toEqual([
+      "40%",
+      "70%",
+    ]);
+  });
+});

@@ -271,7 +271,7 @@ export interface BaseChartProps {
   symbolSize?: number;
   /** Show area fill for radar charts @default true */
   showArea?: boolean;
-  /** Inner radius for pie/donut (0-100) @default 0 */
+  /** Inner radius for pie/donut, in percent (0 up to 63, 90% of the outer radius). @default 0 (40 on DonutChart) */
   innerRadius?: number;
   /** Show labels on pie/donut slices @default true */
   showLabels?: boolean;
@@ -354,7 +354,7 @@ export function BaseChart({
   stacked = false,
   symbolSize = 8,
   showArea = true,
-  innerRadius = 0,
+  innerRadius,
   showLabels: showLabelsProp,
   labelPosition = "outside",
   yAxisKey,
