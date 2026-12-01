@@ -134,7 +134,7 @@ export interface BaseChartProps {
   xType?: XAxisType;
   /** Column naming the series in long rows. See {@link ChartBaseProps.seriesKey}. */
   seriesKey?: string;
-  /** Chart orientation @default "vertical" */
+  /** Bar orientation. Ignored by every other chart type. */
   orientation?: Orientation;
   /** Chart height in pixels. Defaults to filling its parent (see `chartSizeStyle`). */
   height?: number;
@@ -226,7 +226,7 @@ export function BaseChart({
   yKey,
   xType,
   seriesKey,
-  orientation,
+  orientation: orientationProp,
   height,
   title,
   showLegend = true,
@@ -252,6 +252,9 @@ export function BaseChart({
   defaults,
 }: BaseChartProps) {
   const v3 = defaults === "v3";
+  // Only bars have an orientation. Line and area ignore it (it used to turn
+  // them into bar charts).
+  const orientation = chartType === "bar" ? orientationProp : undefined;
   // Determine the appropriate color palette based on chart type
   const resolvedPalette = colorPalette ?? getDefaultPalette(chartType);
   const themeColors = useThemeColors(resolvedPalette);

@@ -484,3 +484,32 @@ describe("updates after mount (C5)", () => {
     });
   });
 });
+
+describe("orientation on line and area (C9)", () => {
+  test.each(["line", "area"] as const)(
+    "%s ignores orientation and keeps line series",
+    async (chartType) => {
+      const { container } = render(
+        <BaseChart
+          data={cartesianData}
+          chartType={chartType}
+          xKey="month"
+          yKey="revenue"
+          orientation="horizontal"
+        />,
+      );
+      await waitFor(() =>
+        expect(container.querySelector("canvas")).not.toBeNull(),
+      );
+      const root = container.querySelector(
+        "[_echarts_instance_]",
+      ) as HTMLElement;
+      const option = echarts.getInstanceByDom(root)?.getOption() as {
+        series: { type: string }[];
+        xAxis: { type: string }[];
+      };
+      expect(option.series[0].type).toBe("line");
+      expect(option.xAxis[0].type).toBe("category");
+    },
+  );
+});

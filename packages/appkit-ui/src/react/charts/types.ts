@@ -276,8 +276,6 @@ export interface BarChartSpecificProps {
 
 /** Props specific to line charts */
 export interface LineChartSpecificProps {
-  /** Chart orientation @default "vertical" */
-  orientation?: Orientation;
   /** Show data point symbols @default false */
   showSymbol?: boolean;
   /** Smooth line curves @default true */
@@ -291,8 +289,6 @@ export interface LineChartSpecificProps {
 
 /** Props specific to area charts */
 export interface AreaChartSpecificProps {
-  /** Chart orientation @default "vertical" */
-  orientation?: Orientation;
   /** Show data point symbols @default false */
   showSymbol?: boolean;
   /** Smooth line curves @default true */
