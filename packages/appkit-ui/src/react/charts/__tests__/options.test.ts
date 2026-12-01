@@ -1409,3 +1409,25 @@ describe("connectNulls (C2)", () => {
     expect(opt.series[0].connectNulls).toBe(true);
   });
 });
+
+describe("scatter missing values (SCAT-07)", () => {
+  test("a point is dropped when either value is missing or not a number", () => {
+    const opt = buildCartesianOption({
+      xData: [1, "", 3, 4, 5, "6"],
+      yDataMap: { y: [10, 20, null, "", "abc", "60"] },
+      yFields: ["y"],
+      colors: ["#000"],
+      showLegend: false,
+      chartType: "scatter",
+      isTimeSeries: false,
+      stacked: false,
+      smooth: false,
+      showSymbol: false,
+      symbolSize: 8,
+    }) as { series: { data: unknown[] }[] };
+    expect(opt.series[0].data).toEqual([
+      [1, 10],
+      [6, 60],
+    ]);
+  });
+});

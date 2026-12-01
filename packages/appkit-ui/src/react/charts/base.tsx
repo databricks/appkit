@@ -304,7 +304,8 @@ export function BaseChart({
         ? normalizeHeatmapData(data, xKey, yAxisKey, yKey, { keepNulls: v3 })
         : normalizeChartData(data, xKey, yKey, orientation, {
             xType,
-            keepNulls: v3,
+            // Scatter drops points with a missing value instead of plotting 0.
+            keepNulls: v3 || chartType === "scatter",
           }),
     [data, xKey, yKey, yAxisKey, orientation, chartType, xType, v3],
   );

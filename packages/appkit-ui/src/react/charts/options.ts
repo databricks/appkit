@@ -408,6 +408,33 @@ export function buildHeatmapOption(
 // Cartesian Chart Option (line, bar, area, scatter)
 // ============================================================================
 
+/** A finite number from a number or numeric string, else `null`. */
+function toFiniteNumber(value: unknown): number | null {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+/**
+ * Scatter points: a point is dropped when either value is missing or not a
+ * number, so null, empty and text values are all handled the same way.
+ */
+function scatterPoints(
+  xData: (string | number)[],
+  yData: ChartValue[],
+): [number, number][] {
+  const points: [number, number][] = [];
+  for (let i = 0; i < xData.length; i++) {
+    const x = toFiniteNumber(xData[i]);
+    const y = toFiniteNumber(yData[i]);
+    if (x !== null && y !== null) points.push([x, y]);
+  }
+  return points;
+}
+
 export function buildCartesianOption(
   ctx: CartesianContext,
 ): Record<string, unknown> {
@@ -464,8 +491,9 @@ export function buildCartesianOption(
     series: ctx.yFields.map((key, idx) => ({
       name: formatLabel(key),
       type: seriesType,
-      data:
-        isScatter || isValueX
+      data: isScatter
+        ? scatterPoints(ctx.xData, ctx.yDataMap[key])
+        : isValueX
           ? ctx.xData.map((x, i) => [x, ctx.yDataMap[key][i]])
           : isTimeSeries
             ? createTimeSeriesData(ctx.xData, ctx.yDataMap[key])
