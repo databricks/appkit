@@ -410,6 +410,12 @@ export interface PieChartSpecificProps {
   showLabels?: boolean;
   /** Label position @default "outside" */
   labelPosition?: "outside" | "inside" | "center";
+  /**
+   * Text in the donut hole, sized to fit it. `true` shows the formatted total
+   * (compacted, e.g. "9.7M", when the full number doesn't fit). Ignored on a
+   * pie without a hole. @default true on a v3 DonutChart
+   */
+  centerLabel?: string | boolean;
 }
 
 /** Props specific to radar charts */

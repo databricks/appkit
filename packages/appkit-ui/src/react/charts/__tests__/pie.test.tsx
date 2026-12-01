@@ -237,3 +237,42 @@ describe("legend layout (PIE-06)", () => {
     expect(opt.series[0].center).toEqual(["50%", "50%"]);
   });
 });
+
+describe("donut hole text (PIE-07)", () => {
+  const big = [
+    { seg: "A", v: 5_000_000 },
+    { seg: "B", v: 4_700_000 },
+  ];
+  test("a total that does not fit the hole is compacted", () => {
+    const opt = buildPieOption(
+      {
+        xData: big.map((r) => r.seg),
+        yDataMap: { v: big.map((r) => r.v) },
+        yFields: ["v"],
+        colors: ["#111"],
+        showLegend: false,
+        chartWidth: 120,
+        chartHeight: 120,
+      },
+      "donut",
+      undefined,
+      false,
+      "outside",
+      { centerLabel: true },
+    ) as unknown as {
+      title: { text: string; textStyle: { fontSize: number } }[];
+    };
+    expect(opt.title[0].text).toBe("9.7M");
+    expect(opt.title[0].textStyle.fontSize).toBeGreaterThanOrEqual(11);
+  });
+
+  test("centerLabel text is shown on a DonutChart", async () => {
+    const { container } = render(
+      <DonutChart data={big} xKey="seg" yKey="v" centerLabel="Tickets" />,
+    );
+    const option = await pieOption(container);
+    expect((option.title as { text: string }[]).map((t) => t.text)).toContain(
+      "Tickets",
+    );
+  });
+});

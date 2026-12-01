@@ -277,6 +277,8 @@ export interface BaseChartProps {
   showLabels?: boolean;
   /** Label position for pie/donut @default "outside" */
   labelPosition?: "outside" | "inside" | "center";
+  /** Donut hole text, sized to fit; `true` shows the total (pie/donut). */
+  centerLabel?: string | boolean;
   /** Y-axis field key for heatmap (the row dimension) */
   yAxisKey?: string;
   /** Min value for heatmap color scale */
@@ -357,6 +359,7 @@ export function BaseChart({
   innerRadius,
   showLabels: showLabelsProp,
   labelPosition = "outside",
+  centerLabel,
   yAxisKey,
   min,
   max,
@@ -606,6 +609,7 @@ export function BaseChart({
         innerRadius,
         showLabels,
         labelPosition,
+        { centerLabel },
       );
     } else if (isHorizontal) {
       opt = buildHorizontalBarOption(baseCtx, stacked);
@@ -638,6 +642,7 @@ export function BaseChart({
     innerRadius,
     showLabels,
     labelPosition,
+    centerLabel,
     stacked,
     smooth,
     connectNulls,

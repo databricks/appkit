@@ -10,6 +10,7 @@ import type {
 import {
   createTimeSeriesData,
   escapeHtml,
+  formatCompactNumber,
   formatLabel,
   formatLocalDate,
   formatTimeLabel,
@@ -350,6 +351,50 @@ function pieLayout(ctx: OptionBuilderContext): {
   };
 }
 
+/** Largest and smallest font size of the donut hole text, in px. */
+const CENTER_FONT_MAX = 24;
+const CENTER_FONT_MIN = 11;
+/** Average glyph width as a share of the font size. */
+const GLYPH_WIDTH = 0.6;
+
+/**
+ * Fits the donut hole text: the font shrinks with the hole and the text
+ * length, and a total that still doesn't fit is compacted ("9.7M"). Before the
+ * chart is measured, totals of 7 or more characters are compacted.
+ */
+function centerFit(
+  content: { total: number; full: string } | { text: string } | undefined,
+  hole: number,
+  ctx: OptionBuilderContext,
+): { text: string; fontSize: number } | undefined {
+  if (!content) return undefined;
+  const side =
+    ctx.chartWidth && ctx.chartHeight
+      ? Math.min(ctx.chartWidth, ctx.chartHeight)
+      : undefined;
+  // ECharts radius percentages are of half the smaller side.
+  const holeWidth = side ? (hole / 100) * side * 0.85 : undefined;
+  const fontFor = (text: string) =>
+    holeWidth
+      ? Math.min(
+          CENTER_FONT_MAX,
+          Math.floor(holeWidth / (Math.max(1, text.length) * GLYPH_WIDTH)),
+        )
+      : 20;
+  if ("text" in content) {
+    return {
+      text: content.text,
+      fontSize: Math.max(CENTER_FONT_MIN, fontFor(content.text)),
+    };
+  }
+  let text = content.full;
+  const tooLong = holeWidth
+    ? fontFor(text) < CENTER_FONT_MIN
+    : text.length >= 7;
+  if (tooLong) text = formatCompactNumber(content.total);
+  return { text, fontSize: Math.max(CENTER_FONT_MIN, fontFor(text)) };
+}
+
 /** Pie or donut extras beyond the shared props. */
 interface PieOptionExtras {
   /** Text in the donut hole; `true` shows the formatted total. */
@@ -398,16 +443,19 @@ export function buildPieOption(
 
   const centerLabel =
     extras.centerLabel ?? (ctx.v3 && chartType === "donut" ? true : undefined);
-  const centerText =
+  const center = centerFit(
     isDonut && centerLabel
       ? centerLabel === true
-        ? formatValue(total)
-        : centerLabel
-      : undefined;
+        ? { total, full: formatValue(total) }
+        : { text: centerLabel }
+      : undefined,
+    hole,
+    ctx,
+  );
+  const centerText = center?.text;
 
   const base = buildBaseOption(ctx);
   const layout = pieLayout(ctx);
-  const center = layout.center;
 
   return {
     ...base,
@@ -417,11 +465,15 @@ export function buildPieOption(
             ...(base.title ? [base.title] : []),
             {
               text: centerText,
-              left: center[0],
-              top: center[1],
+              left: layout.center[0],
+              top: layout.center[1],
               textAlign: "center",
               textVerticalAlign: "middle",
-              textStyle: { color: ui.axisTitle, fontSize: 20, fontWeight: 600 },
+              textStyle: {
+                color: ui.axisTitle,
+                fontSize: center?.fontSize,
+                fontWeight: 600,
+              },
             },
           ],
         }
@@ -463,7 +515,7 @@ export function buildPieOption(
         radius: isDonut
           ? [`${hole}%`, `${PIE_OUTER_RADIUS}%`]
           : `${PIE_OUTER_RADIUS}%`,
-        center,
+        center: layout.center,
         data: pieData,
         label: {
           show: showLabels,

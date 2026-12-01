@@ -60,6 +60,7 @@ const PIE_PROPS = allKeys<PieChartSpecificProps>()([
   "innerRadius",
   "showLabels",
   "labelPosition",
+  "centerLabel",
 ]);
 
 /** Props each chart type reads, beyond the shared ones. */
