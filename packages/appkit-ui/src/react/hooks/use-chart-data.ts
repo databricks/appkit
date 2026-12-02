@@ -1,6 +1,8 @@
 import type { Table } from "apache-arrow";
 import { useMemo } from "react";
 
+import { arrowRowsToObjects } from "@/js";
+
 import type {
   ChartData,
   ChartRow,
@@ -148,7 +150,7 @@ export function useChartData(options: UseChartDataOptions): UseChartDataResult {
       try {
         const data = rawData as ChartData;
         const rows: ChartRow[] = isArrowTable(data)
-          ? Array.from(data, (row) => ({ ...row.toJSON() }))
+          ? arrowRowsToObjects(data)
           : (data as ChartRow[]);
         return transformer(rows);
       } catch (err) {
