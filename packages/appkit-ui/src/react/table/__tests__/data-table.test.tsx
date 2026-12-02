@@ -230,6 +230,30 @@ describe("DataTable row events", () => {
     expect(onSelectionChange).toHaveBeenLastCalledWith([rows[0]]);
     expect(onRowClick).not.toHaveBeenCalled();
   });
+
+  test("replacing the data clears the selection instead of keeping its positions", () => {
+    const onSelectionChange = vi.fn();
+    const { rerender } = render(
+      <DataTable
+        data={rows}
+        enableRowSelection
+        onSelectionChange={onSelectionChange}
+      />,
+    );
+    fireEvent.click(screen.getAllByLabelText("Select row")[0]);
+    expect(onSelectionChange).toHaveBeenLastCalledWith([rows[0]]);
+    rerender(
+      <DataTable
+        data={[
+          { region: "EMEA", orders: 5 },
+          { region: "LATAM", orders: 6 },
+        ]}
+        enableRowSelection
+        onSelectionChange={onSelectionChange}
+      />,
+    );
+    expect(onSelectionChange).toHaveBeenLastCalledWith([]);
+  });
 });
 
 describe("DataTable maxHeight", () => {

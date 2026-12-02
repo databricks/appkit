@@ -339,6 +339,15 @@ function TableCore<TRaw, TProcessed>(props: TableCoreProps<TRaw, TProcessed>) {
     },
   });
 
+  // Rows are selected by position, so the positions of a new data set name
+  // other rows: replacing the data clears the selection.
+  const selectedDataRef = useRef(processedData);
+  useEffect(() => {
+    if (selectedDataRef.current === processedData) return;
+    selectedDataRef.current = processedData;
+    setRowSelection({});
+  }, [processedData]);
+
   // Report the selected rows themselves, not only TanStack's index map.
   useEffect(() => {
     if (onSelectionChange && enableRowSelection) {
