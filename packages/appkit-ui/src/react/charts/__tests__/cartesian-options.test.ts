@@ -863,3 +863,27 @@ describe("second scan: horizontal bar row labels (S2-14)", () => {
     expect(option.yAxis.axisLabel.hideOverlap).toBe(true);
   });
 });
+
+describe("second scan: time axis tick labels (S2-15)", () => {
+  test("a time axis hides labels that overlap", () => {
+    const option = cartesian({
+      chartType: "line",
+      isTimeSeries: true,
+      xData: [1735689600000, 1735776000000],
+      yFields: ["a"],
+      yDataMap: { a: [1, 2] },
+    }) as unknown as { xAxis: { type: string; axisLabel: object } };
+    expect(option.xAxis.type).toBe("time");
+    expect(option.xAxis.axisLabel).toMatchObject({
+      show: true,
+      hideOverlap: true,
+    });
+  });
+
+  test("a category axis is not affected", () => {
+    const label = (
+      cartesian().xAxis as { axisLabel: { hideOverlap?: boolean } }
+    ).axisLabel;
+    expect(label.hideOverlap).toBeUndefined();
+  });
+});
