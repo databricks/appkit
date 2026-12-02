@@ -149,9 +149,13 @@ export function chartSizeStyle(
   minHeight?: number;
 } {
   if (height !== undefined) return { height };
-  if (opts.className && CLASS_HEIGHT_PATTERN.test(opts.className)) return {};
-  return {
-    height: "100%",
-    minHeight: opts.defaults === "v3" ? CHART_V3_MIN_HEIGHT : CHART_MIN_HEIGHT,
-  };
+  const minHeight =
+    opts.defaults === "v3" ? CHART_V3_MIN_HEIGHT : CHART_MIN_HEIGHT;
+  // A height class (h-full, md:h-96, h-[400px]) sets the box, and an inline
+  // 100% would beat a breakpoint class, so no inline height. The minimum still
+  // applies, so a class that depends on a parent with no height cannot collapse.
+  if (opts.className && CLASS_HEIGHT_PATTERN.test(opts.className)) {
+    return { minHeight };
+  }
+  return { height: "100%", minHeight };
 }
