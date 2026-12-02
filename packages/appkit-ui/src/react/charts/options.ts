@@ -829,6 +829,9 @@ export function buildHorizontalBarOption(
       ...mergeAxisLabel(ui, {
         width: categoryYLabelWidth(ctx),
         overflow: "truncate",
+        // About 30 rows in 360 px leave 11 px a 12 px label: drop the ones
+        // that would overlap.
+        hideOverlap: true,
         // With a measured width ECharts truncates to `width`; otherwise cut
         // at a character count.
         ...(ctx.xIsTime

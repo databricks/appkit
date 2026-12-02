@@ -846,3 +846,20 @@ describe("second scan: value labels at the right edge (S2-13)", () => {
     expect(grid(true, true).right).toBe(24);
   });
 });
+
+describe("second scan: horizontal bar row labels (S2-14)", () => {
+  test("row labels hide the ones that overlap", () => {
+    const option = buildHorizontalBarOption(
+      {
+        xData: ["A", "B"],
+        yDataMap: { v: [1, 2] },
+        yFields: ["v"],
+        colors: ["#f00"],
+        showLegend: false,
+        chartWidth: 400,
+      },
+      false,
+    ) as unknown as { yAxis: { axisLabel: { hideOverlap?: boolean } } };
+    expect(option.yAxis.axisLabel.hideOverlap).toBe(true);
+  });
+});
