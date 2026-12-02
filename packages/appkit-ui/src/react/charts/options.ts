@@ -939,40 +939,46 @@ export function buildHorizontalBarOption(
         : {}),
     },
     series: withReferenceLines(
-      ctx.yFields.map((key, idx) => {
-        // Combo series (`series` prop) were ignored here: a line or area
-        // series was drawn as a second bar on the first value axis.
-        const config = ctx.seriesConfig?.[key];
-        const own = config?.type ?? "bar";
-        const ownLineLike = own === "line" || own === "area";
-        return {
-          name: formatLabel(key),
-          type: own === "area" ? "line" : own,
-          ...(config?.axis === "right" ? { xAxisIndex: 1 } : {}),
-          data:
-            ownLineLike || stacked
-              ? ctx.yDataMap[key]
-              : withSignedLabels(ctx, ctx.yDataMap[key], "left"),
-          stack:
-            stacked && !ownLineLike
-              ? ctx.seriesConfig
-                ? `bar-${config?.axis ?? "left"}`
-                : "total"
+      roundBarEnds(
+        ctx.yFields.map((key, idx) => {
+          // Combo series (`series` prop) were ignored here: a line or area
+          // series was drawn as a second bar on the first value axis.
+          const config = ctx.seriesConfig?.[key];
+          const own = config?.type ?? "bar";
+          const ownLineLike = own === "line" || own === "area";
+          return {
+            name: formatLabel(key),
+            type: own === "area" ? "line" : own,
+            ...(config?.axis === "right" ? { xAxisIndex: 1 } : {}),
+            data:
+              ownLineLike || stacked
+                ? ctx.yDataMap[key]
+                : withSignedLabels(ctx, ctx.yDataMap[key], "left"),
+            stack:
+              stacked && !ownLineLike
+                ? ctx.seriesConfig
+                  ? `bar-${config?.axis ?? "left"}`
+                  : "total"
+                : undefined,
+            ...(own === "area" ? { areaStyle: { opacity: 0.3 } } : {}),
+            label: ownLineLike
+              ? undefined
+              : valueLabel(ctx, key, stacked ? "inside" : "right"),
+            ...valueLabelLayout(ctx, !ownLineLike),
+            itemStyle: ownLineLike ? undefined : { borderRadius: [0, 4, 4, 0] },
+            color: ctx.colors[idx % ctx.colors.length],
+            tooltip: ctx.valueFormatter
+              ? {
+                  valueFormatter: tooltipValueFormatter(
+                    ctx.valueFormatter,
+                    key,
+                  ),
+                }
               : undefined,
-          ...(own === "area" ? { areaStyle: { opacity: 0.3 } } : {}),
-          label: ownLineLike
-            ? undefined
-            : valueLabel(ctx, key, stacked ? "inside" : "right"),
-          ...valueLabelLayout(ctx, !ownLineLike),
-          itemStyle: ownLineLike ? undefined : { borderRadius: [0, 4, 4, 0] },
-          color: ctx.colors[idx % ctx.colors.length],
-          tooltip: ctx.valueFormatter
-            ? {
-                valueFormatter: tooltipValueFormatter(ctx.valueFormatter, key),
-              }
-            : undefined,
-        };
-      }),
+          };
+        }),
+        true,
+      ),
       ctx,
       "xAxis",
     ),
@@ -1416,6 +1422,92 @@ function referenceAxisRange(
   };
 }
 
+/** Corner radius of a bar's rounded end, in px. */
+const BAR_RADIUS = 4;
+
+/** The numeric value of a bar data item (a number or `{ value }`), or null. */
+function barItemValue(item: unknown): number | null {
+  const raw =
+    item !== null && typeof item === "object" && "value" in item
+      ? (item as { value: unknown }).value
+      : item;
+  return toFiniteNumber(raw);
+}
+
+/**
+ * Rounds only the free end of each bar. Corner radius used to be set per
+ * series, which rounded every segment of a stack (notches at each joint) and
+ * rounded negative bars at the zero line, with a square far end. Now:
+ *
+ * - unstacked bars keep the series radius at the end away from zero; a
+ *   negative value gets its own radius at its far end;
+ * - in a stack, only the outermost segment of the positive side and of the
+ *   negative side is rounded; the series radius is 0. Zero and missing
+ *   values are never outermost, so a gap in the middle does not matter.
+ *
+ * Per-item radii are plain `itemStyle` on the data item, so selection
+ * emphasis keeps them, and {@link mergeChartOptions} drops them when the
+ * caller sets a series radius.
+ */
+function roundBarEnds(
+  series: Record<string, unknown>[],
+  horizontal: boolean,
+): Record<string, unknown>[] {
+  const r = BAR_RADIUS;
+  const positive = horizontal ? [0, r, r, 0] : [r, r, 0, 0];
+  const negative = horizontal ? [r, 0, 0, r] : [0, 0, r, r];
+  const square = [0, 0, 0, 0];
+  // The last series with a positive (and with a negative) value, per stack and
+  // category.
+  const outermost = new Map<string, unknown>();
+  for (const s of series) {
+    if (s.type !== "bar" || !s.stack || !Array.isArray(s.data)) continue;
+    s.data.forEach((item, i) => {
+      const n = barItemValue(item);
+      if (n) outermost.set(`${s.stack}|${i}|${n > 0 ? "+" : "-"}`, s);
+    });
+  }
+  return series.map((s) => {
+    if (s.type !== "bar" || !Array.isArray(s.data)) return s;
+    const stacked = Boolean(s.stack);
+    const data = s.data.map((item, i) => {
+      const n = barItemValue(item);
+      if (!n) return item;
+      const isOuter =
+        outermost.get(`${s.stack}|${i}|${n > 0 ? "+" : "-"}`) === s;
+      const radius = stacked
+        ? isOuter
+          ? n > 0
+            ? positive
+            : negative
+          : undefined
+        : n < 0
+          ? negative
+          : undefined;
+      if (!radius) return item;
+      const own: Record<string, unknown> =
+        item !== null && typeof item === "object"
+          ? (item as Record<string, unknown>)
+          : { value: item };
+      return {
+        ...own,
+        itemStyle: {
+          ...(own.itemStyle as Record<string, unknown> | undefined),
+          borderRadius: radius,
+        },
+      };
+    });
+    return {
+      ...s,
+      data,
+      itemStyle: {
+        ...(s.itemStyle as Record<string, unknown> | undefined),
+        borderRadius: stacked ? square : positive,
+      },
+    };
+  });
+}
+
 /** Adds the reference lines to the first series of `series`. */
 function withReferenceLines(
   series: Record<string, unknown>[],
@@ -1649,7 +1741,11 @@ export function buildCartesianOption(
           },
         ]
       : leftAxis,
-    series: withReferenceLines(cartesianSeries(), ctx, "yAxis"),
+    series: withReferenceLines(
+      roundBarEnds(cartesianSeries(), false),
+      ctx,
+      "yAxis",
+    ),
   };
 
   /**
@@ -1829,7 +1925,38 @@ export function mergeChartOptions(
 ): Record<string, unknown> {
   if (!custom) return built;
   if (typeof custom === "function") return custom(built);
-  return deepMerge(built, custom);
+  return dropOverriddenItemRadius(deepMerge(built, custom), custom);
+}
+
+/**
+ * A caller's `series[i].itemStyle.borderRadius` wins over the radii the bar
+ * builders set on single data items (data-item style beats series style in
+ * ECharts), so those item radii are removed from the series it targets.
+ */
+function dropOverriddenItemRadius(
+  merged: Record<string, unknown>,
+  custom: Record<string, unknown>,
+): Record<string, unknown> {
+  const patch = custom.series;
+  if (!Array.isArray(merged.series) || patch === undefined) return merged;
+  const patches = Array.isArray(patch) ? patch : [patch];
+  const sets = (p: unknown) =>
+    isPlainObject(p) &&
+    isPlainObject(p.itemStyle) &&
+    p.itemStyle.borderRadius !== undefined;
+  const series = merged.series.map((s, i) => {
+    const own = Array.isArray(patch) ? patches[i] : patch;
+    if (!sets(own) || !isPlainObject(s) || !Array.isArray(s.data)) return s;
+    return {
+      ...s,
+      data: s.data.map((item) => {
+        if (!isPlainObject(item) || !isPlainObject(item.itemStyle)) return item;
+        const { borderRadius: _drop, ...rest } = item.itemStyle;
+        return { ...item, itemStyle: rest };
+      }),
+    };
+  });
+  return { ...merged, series };
 }
 
 // ============================================================================
