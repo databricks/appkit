@@ -1669,3 +1669,25 @@ describe("second scan: donut centre text (S2-19)", () => {
     expect(titleStyle("Total").width).toBeUndefined();
   });
 });
+
+describe("second scan: radar metric names (S2-25)", () => {
+  test("long names are cut to the name width in the formatter", () => {
+    const name = "Net revenue retention across all enterprise accounts";
+    const option = buildRadarOption({
+      xData: [name, "Short"],
+      yDataMap: { a: [1, 2] },
+      yFields: ["a"],
+      colors: ["#f00"],
+      showLegend: false,
+      chartWidth: 400,
+      chartHeight: 320,
+    }) as unknown as {
+      radar: { axisName: { formatter: (n: string) => string; width: number } };
+    };
+    const { formatter, width } = option.radar.axisName;
+    expect(width).toBe(100);
+    // 100 px / 6.5 = 15 characters, three of them for the ellipsis: 12 kept.
+    expect(formatter(name)).toBe("Net revenue ...");
+    expect(formatter("Short")).toBe("Short");
+  });
+});
