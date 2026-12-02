@@ -521,7 +521,7 @@ const PIE_SIDE_LEGEND_SHARE = 0.3;
  * centred. Before the chart is measured, the old layout (legend left, pie at
  * 60%) is kept, with names truncated at 120 px.
  */
-function pieLayout(ctx: OptionBuilderContext): {
+function pieBaseLayout(ctx: OptionBuilderContext): {
   center: [string, string];
   legendAtBottom: boolean;
   legendTextWidth: number;
@@ -560,6 +560,39 @@ function pieLayout(ctx: OptionBuilderContext): {
     legendAtBottom: false,
     // Swatch and gap take about 30 px.
     legendTextWidth: Math.max(40, legendWidth - 30),
+  };
+}
+
+/** Height a title takes above a pie, and a bottom legend takes below it, in px. */
+const PIE_TITLE_BAND = 40;
+const PIE_LEGEND_BAND = 32;
+
+interface PieLayout {
+  center: [string | number, string | number];
+  legendAtBottom: boolean;
+  legendTextWidth: number;
+  /** Factor (up to 1) the radii are scaled by to leave room for a title. */
+  radiusScale: number;
+}
+
+/**
+ * {@link pieBaseLayout} with a title: the pie is centred in the height left
+ * under the title (and above a bottom legend) and shrinks when that is less
+ * than the pie needs, so the title never sits on the pie or the ring.
+ */
+function pieLayout(ctx: OptionBuilderContext): PieLayout {
+  const base = pieBaseLayout(ctx);
+  const { chartWidth: width, chartHeight: height } = ctx;
+  if (!ctx.title || !width || !height) return { ...base, radiusScale: 1 };
+  const bottom = ctx.showLegend && base.legendAtBottom ? PIE_LEGEND_BAND : 0;
+  const available = height - PIE_TITLE_BAND - bottom;
+  const half = Math.min(width, height) / 2;
+  const wanted = (PIE_OUTER_RADIUS / 100) * half;
+  const radiusScale = Math.min(1, Math.max(0.3, (available / 2 - 6) / wanted));
+  return {
+    ...base,
+    center: [base.center[0], Math.round(PIE_TITLE_BAND + available / 2)],
+    radiusScale,
   };
 }
 
@@ -634,6 +667,7 @@ export function buildPieOption(
   const drawn = rawSlices.filter((slice) => sliceValue(slice) > 0);
   const pieData = ctx.v3 ? v3Slices(drawn) : drawn;
 
+  const layout = pieLayout(ctx);
   const hole = pieHoleRadius(chartType, innerRadius);
   const isDonut = hole > 0;
   const formatter = ctx.valueFormatter;
@@ -661,13 +695,12 @@ export function buildPieOption(
         ? { total, full: formatValue(total) }
         : { text: centerLabel }
       : undefined,
-    hole,
+    hole * layout.radiusScale,
     ctx,
   );
   const centerText = center?.text;
 
   const base = buildBaseOption(ctx);
-  const layout = pieLayout(ctx);
 
   return {
     ...base,
@@ -728,8 +761,11 @@ export function buildPieOption(
         type: "pie",
         ...(valueField ? { name: formatLabel(valueField) } : {}),
         radius: isDonut
-          ? [`${hole}%`, `${PIE_OUTER_RADIUS}%`]
-          : `${PIE_OUTER_RADIUS}%`,
+          ? [
+              `${hole * layout.radiusScale}%`,
+              `${PIE_OUTER_RADIUS * layout.radiusScale}%`,
+            ]
+          : `${PIE_OUTER_RADIUS * layout.radiusScale}%`,
         center: layout.center,
         data: pieData,
         // Inside labels in the slice color vanished on their own slice; they
