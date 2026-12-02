@@ -1421,8 +1421,42 @@ function axisName(
   return {
     name: formatLabel(field),
     nameLocation: "middle",
-    nameGap: axis === "x" ? 28 : 48,
+    nameGap: axis === "x" ? 28 : scatterYNameGap(ctx, field),
+    // A long name is cut to the plot height, not run past it.
+    ...(axis === "y" && ctx.chartHeight
+      ? {
+          nameTruncate: {
+            maxWidth: Math.max(60, Math.round(ctx.chartHeight * 0.6)),
+            ellipsis: "...",
+          },
+        }
+      : {}),
   };
+}
+
+/** Width of a tick label of a value axis, in px (chars times 7, plus margin). */
+const TICK_CHAR_WIDTH = 7;
+/** Left margin of a scatter plot that carries a y axis name, in px. */
+const SCATTER_Y_NAME_MARGIN = 28;
+
+/**
+ * Gap between the y axis and its name: the widest tick label plus a margin,
+ * so the name clears the ticks ("Churn" used to land on "40").
+ */
+function scatterYNameGap(ctx: OptionBuilderContext, field: string): number {
+  const format = ctx.axisValueFormatter ?? ctx.valueFormatter;
+  const values = (ctx.yDataMap[field] ?? [])
+    .map((v) => toFiniteNumber(v))
+    .filter((v): v is number => v !== null);
+  const widest = Math.max(
+    1,
+    ...values.map((v) =>
+      format
+        ? format(v, field).length
+        : String(Math.round(v * 100) / 100).length,
+    ),
+  );
+  return widest * TICK_CHAR_WIDTH + 16;
 }
 
 export function buildCartesianOption(
@@ -1441,6 +1475,8 @@ export function buildCartesianOption(
   const isValueX = ctx.isValueX === true;
   const hasMultipleSeries = ctx.yFields.length > 1;
   const isScatter = chartType === "scatter";
+  // A single-measure scatter names its y axis.
+  const yNamed = ctx.yFields.length === 1;
   // Fields drawn against a second value axis on the right.
   const rightFields = isScatter
     ? []
@@ -1494,7 +1530,7 @@ export function buildCartesianOption(
         : undefined,
     ...(zoom ? { dataZoom: zoomComponents("x") } : {}),
     grid: {
-      left: "10%",
+      left: ctx.v3 && isScatter && yNamed ? SCATTER_Y_NAME_MARGIN : "10%",
       right: "10%",
       // A title needs a fixed number of pixels, not a share of the height
       // (15% of 220 px left it on the top tick).

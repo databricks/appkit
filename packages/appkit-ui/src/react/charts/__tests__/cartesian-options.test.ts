@@ -944,3 +944,39 @@ describe("second scan: scatter x axis name and legend (S2-22)", () => {
     expect(scatter(["a"]).grid.bottom).toBe(40);
   });
 });
+
+describe("second scan: scatter y axis name (S2-23)", () => {
+  const scatter = (field: string, ys: number[], axisValueFormatter?: never) =>
+    cartesian({
+      chartType: "scatter",
+      v3: true,
+      xData: ys.map((_, i) => i),
+      xField: "x",
+      yFields: [field],
+      yDataMap: { [field]: ys },
+      chartHeight: 240,
+      axisValueFormatter,
+    }) as unknown as {
+      grid: { left: unknown };
+      yAxis: {
+        nameGap: number;
+        nameTruncate?: { maxWidth: number };
+      };
+    };
+
+  test("the gap clears the widest tick label", () => {
+    const wide = scatter("churn", [10, 1234567]).yAxis.nameGap;
+    const narrow = scatter("churn", [1, 4]).yAxis.nameGap;
+    expect(wide).toBeGreaterThan(narrow);
+    expect(narrow).toBe(1 * 7 + 16);
+  });
+
+  test("a long name is truncated to 60% of the height", () => {
+    const axis = scatter("net_revenue_retention_pct", [1, 2]).yAxis;
+    expect(axis.nameTruncate?.maxWidth).toBe(144);
+  });
+
+  test("the left margin leaves room for the name", () => {
+    expect(scatter("churn", [1, 2]).grid.left).toBe(28);
+  });
+});
