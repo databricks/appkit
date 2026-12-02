@@ -673,6 +673,10 @@ export function buildPieOption(
   const pieData = ctx.v3 ? v3Slices(drawn) : drawn;
 
   const layout = pieLayout(ctx);
+  // Outside labels (v3) get room: a smaller pie, and labels that align to the
+  // card edges and use all the space there.
+  const outsideLabels = ctx.v3 && showLabels && labelPosition === "outside";
+  const radiusScale = layout.radiusScale * (outsideLabels ? 0.85 : 1);
   const hole = pieHoleRadius(chartType, innerRadius);
   const isDonut = hole > 0;
   const formatter = ctx.valueFormatter;
@@ -705,7 +709,7 @@ export function buildPieOption(
         ? { total, full: formatValue(total) }
         : { text: centerLabel }
       : undefined,
-    hole * layout.radiusScale,
+    hole * radiusScale,
     ctx,
   );
   const centerText = center?.text;
@@ -771,13 +775,11 @@ export function buildPieOption(
         type: "pie",
         ...(valueField ? { name: formatLabel(valueField) } : {}),
         radius: isDonut
-          ? [
-              `${hole * layout.radiusScale}%`,
-              `${PIE_OUTER_RADIUS * layout.radiusScale}%`,
-            ]
-          : `${PIE_OUTER_RADIUS * layout.radiusScale}%`,
+          ? [`${hole * radiusScale}%`, `${PIE_OUTER_RADIUS * radiusScale}%`]
+          : `${PIE_OUTER_RADIUS * radiusScale}%`,
         center: layout.center,
         data: pieData,
+        ...(outsideLabels ? { labelLayout: { hideOverlap: true } } : {}),
         // Inside labels in the slice color vanished on their own slice; they
         // are white with a dark outline. "center" used to draw only the first
         // slice's label in the middle; it now shows the hovered slice.
@@ -785,6 +787,9 @@ export function buildPieOption(
           show: showLabels && labelPosition !== "center",
           position: labelPosition,
           formatter: "{b}: {d}%",
+          ...(outsideLabels
+            ? { alignTo: "edge", edgeDistance: 8, minMargin: 4 }
+            : {}),
           ...(labelPosition === "inside"
             ? {
                 color: "#fff",
