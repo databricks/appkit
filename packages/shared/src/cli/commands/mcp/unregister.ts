@@ -1,6 +1,6 @@
 import { Command } from "commander";
 
-import { databricksApi, parseFqn, SERVICES_PATH } from "./databricks-cli";
+import { databricksApi, parseFqn, servicePath } from "./databricks-cli";
 
 export const mcpUnregisterCommand = new Command("unregister")
   .description("Delete the MCP Service; the App is left running")
@@ -9,7 +9,7 @@ export const mcpUnregisterCommand = new Command("unregister")
   .action(async (fqn: string, opts: { profile?: string }) => {
     try {
       parseFqn(fqn);
-      await databricksApi("delete", `${SERVICES_PATH}/${fqn}`, opts);
+      await databricksApi("delete", servicePath(fqn), opts);
       console.log(`Deleted MCP Service ${fqn}.`);
     } catch (err) {
       console.error(err instanceof Error ? err.message : String(err));

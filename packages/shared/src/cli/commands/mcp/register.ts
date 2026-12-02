@@ -10,6 +10,8 @@ import {
   databricksApi,
   parseFqn,
   SERVICES_PATH,
+  encodeFqn,
+  servicePath,
   workspaceHost,
 } from "./databricks-cli";
 
@@ -70,24 +72,43 @@ export const mcpRegisterCommand = new Command("register")
     try {
       parseFqn(fqn);
       const app = opts.app ?? appFromBundle(process.cwd());
+      if (!/^[a-z0-9-]+$/.test(app)) {
+        throw new Error(
+          `Invalid app name "${app}": app names are lowercase letters, digits and hyphens.${
+            app.includes("${")
+              ? " Bundle variables aren't resolved here; pass --app <name>."
+              : ""
+          }`,
+        );
+      }
       const { profile } = opts;
       const [catalog, schema, name] = fqn.split(".");
       const config = { source_app: { name: app, mcp_path: "/mcp" } };
-      const url = `${SERVICES_PATH}/${fqn}`;
+      const url = servicePath(fqn);
 
-      const exists = await databricksApi("get", url, { profile }).then(
-        () => true,
+      const existing = await databricksApi("get", url, { profile }).then(
+        (svc) => svc ?? {},
         (err) => {
           if (err instanceof DatabricksApiError && NOT_FOUND.test(err.message))
-            return false;
+            return undefined;
           throw err;
         },
       );
+      const exists = existing !== undefined;
       try {
         if (exists) {
-          // "config" replaces the whole config (source_app has no granular mask path).
+          // "config" replaces the whole config and drops omitted optional fields, so
+          // carry over the ones we don't manage; source_connection must not ride along.
+          const { include_tool_selectors, rate_limits } = existing.config ?? {};
+          const merged = {
+            ...config,
+            ...(include_tool_selectors !== undefined && {
+              include_tool_selectors,
+            }),
+            ...(rate_limits !== undefined && { rate_limits }),
+          };
           await databricksApi("patch", `${url}?update_mask=config`, {
-            body: { config },
+            body: { config: merged },
             profile,
           });
         } else {
@@ -113,7 +134,7 @@ export const mcpRegisterCommand = new Command("register")
       for (const principal of opts.grant) {
         await databricksApi(
           "patch",
-          `/api/2.1/unity-catalog/permissions/mcp_service/${fqn}`,
+          `/api/2.1/unity-catalog/permissions/mcp_service/${encodeFqn(fqn)}`,
           {
             body: { changes: [{ principal, add: ["EXECUTE"] }] },
             profile,

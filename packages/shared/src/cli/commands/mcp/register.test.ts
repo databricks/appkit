@@ -73,19 +73,55 @@ describe("appkit mcp", () => {
     );
   });
 
-  it("updates with PATCH when the service exists", async () => {
+  it("updates with PATCH, keeping tool selectors and rate limits and dropping source_connection", async () => {
     respond = (args) =>
-      args[0] === "auth" ? ok('{"details":{"host":"https://h"}}') : ok();
+      args[0] === "auth"
+        ? ok('{"details":{"host":"https://h"}}')
+        : args[1] === "get"
+          ? ok(
+              JSON.stringify({
+                config: {
+                  source_connection: { name: "c", options: {} },
+                  include_tool_selectors: [{ name: "t" }],
+                  rate_limits: [{ calls: 5 }],
+                },
+              }),
+            )
+          : ok();
     await run("register", FQN, "--app", "my-app");
     expect(api("post")).toHaveLength(0);
     const [patch] = api("patch");
     expect(patch[2]).toBe(
       `/api/2.1/unity-catalog/mcp-services/${FQN}?update_mask=config`,
     );
-    expect(body(patch).config.source_app).toEqual({
-      name: "my-app",
-      mcp_path: "/mcp",
+    expect(body(patch)).toEqual({
+      config: {
+        source_app: { name: "my-app", mcp_path: "/mcp" },
+        include_tool_selectors: [{ name: "t" }],
+        rate_limits: [{ calls: 5 }],
+      },
     });
+  });
+
+  it("rejects invalid app names (including unresolved bundle variables) without calling databricks", async () => {
+    await run("register", FQN, "--app", "../../sql/x?y=");
+    expect(errLog.mock.calls[0][0]).toContain(
+      'Invalid app name "../../sql/x?y="',
+    );
+    const dir = fs.mkdtempSync(
+      path.join(process.env.TMPDIR ?? os.tmpdir(), "mcp-"),
+    );
+    fs.writeFileSync(
+      path.join(dir, "databricks.yml"),
+      "resources:\n  apps:\n    a:\n      name: ${var.app_name}\n",
+    );
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue(dir);
+    await run("register", FQN);
+    cwd.mockRestore();
+    fs.rmSync(dir, { recursive: true });
+    expect(errLog.mock.calls[1][0]).toContain("pass --app <name>");
+    expect(calls).toHaveLength(0);
+    expect(process.exitCode).toBe(1);
   });
 
   it("grants EXECUTE on the service and CAN_USE on the app per principal", async () => {
@@ -201,6 +237,13 @@ describe("appkit mcp", () => {
     await run("register", FQN, "--app", "x");
     expect(errLog.mock.calls[2][0]).toContain("`databricks` CLI was not found");
     expect(process.exitCode).toBe(1);
+  });
+
+  it("unregister encodes the name so a # cannot truncate the path", async () => {
+    await run("unregister", "a.b.c#x");
+    expect(calls).toEqual([
+      ["api", "delete", "/api/2.1/unity-catalog/mcp-services/a.b.c%23x"],
+    ]);
   });
 
   it("unregister deletes only the service", async () => {

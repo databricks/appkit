@@ -20,7 +20,7 @@ npx @databricks/appkit mcp register main.default.my_app --app my-app \
 - `--grant <principal>` (repeatable): grants `EXECUTE` on the MCP Service and `CAN_USE` on the app. A principal containing `@` is a user, a UUID is a service principal (application ID), anything else is a group. Existing app permissions are kept.
 - `--profile <profile>`: Databricks CLI profile, passed to every `databricks` call.
 
-The command prints the Unity Gateway URL to give MCP clients. `include_tool_selectors` is left unset; re-registering replaces the service's whole `config`, so any selectors set elsewhere are cleared.
+The command prints the Unity Gateway URL to give MCP clients. A new service is created without `include_tool_selectors`. Re-registering an existing service only changes the app source and keeps its existing tool selectors and rate limits.
 
 ## Requirements
 

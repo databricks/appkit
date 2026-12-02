@@ -65,3 +65,11 @@ export function parseFqn(fqn: string): string {
 }
 
 export const SERVICES_PATH = "/api/2.1/unity-catalog/mcp-services";
+
+/** Each part is encoded so a `#`, `?` or `/` in a name can't truncate or retarget the request. */
+export function encodeFqn(fqn: string): string {
+  return fqn.split(".").map(encodeURIComponent).join(".");
+}
+
+export const servicePath = (fqn: string) =>
+  `${SERVICES_PATH}/${encodeFqn(fqn)}`;
