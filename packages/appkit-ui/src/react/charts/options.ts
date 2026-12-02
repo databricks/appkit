@@ -173,8 +173,24 @@ function categoryYLabelWidth(ctx: OptionBuilderContext): number {
  * Series legend: one scrolling row, so many series never wrap over the axis
  * labels (the old legend wrapped in a fixed 20% band).
  */
-function seriesLegend(ui: ChartUITokens) {
-  return { type: "scroll", textStyle: { color: ui.axisTitle } };
+function seriesLegend(ui: ChartUITokens, ctx?: OptionBuilderContext) {
+  const width = ctx?.chartWidth;
+  return {
+    type: "scroll",
+    // Bounded width: the pager appears before the last item is cut, and one
+    // long series name is truncated instead of taking a whole page.
+    ...(width ? { width: Math.max(80, width - 48) } : {}),
+    textStyle: {
+      color: ui.axisTitle,
+      ...(width
+        ? {
+            width: Math.max(60, Math.floor(width * 0.35)),
+            overflow: "truncate",
+          }
+        : {}),
+    },
+    tooltip: { show: true },
+  };
 }
 
 /** Height reserved under a cartesian plot for the one-row legend, in px. */
@@ -364,7 +380,7 @@ export function buildRadarOption(
     tooltip: { ...tooltipTokens(ui), trigger: "item" },
     legend:
       ctx.showLegend && ctx.yFields.length > 1
-        ? { top: "bottom", ...seriesLegend(ui) }
+        ? { top: "bottom", ...seriesLegend(ui, ctx) }
         : undefined,
     radar: {
       indicator: ctx.xData.map((name, i) => ({
@@ -735,7 +751,7 @@ export function buildHorizontalBarOption(
     },
     legend:
       ctx.showLegend && hasMultipleSeries
-        ? { top: "bottom", ...seriesLegend(ui) }
+        ? { top: "bottom", ...seriesLegend(ui, ctx) }
         : undefined,
     ...(ctx.zoom ? { dataZoom: zoomComponents("y") } : {}),
     // Pixel margins, with the label space reserved by containLabel: the old
@@ -1257,8 +1273,8 @@ export function buildCartesianOption(
     legend:
       ctx.showLegend && hasMultipleSeries
         ? zoom
-          ? { bottom: ZOOM_SLIDER_SIZE + 12, ...seriesLegend(ui) }
-          : { top: "bottom", ...seriesLegend(ui) }
+          ? { bottom: ZOOM_SLIDER_SIZE + 12, ...seriesLegend(ui, ctx) }
+          : { top: "bottom", ...seriesLegend(ui, ctx) }
         : undefined,
     ...(zoom ? { dataZoom: zoomComponents("x") } : {}),
     grid: {

@@ -554,3 +554,23 @@ describe("second scan: room for the title (S2-03)", () => {
     expect(top(cartesian({ title: "T" }))).toBe("15%");
   });
 });
+
+describe("second scan: series legend width (S2-04)", () => {
+  type Legend = {
+    width?: number;
+    textStyle: { width?: number; overflow?: string };
+  };
+
+  test("a measured legend is bounded and truncates long names", () => {
+    const legend = cartesian({ chartWidth: 400 }).legend as unknown as Legend;
+    expect(legend.width).toBe(352);
+    expect(legend.textStyle.width).toBe(140);
+    expect(legend.textStyle.overflow).toBe("truncate");
+  });
+
+  test("an unmeasured legend is unchanged", () => {
+    const legend = cartesian().legend as unknown as Legend;
+    expect(legend.width).toBeUndefined();
+    expect(legend.textStyle.width).toBeUndefined();
+  });
+});
