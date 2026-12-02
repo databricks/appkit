@@ -124,6 +124,9 @@ function mergeAxisLabel(
 /** Space kept free at each side of a title, in px. */
 const TITLE_SIDE_MARGIN = 16;
 
+/** Height a cartesian chart reserves above the plot for a title, in px. */
+const TITLE_BAND = 44;
+
 /** Share of the chart width the plot area of a vertical category axis gets. */
 const PLOT_WIDTH_SHARE = 0.8;
 /** Narrowest slot an upright category label gets before labels rotate. */
@@ -740,7 +743,7 @@ export function buildHorizontalBarOption(
     grid: {
       left: 8,
       right: ctx.zoom ? 24 + ZOOM_SLIDER_SIZE + 8 : 24,
-      top: ctx.title ? 40 : 12,
+      top: ctx.title ? TITLE_BAND : 12,
       bottom: ctx.showLegend && hasMultipleSeries ? 40 : 8,
       containLabel: true,
     },
@@ -1261,7 +1264,13 @@ export function buildCartesianOption(
     grid: {
       left: "10%",
       right: "10%",
-      top: ctx.title ? "15%" : "10%",
+      // A title needs a fixed number of pixels, not a share of the height
+      // (15% of 220 px left it on the top tick).
+      top: ctx.title
+        ? ctx.chartHeight
+          ? Math.max(TITLE_BAND, Math.round(ctx.chartHeight * 0.15))
+          : "15%"
+        : "10%",
       // With zoom, room for the slider (and the legend above it).
       bottom: zoom
         ? ctx.showLegend && hasMultipleSeries
