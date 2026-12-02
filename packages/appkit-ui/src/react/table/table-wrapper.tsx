@@ -92,6 +92,26 @@ function RowsTable<TRaw, TProcessed>(
   );
 }
 
+/** Orders two number cells by value; empty cells sort after the numbers. */
+function compareNumericCells<T>(
+  rowA: Row<T>,
+  rowB: Row<T>,
+  columnId: string,
+): number {
+  const value = (row: Row<T>) => {
+    const cell = row.getValue(columnId);
+    return cell === null || cell === undefined || cell === ""
+      ? Number.NaN
+      : Number(cell);
+  };
+  const a = value(rowA);
+  const b = value(rowB);
+  if (Number.isNaN(a) || Number.isNaN(b)) {
+    return Number(Number.isNaN(a)) - Number(Number.isNaN(b));
+  }
+  return a - b;
+}
+
 function toRows<T>(data: ChartDataInput): T[] {
   return isArrowTable(data as ChartData)
     ? (arrowRowsToObjects(data as ArrowTable) as T[])
@@ -222,6 +242,8 @@ function TableCore<TRaw, TProcessed>(props: TableCoreProps<TRaw, TProcessed>) {
         // accessorFn, not accessorKey: a key with dots or brackets is read as written.
         accessorFn: (row: TProcessed) => (row as Record<string, unknown>)[key],
         meta: { label: formattedLabel, align, width: config.width },
+        // Numbers sort by value even as text (DECIMAL arrives as "12.50").
+        ...(kind === "number" ? { sortingFn: compareNumericCells } : {}),
         ...(config.width !== undefined ? { size: config.width } : {}),
         header: ({ column }: { column: Column<TProcessed> }) => {
           return (
