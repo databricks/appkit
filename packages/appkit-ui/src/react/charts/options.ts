@@ -1467,9 +1467,24 @@ function referenceMarkLine(
 /** Share of the value range left between a reference line and the plot edge. */
 const REFERENCE_LINE_HEADROOM = 0.08;
 
-/** A bound rounded outwards to a nice number, so the axis ends on a round tick. */
-function niceBound(value: number): number {
-  return value < 0 ? -niceCeil(-value) : value > 0 ? niceCeil(value) : value;
+/** The largest "nice" number (see NICE_STEPS) <= `value`, for a positive value. */
+function niceFloor(value: number): number {
+  if (!(value > 0)) return 0;
+  const magnitude = 10 ** Math.floor(Math.log10(value));
+  const step = [...NICE_STEPS]
+    .reverse()
+    .find((m) => m * magnitude <= value * (1 + 1e-9));
+  return (step ?? 1) * magnitude;
+}
+
+/** A value-axis max rounded up to a nice number, so the axis ends on a round tick. */
+function niceMax(value: number): number {
+  return value > 0 ? niceCeil(value) : value < 0 ? -niceFloor(-value) : 0;
+}
+
+/** A value-axis min rounded down to a nice number, so a line near the edge stays inside. */
+function niceMin(value: number): number {
+  return value > 0 ? niceFloor(value) : value < 0 ? -niceCeil(-value) : 0;
 }
 
 /**
@@ -1497,11 +1512,11 @@ function referenceAxisRange(
   return {
     max: (extent: { min: number; max: number }) => {
       const { lower, upper } = bounds(extent);
-      return hi > upper ? niceBound(hi + pad(lower, hi)) : undefined;
+      return hi > upper ? niceMax(hi + pad(lower, hi)) : undefined;
     },
     min: (extent: { min: number; max: number }) => {
       const { lower, upper } = bounds(extent);
-      return lo < lower ? niceBound(lo - pad(lo, upper)) : undefined;
+      return lo < lower ? niceMin(lo - pad(lo, upper)) : undefined;
     },
   };
 }
