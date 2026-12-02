@@ -2022,6 +2022,8 @@ function mergeIndexed(prev: unknown, value: unknown): unknown {
     return isPlainObject(prev) ? deepMerge(prev, value) : value;
   }
   if (!Array.isArray(value)) return value;
+  // An explicit empty list replaces the built one (no entries to merge into).
+  if (value.length === 0) return [];
   const length = Math.max(prevList.length, value.length);
   const merged: unknown[] = [];
   for (let i = 0; i < length; i++) {
