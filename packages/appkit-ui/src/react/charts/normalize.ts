@@ -683,9 +683,11 @@ export function normalizeChartData(
     );
 
     const keepNulls = opts.keepNulls === true;
+    // The x column always keeps its nulls, so a null x is labelled (null) and not 0.
+    // Y values still follow `keepNulls` through toChartArray below.
     const { xData: rawXData, yDataMap: rawYDataMap } =
       ArrowClient.extractChartData(table, resolvedXKey, resolvedYKeys, {
-        keepNulls,
+        keepNulls: true,
       });
 
     const xAxisType: XAxisType =

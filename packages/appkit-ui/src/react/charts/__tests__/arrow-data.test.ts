@@ -3,7 +3,11 @@ import { describe, expect, test } from "vitest";
 
 import { ARROW_TYPE_IDS } from "@/js/arrow/lazy-arrow";
 
-import { normalizeChartData, normalizeHeatmapData } from "../normalize";
+import {
+  NULL_X_LABEL,
+  normalizeChartData,
+  normalizeHeatmapData,
+} from "../normalize";
 
 // This file never calls ArrowClient.processArrowBuffer, like an app that
 // builds its own Table and passes it as `data`.
@@ -89,5 +93,17 @@ describe("one detection path for Arrow and JSON (C28)", () => {
       revenue: Float64Array.from([1, 2]),
     });
     expect(normalizeChartData(table).chartType).toBe("categorical");
+  });
+});
+
+describe("Arrow x columns: DATE days and null labels", () => {
+  test("a null x is labelled (null), not 0", () => {
+    const table = tableFromArrays({
+      region: ["east", null],
+      revenue: Float64Array.from([1, 2]),
+    });
+    const n = normalizeChartData(table, "region", "revenue");
+    expect(n.xData).toContain(NULL_X_LABEL);
+    expect(n.xData).not.toContain(0);
   });
 });
