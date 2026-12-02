@@ -43,7 +43,7 @@ describe("ChartWrapper sizing", () => {
   });
 });
 
-describe("className heights and v3 default height (C11)", () => {
+describe("className heights and v3 default height", () => {
   test("a className height leaves no inline height to override it", () => {
     render(
       <ChartWrapper data={[{ a: 1 }]} testId="w" className="h-[400px]">
@@ -96,7 +96,7 @@ describe("className heights and v3 default height (C11)", () => {
   });
 });
 
-describe("states keep the chart box (C26)", () => {
+describe("states keep the chart box", () => {
   test("an empty result keeps the height", () => {
     render(
       <ChartWrapper data={[]} testId="w" height={300}>

@@ -609,7 +609,7 @@ describe("mapToDatum", () => {
   });
 });
 
-describe("second scan: compact ticks keep small values (S2-27)", () => {
+describe("compact ticks keep small values", () => {
   test("a value under 0.05 is not rounded to 0", () => {
     expect(formatCompactNumber(0.012)).toBe("0.012");
     expect(formatCompactNumber(0.04)).toBe("0.04");
@@ -628,7 +628,7 @@ describe("second scan: compact ticks keep small values (S2-27)", () => {
   });
 });
 
-describe("second scan: full tooltip values keep their digits (S2-31)", () => {
+describe("full tooltip values keep their digits", () => {
   test("small values keep three significant digits", () => {
     expect(formatFullNumber(0.012)).toBe("0.012");
     expect(formatFullNumber(0.018)).toBe("0.018");
@@ -642,7 +642,7 @@ describe("second scan: full tooltip values keep their digits (S2-31)", () => {
   });
 });
 
-describe("second scan: value labels keep three significant digits (S2-30)", () => {
+describe("value labels keep three significant digits", () => {
   test("neighbouring values read differently", () => {
     expect(formatLabelNumber(1249000)).toBe("1.25M");
     expect(formatLabelNumber(1250000)).toBe("1.25M");

@@ -5,7 +5,7 @@ import { buildHeatmapOption } from "../options";
 
 afterEach(() => vi.restoreAllMocks());
 
-describe("heatmap axis order (C21)", () => {
+describe("heatmap axis order", () => {
   test("weekdays and hours are put in order, other text keeps row order", () => {
     const rows = [
       { day: "Wed", hour: 14, n: 1 },
@@ -61,7 +61,7 @@ describe("heatmap axis order (C21)", () => {
   });
 });
 
-describe("heatmap labels (HM-01)", () => {
+describe("heatmap labels", () => {
   const ctx = (columns: number, rows: number, chartWidth?: number) => ({
     xData: Array.from({ length: columns }, (_, i) => i),
     yAxisData: Array.from({ length: rows }, (_, i) => `r${i}`),
@@ -87,7 +87,7 @@ describe("heatmap labels (HM-01)", () => {
   });
 });
 
-describe("heatmap color scale (HM-05)", () => {
+describe("heatmap color scale", () => {
   const base = {
     xData: ["a", "b"],
     yAxisData: ["r"],
@@ -122,7 +122,7 @@ describe("heatmap color scale (HM-05)", () => {
   });
 });
 
-describe("second scan: colour scale numbers (S2-24)", () => {
+describe("colour scale numbers", () => {
   test("the scale prints its largest and smallest value", async () => {
     const { buildHeatmapOption } = await import("../options");
     const option = buildHeatmapOption({

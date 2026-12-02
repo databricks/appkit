@@ -28,7 +28,7 @@ async function pieOption(container: HTMLElement) {
   });
 }
 
-describe("negative values (PIE-01)", () => {
+describe("negative values", () => {
   test("show an error instead of dropping the slice", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const { getByRole } = render(
@@ -48,7 +48,7 @@ describe("negative values (PIE-01)", () => {
   });
 });
 
-describe("nothing to draw (PIE-02)", () => {
+describe("nothing to draw", () => {
   test("all-zero data shows the empty state", () => {
     const { getByText, container } = render(
       <DonutChart
@@ -99,7 +99,7 @@ const sevenSlices = [
   { seg: "G", v: 10 },
 ];
 
-describe("v3 pie defaults (C17)", () => {
+describe("v3 pie defaults", () => {
   test("largest first, the tail as Other, labels off, legend with share", async () => {
     const { container } = render(
       <PieChart data={sevenSlices} xKey="seg" yKey="v" defaults="v3" />,
@@ -141,7 +141,7 @@ describe("v3 pie defaults (C17)", () => {
   });
 });
 
-describe("small and zero slices (PIE-03)", () => {
+describe("small and zero slices", () => {
   test("zero and null slices are not drawn; tiny slices keep their true size", async () => {
     const { container } = render(
       <PieChart
@@ -161,7 +161,7 @@ describe("small and zero slices (PIE-03)", () => {
   });
 });
 
-describe("hole radius (PIE-05)", () => {
+describe("hole radius", () => {
   test("is clamped to 90% of the outer radius", async () => {
     const { container } = render(
       <DonutChart data={sevenSlices} xKey="seg" yKey="v" innerRadius={100} />,
@@ -184,7 +184,7 @@ describe("hole radius (PIE-05)", () => {
   });
 });
 
-describe("legend layout (PIE-06)", () => {
+describe("legend layout", () => {
   const ctx = (over: Record<string, unknown>) => ({
     xData: ["Critical - customer facing outage", "Low"],
     yDataMap: { v: [3, 7] },
@@ -238,7 +238,7 @@ describe("legend layout (PIE-06)", () => {
   });
 });
 
-describe("donut hole text (PIE-07)", () => {
+describe("donut hole text", () => {
   const big = [
     { seg: "A", v: 5_000_000 },
     { seg: "B", v: 4_700_000 },
@@ -277,7 +277,7 @@ describe("donut hole text (PIE-07)", () => {
   });
 });
 
-describe("pie P2 (PIE-P2)", () => {
+describe("pie", () => {
   test("null and empty names are labelled, duplicates and extra yKeys warn", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const { container } = render(

@@ -49,7 +49,7 @@ const days = [
   { day: "2026-01-02", v: 2 },
 ];
 
-describe("bar orientation without the prop (C12)", () => {
+describe("bar orientation without the prop", () => {
   test("today's rule: category labels horizontal, dates vertical", async () => {
     expect(await isHorizontal(segments, "segment")).toBe(true);
     expect(await isHorizontal(days, "day")).toBe(false);
@@ -69,7 +69,7 @@ describe("bar orientation without the prop (C12)", () => {
   });
 });
 
-describe("numeric x such as years (BAR-07)", () => {
+describe("numeric x such as years", () => {
   test("v3: years render vertical", async () => {
     expect(await isHorizontal(years, "year", "v3")).toBe(false);
   });

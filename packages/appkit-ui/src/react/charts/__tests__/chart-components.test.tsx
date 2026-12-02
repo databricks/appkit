@@ -18,7 +18,7 @@ const rows = [
   { month: "Feb", revenue: 120 },
 ];
 
-describe("chart-specific props (X8)", () => {
+describe("chart-specific props", () => {
   test.each([
     ["LineChart", LineChart],
     ["AreaChart", AreaChart],
@@ -57,7 +57,7 @@ describe("chart-specific props (X8)", () => {
   });
 });
 
-describe("smooth default (C24)", () => {
+describe("smooth default", () => {
   test.each([
     [undefined, true],
     ["v3", false],
@@ -86,7 +86,7 @@ describe("smooth default (C24)", () => {
   });
 });
 
-describe("default number format (C22)", () => {
+describe("default number format", () => {
   const big = [
     { month: "Jan", revenue: 15234567.891 },
     { month: "Feb", revenue: 18000000 },
@@ -133,7 +133,7 @@ describe("default number format (C22)", () => {
   });
 });
 
-describe("default accessible name (C27)", () => {
+describe("default accessible name", () => {
   test("built from the chart type and fields", () => {
     const { getByRole } = render(
       <LineChart data={rows} xKey="month" yKey="revenue" />,
@@ -160,7 +160,7 @@ describe("default accessible name (C27)", () => {
   });
 });
 
-describe("combo chart renders (C33)", () => {
+describe("combo chart renders", () => {
   test("bars with a line on a second axis", async () => {
     const { container } = render(
       <BarChart
@@ -185,7 +185,7 @@ describe("combo chart renders (C33)", () => {
   });
 });
 
-describe("many series (C18)", () => {
+describe("many series", () => {
   const rows = ["Jan", "Feb"].map((month, m) => {
     const row: Record<string, unknown> = { month };
     for (let i = 1; i <= 12; i++) row[`s${i}`] = i + m;

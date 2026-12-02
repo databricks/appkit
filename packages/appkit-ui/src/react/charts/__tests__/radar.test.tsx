@@ -32,7 +32,7 @@ const scores = [
   { metric: "range", a: 91 },
 ];
 
-describe("rim value (RAD-02)", () => {
+describe("rim value", () => {
   test("max sets the rim and the first spoke shows ring values", async () => {
     const { container } = render(
       <RadarChart data={scores} xKey="metric" yKey="a" max={100} />,
@@ -60,7 +60,7 @@ describe("rim value (RAD-02)", () => {
   });
 });
 
-describe("values a radar can't draw (RAD-04)", () => {
+describe("values a radar can't draw", () => {
   test("negative values show an error", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const { getByRole } = render(
@@ -91,7 +91,7 @@ describe("values a radar can't draw (RAD-04)", () => {
   });
 });
 
-describe("one row per entity (RAD-06)", () => {
+describe("one row per entity", () => {
   test("metrics turns entity rows into spokes and polygons", async () => {
     const { container } = render(
       <RadarChart
@@ -126,7 +126,7 @@ describe("one row per entity (RAD-06)", () => {
   });
 });
 
-describe("narrow radar (RAD-08)", () => {
+describe("narrow radar", () => {
   test("names are truncated to their space and the radius fills the rest", () => {
     const opt = buildRadarOption(
       {
@@ -154,7 +154,7 @@ describe("narrow radar (RAD-08)", () => {
   });
 });
 
-describe("dark theme (RAD-09)", () => {
+describe("dark theme", () => {
   test("ring bands use the theme grid color", () => {
     const grid = "hsla(240, 4%, 20%, 1)";
     const opt = buildRadarOption(
@@ -179,7 +179,7 @@ describe("dark theme (RAD-09)", () => {
   });
 });
 
-describe("radar P2 (RADAR-P2)", () => {
+describe("radar", () => {
   test("a polygon keeps its color when another series is removed", async () => {
     const rows = [
       { metric: "a", x: 1, y: 2 },

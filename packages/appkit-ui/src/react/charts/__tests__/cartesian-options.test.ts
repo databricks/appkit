@@ -28,7 +28,7 @@ function cartesian(overrides: Partial<CartesianContext> = {}): Option {
   }) as Option;
 }
 
-describe("vertical stacked bars (C8)", () => {
+describe("vertical stacked bars", () => {
   test("stacked applies a stack to vertical bar series", () => {
     const option = cartesian({ stacked: true });
     expect(option.series.map((s) => s.stack)).toEqual(["total", "total"]);
@@ -40,7 +40,7 @@ describe("vertical stacked bars (C8)", () => {
   });
 });
 
-describe("horizontal bar row order (C13)", () => {
+describe("horizontal bar row order", () => {
   const ctx = {
     xData: ["Big", "Mid", "Small"],
     yDataMap: { v: [30, 20, 10] },
@@ -64,7 +64,7 @@ describe("horizontal bar row order (C13)", () => {
   });
 });
 
-describe("category labels sized by width (C14)", () => {
+describe("category labels sized by width", () => {
   const labels = Array.from(
     { length: 12 },
     (_, i) => `Consumer Electronics ${i}`,
@@ -132,7 +132,7 @@ describe("category labels sized by width (C14)", () => {
   });
 });
 
-describe("axis names (C15)", () => {
+describe("axis names", () => {
   type Axes = {
     xAxis: Record<string, unknown>;
     yAxis: Record<string, unknown>;
@@ -176,7 +176,7 @@ describe("axis names (C15)", () => {
   });
 });
 
-describe("horizontal bar grid (C16)", () => {
+describe("horizontal bar grid", () => {
   test("reserves label space with pixel margins", () => {
     const option = buildHorizontalBarOption(
       {
@@ -198,7 +198,7 @@ describe("horizontal bar grid (C16)", () => {
   });
 });
 
-describe("bars over dates (C25)", () => {
+describe("bars over dates", () => {
   const days = [
     Date.UTC(2026, 0, 1),
     Date.UTC(2026, 0, 2),
@@ -238,7 +238,7 @@ describe("bars over dates (C25)", () => {
   });
 });
 
-describe("selection that matches nothing, and date bars (X4)", () => {
+describe("selection that matches nothing, and date bars", () => {
   const bars = {
     xAxis: { type: "category", data: ["East", "West"] },
     series: [{ type: "bar", data: [1, 2] }],
@@ -280,7 +280,7 @@ describe("selection that matches nothing, and date bars (X4)", () => {
   });
 });
 
-describe("a single data point (X5)", () => {
+describe("a single data point", () => {
   test("line and area show the symbol of a one-point series", () => {
     for (const chartType of ["line", "area"] as const) {
       const option = cartesian({
@@ -323,7 +323,7 @@ describe("a single data point (X5)", () => {
   });
 });
 
-describe("scatter axes and tooltip (C19)", () => {
+describe("scatter axes and tooltip", () => {
   const scatter = () =>
     cartesian({
       chartType: "scatter",
@@ -360,7 +360,7 @@ describe("scatter axes and tooltip (C19)", () => {
   });
 });
 
-describe("scatter point opacity (SCAT-08)", () => {
+describe("scatter point opacity", () => {
   const opacityFor = (count: number) => {
     const xs = Array.from({ length: count }, (_, i) => i);
     const option = cartesian({
@@ -380,7 +380,7 @@ describe("scatter point opacity (SCAT-08)", () => {
   });
 });
 
-describe("value labels (C35)", () => {
+describe("value labels", () => {
   type Label = {
     show: boolean;
     position: string;
@@ -441,7 +441,7 @@ describe("value labels (C35)", () => {
   });
 });
 
-describe("combo charts and a second y axis (C33)", () => {
+describe("combo charts and a second y axis", () => {
   test("a yKey drawn as a line on the right axis", () => {
     const option = cartesian({
       yFields: ["revenue", "margin_pct"],
@@ -480,7 +480,7 @@ describe("combo charts and a second y axis (C33)", () => {
   });
 });
 
-describe("second scan: reference lines widen the value axis (S2-01)", () => {
+describe("reference lines widen the value axis", () => {
   type Range = {
     max?: (e: { min: number; max: number }) => number | undefined;
     min?: (e: { min: number; max: number }) => number | undefined;
@@ -534,7 +534,7 @@ describe("second scan: reference lines widen the value axis (S2-01)", () => {
   });
 });
 
-describe("second scan: title width (S2-02)", () => {
+describe("title width", () => {
   type Title = { textStyle: { width?: number; overflow?: string } };
 
   test("a title is truncated to the card width", () => {
@@ -550,7 +550,7 @@ describe("second scan: title width (S2-02)", () => {
   });
 });
 
-describe("second scan: room for the title (S2-03)", () => {
+describe("room for the title", () => {
   const top = (o: Option) => (o.grid as { top: unknown }).top;
 
   test("a short chart reserves at least 44 px for the title", () => {
@@ -566,7 +566,7 @@ describe("second scan: room for the title (S2-03)", () => {
   });
 });
 
-describe("second scan: series legend width (S2-04)", () => {
+describe("series legend width", () => {
   type Legend = {
     width?: number;
     textStyle: { width?: number; overflow?: string };
@@ -586,7 +586,7 @@ describe("second scan: series legend width (S2-04)", () => {
   });
 });
 
-describe("second scan: rotated category labels (S2-05)", () => {
+describe("rotated category labels", () => {
   const axisLabel = (o: Option) =>
     (o.xAxis as { axisLabel: Record<string, unknown> }).axisLabel;
   const many = Array.from({ length: 100 }, (_, i) => `Category ${i}`);
@@ -610,7 +610,7 @@ describe("second scan: rotated category labels (S2-05)", () => {
   });
 });
 
-describe("second scan: reference line labels (S2-06)", () => {
+describe("reference line labels", () => {
   type MarkLine = { data: { label: { position?: string } }[] };
   const positions = (o: Option) =>
     (o.series[0].markLine as MarkLine).data.map((d) => d.label.position);
@@ -639,7 +639,7 @@ describe("second scan: reference line labels (S2-06)", () => {
   });
 });
 
-describe("second scan: unlabelled reference line format (S2-07)", () => {
+describe("unlabelled reference line format", () => {
   type MarkLine = { data: { label: { formatter: string } }[] };
   const formatted = (o: Option) =>
     (o.series[0].markLine as MarkLine).data[0].label.formatter;
@@ -662,7 +662,7 @@ describe("second scan: unlabelled reference line format (S2-07)", () => {
   });
 });
 
-describe("second scan: value axis ticks (S2-08)", () => {
+describe("value axis ticks", () => {
   test("value axis labels hide ticks that overlap", () => {
     const option = cartesian({ valueFormatter: (v) => "$" + v });
     expect(
@@ -687,7 +687,7 @@ describe("second scan: value axis ticks (S2-08)", () => {
   });
 });
 
-describe("second scan: horizontal bar combo series (S2-09)", () => {
+describe("horizontal bar combo series", () => {
   const build = (seriesConfig?: Record<string, object>) =>
     buildHorizontalBarOption(
       {
@@ -719,7 +719,7 @@ describe("second scan: horizontal bar combo series (S2-09)", () => {
   });
 });
 
-describe("second scan: daily bars over two years (S2-10)", () => {
+describe("daily bars over two years", () => {
   const days = Array.from({ length: 730 }, (_, i) => 1735689600000 + i * 864e5);
   const daily = (chartWidth: number) =>
     cartesian({
@@ -750,7 +750,7 @@ describe("second scan: daily bars over two years (S2-10)", () => {
   });
 });
 
-describe("second scan: overlapping value labels on bars (S2-11)", () => {
+describe("overlapping value labels on bars", () => {
   test("showValues hides labels that overlap", () => {
     const option = cartesian({ showValues: true });
     expect(option.series.map((s) => s.labelLayout)).toEqual([
@@ -779,7 +779,7 @@ describe("second scan: overlapping value labels on bars (S2-11)", () => {
   });
 });
 
-describe("second scan: labels of negative bars (S2-12)", () => {
+describe("labels of negative bars", () => {
   const data = (o: Option) => o.series[0].data as unknown[];
 
   test("a negative bar's label goes below its end", () => {
@@ -828,7 +828,7 @@ describe("second scan: labels of negative bars (S2-12)", () => {
   });
 });
 
-describe("second scan: value labels at the right edge (S2-13)", () => {
+describe("value labels at the right edge", () => {
   const grid = (showValues: boolean, stacked = false) =>
     (
       buildHorizontalBarOption(
@@ -858,7 +858,7 @@ describe("second scan: value labels at the right edge (S2-13)", () => {
   });
 });
 
-describe("second scan: horizontal bar row labels (S2-14)", () => {
+describe("horizontal bar row labels", () => {
   test("row labels hide the ones that overlap", () => {
     const option = buildHorizontalBarOption(
       {
@@ -875,7 +875,7 @@ describe("second scan: horizontal bar row labels (S2-14)", () => {
   });
 });
 
-describe("second scan: time axis tick labels (S2-15)", () => {
+describe("time axis tick labels", () => {
   test("a time axis hides labels that overlap", () => {
     const option = cartesian({
       chartType: "line",
@@ -899,7 +899,7 @@ describe("second scan: time axis tick labels (S2-15)", () => {
   });
 });
 
-describe("second scan: scatter point labels (S2-20)", () => {
+describe("scatter point labels", () => {
   test("showValues on a scatter hides overlapping labels", () => {
     const option = cartesian({
       chartType: "scatter",
@@ -912,7 +912,7 @@ describe("second scan: scatter point labels (S2-20)", () => {
   });
 });
 
-describe("second scan: scatter x ticks (S2-21)", () => {
+describe("scatter x ticks", () => {
   const scatter = (xs: number[]) =>
     cartesian({
       chartType: "scatter",
@@ -936,7 +936,7 @@ describe("second scan: scatter x ticks (S2-21)", () => {
   });
 });
 
-describe("second scan: scatter x axis name and legend (S2-22)", () => {
+describe("scatter x axis name and legend", () => {
   const scatter = (yFields: string[]) =>
     cartesian({
       chartType: "scatter",
@@ -956,7 +956,7 @@ describe("second scan: scatter x axis name and legend (S2-22)", () => {
   });
 });
 
-describe("second scan: scatter y axis name (S2-23)", () => {
+describe("scatter y axis name", () => {
   const scatter = (field: string, ys: number[], axisValueFormatter?: never) =>
     cartesian({
       chartType: "scatter",
@@ -992,7 +992,7 @@ describe("second scan: scatter y axis name (S2-23)", () => {
   });
 });
 
-describe("second scan: value label formatter (S2-30)", () => {
+describe("value label formatter", () => {
   const label = (o: Option) =>
     o.series[0].label as { formatter: (p: { value: unknown }) => string };
 
@@ -1014,7 +1014,7 @@ describe("second scan: value label formatter (S2-30)", () => {
   });
 });
 
-describe("second scan: stacked tooltip total (S2-32)", () => {
+describe("stacked tooltip total", () => {
   test("the total is free of float noise", () => {
     const option = cartesian({
       stacked: true,
@@ -1038,7 +1038,7 @@ describe("second scan: stacked tooltip total (S2-32)", () => {
   });
 });
 
-describe("second scan: bar rounding (S2-28, S2-29, S2-33)", () => {
+describe("bar rounding", () => {
   type Item =
     | number
     | { value: number; itemStyle?: { borderRadius?: number[] } };
@@ -1149,7 +1149,7 @@ describe("options patches replace component lists", () => {
   });
 });
 
-describe("second scan: bars clipped by the axis max (S2-34)", () => {
+describe("bars clipped by the axis max", () => {
   type Item =
     | number
     | { value: number; itemStyle?: { borderRadius?: number[] } };
@@ -1212,7 +1212,7 @@ describe("second scan: bars clipped by the axis max (S2-34)", () => {
   });
 });
 
-describe("second scan: rotated label interval (S2-05)", () => {
+describe("rotated label interval", () => {
   test("every nth rotated label is drawn, n from the slot width", () => {
     const many = Array.from({ length: 100 }, (_, i) => `Category ${i}`);
     const option = cartesian({
@@ -1226,7 +1226,7 @@ describe("second scan: rotated label interval (S2-05)", () => {
   });
 });
 
-describe("second scan: ticks of a narrow horizontal axis (S2-08)", () => {
+describe("ticks of a narrow horizontal axis", () => {
   const split = (chartWidth: number) =>
     (
       buildHorizontalBarOption(
@@ -1252,7 +1252,7 @@ describe("second scan: ticks of a narrow horizontal axis (S2-08)", () => {
   });
 });
 
-describe("second scan: row label interval (S2-14)", () => {
+describe("row label interval", () => {
   const interval = (rows: number, chartHeight: number) => {
     const xData = Array.from({ length: rows }, (_, i) => `Row ${i}`);
     return (

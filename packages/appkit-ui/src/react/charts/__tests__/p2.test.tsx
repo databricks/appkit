@@ -37,7 +37,7 @@ const items = [
 ];
 type WithTooltip = { tooltip: { formatter: (p: unknown) => string } };
 
-describe("bar P2 (BAR-P2)", () => {
+describe("bar labels and tooltips", () => {
   test("missing and empty categories get distinct labels", () => {
     const norm = normalizeChartData(
       [
@@ -89,7 +89,7 @@ describe("bar P2 (BAR-P2)", () => {
     expect(horizontal.tooltip.formatter(items)).toContain("Total: 50");
   });
 
-  test("changing orientation after mount leaves no stale layout (C5)", async () => {
+  test("changing orientation after mount leaves no stale layout", async () => {
     const rows = [
       { cat: "A", v: 1 },
       { cat: "B", v: 2 },
@@ -113,7 +113,7 @@ describe("bar P2 (BAR-P2)", () => {
   });
 });
 
-describe("line P2 (LINE-P2)", () => {
+describe("line", () => {
   test("a row with an unparseable date is left out and the rest is sorted", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const norm = normalizeChartData(
@@ -133,7 +133,7 @@ describe("line P2 (LINE-P2)", () => {
   });
 });
 
-describe("area P2 (AREA-P2)", () => {
+describe("area", () => {
   const areaCtx = {
     ...stackCtx,
     chartType: "area" as const,
@@ -182,7 +182,7 @@ describe("area P2 (AREA-P2)", () => {
   });
 });
 
-describe("scatter P2 (SCATTER-P2)", () => {
+describe("scatter", () => {
   test("symbolSize below 2 is drawn at 2 with a warning", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const { ScatterChart } = await import("../scatter");

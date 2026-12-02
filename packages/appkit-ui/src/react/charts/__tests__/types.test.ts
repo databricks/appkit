@@ -237,7 +237,7 @@ describe("type discrimination", () => {
   });
 });
 
-describe("orientation is bar-only (C9)", () => {
+describe("orientation is bar-only", () => {
   test("LineChart and AreaChart props have no orientation", () => {
     expectTypeOf<LineChartSpecificProps>().not.toHaveProperty("orientation");
     expectTypeOf<AreaChartSpecificProps>().not.toHaveProperty("orientation");
