@@ -468,8 +468,23 @@ function formatNumberWith(format: Intl.NumberFormat) {
   };
 }
 
-/** `defaults="v3"` axis ticks: compact numbers ("18M", "2.5K"). */
-export const formatCompactNumber = formatNumberWith(compactNumber);
+/** Two significant digits, for values between -1 and 1 ("0.012", "0.04"). */
+const smallNumber = new Intl.NumberFormat(undefined, {
+  maximumSignificantDigits: 2,
+});
+
+/**
+ * `defaults="v3"` axis ticks: compact numbers ("18M", "2.5K"). A nonzero value
+ * between -1 and 1 keeps two significant digits ("0.012") instead of rounding
+ * to "0" at one decimal.
+ */
+export const formatCompactNumber = (value: string | number): string => {
+  const n = typeof value === "number" ? value : Number(value);
+  if (value !== "" && Number.isFinite(n) && n !== 0 && Math.abs(n) < 1) {
+    return smallNumber.format(n);
+  }
+  return formatNumberWith(compactNumber)(value);
+};
 
 /** `defaults="v3"` tooltips: the full value with grouping ("15,234,567.89"). */
 export const formatFullNumber = formatNumberWith(fullNumber);

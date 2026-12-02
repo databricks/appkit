@@ -3,6 +3,7 @@ import { describe, expect, test } from "vitest";
 import {
   createTimeSeriesData,
   escapeHtml,
+  formatCompactNumber,
   formatLabel,
   mapToDatum,
   sortTimeSeriesAscending,
@@ -603,5 +604,24 @@ describe("mapToDatum", () => {
       expect(none.name).toBe(NONE);
       expect(regular.name).toBe("EMEA");
     });
+  });
+});
+
+describe("second scan: compact ticks keep small values (S2-27)", () => {
+  test("a value under 0.05 is not rounded to 0", () => {
+    expect(formatCompactNumber(0.012)).toBe("0.012");
+    expect(formatCompactNumber(0.04)).toBe("0.04");
+    expect(formatCompactNumber(-0.003)).toBe("-0.003");
+  });
+
+  test("zero and larger numbers keep the compact format", () => {
+    expect(formatCompactNumber(0)).toBe("0");
+    expect(formatCompactNumber(18234567)).toBe("18.2M");
+    expect(formatCompactNumber(2500)).toBe("2.5K");
+    expect(formatCompactNumber(1)).toBe("1");
+  });
+
+  test("a non-number is returned as it is", () => {
+    expect(formatCompactNumber("n/a")).toBe("n/a");
   });
 });
