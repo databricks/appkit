@@ -649,6 +649,40 @@ const CENTER_FONT_MIN = 11;
 /** Average glyph width as a share of the font size. */
 const GLYPH_WIDTH = 0.6;
 
+/** Line height of the smallest hole text, in px. */
+const CENTER_LINE_HEIGHT = 14;
+
+/**
+ * Breaks `text` at spaces into lines of at most `box` px at the smallest font
+ * size, as many lines as fit in `box` px; the last line ends in "..." when
+ * text is left over.
+ */
+function wrapCenterText(text: string, box: number): string {
+  const perLine = Math.max(
+    4,
+    Math.floor(box / (CENTER_FONT_MIN * GLYPH_WIDTH)),
+  );
+  const maxLines = Math.max(1, Math.floor(box / CENTER_LINE_HEIGHT));
+  const lines: string[] = [];
+  let line = "";
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    const next = line ? `${line} ${word}` : word;
+    if (next.length <= perLine || !line) {
+      line = next;
+    } else {
+      lines.push(line);
+      line = word;
+    }
+  }
+  if (line) lines.push(line);
+  const shown = lines.slice(0, maxLines).map((l) => truncateLabel(l, perLine));
+  if (lines.length > maxLines) {
+    shown[maxLines - 1] =
+      `${truncateLabel(shown[maxLines - 1], perLine - 3)}...`;
+  }
+  return shown.join("\n");
+}
+
 /**
  * Fits the donut hole text: the font shrinks with the hole and the text
  * length, and a total that still doesn't fit is compacted ("9.7M"). Before the
@@ -658,7 +692,7 @@ function centerFit(
   content: { total: number; full: string } | { text: string } | undefined,
   hole: number,
   ctx: OptionBuilderContext,
-): { text: string; fontSize: number; box?: number } | undefined {
+): { text: string; fontSize: number } | undefined {
   if (!content) return undefined;
   const side =
     ctx.chartWidth && ctx.chartHeight
@@ -674,14 +708,16 @@ function centerFit(
         )
       : 20;
   if ("text" in content) {
-    // Text that does not fit even at the smallest font wraps inside the
-    // square that fits the hole, and is cut past it, instead of running over
-    // the ring.
+    // Text that does not fit even at the smallest font is wrapped inside the
+    // square that fits the hole and cut with an ellipsis past it, instead of
+    // running over the ring.
     const fits = !holeWidth || fontFor(content.text) >= CENTER_FONT_MIN;
     return {
-      text: content.text,
+      text:
+        fits || !side
+          ? content.text
+          : wrapCenterText(content.text, Math.floor((hole / 100) * side * 0.7)),
       fontSize: Math.max(CENTER_FONT_MIN, fontFor(content.text)),
-      ...(fits || !side ? {} : { box: Math.floor((hole / 100) * side * 0.7) }),
     };
   }
   let text = content.full;
@@ -779,13 +815,10 @@ export function buildPieOption(
                 color: ui.axisTitle,
                 fontSize: center?.fontSize,
                 fontWeight: 600,
-                ...(center?.box
-                  ? {
-                      width: center.box,
-                      height: center.box,
-                      overflow: "break",
-                      lineOverflow: "truncate",
-                    }
+                // Wrapped lines need a line height of their own, or they
+                // print over each other.
+                ...(centerText.includes("\n")
+                  ? { lineHeight: CENTER_LINE_HEIGHT }
                   : {}),
               },
             },

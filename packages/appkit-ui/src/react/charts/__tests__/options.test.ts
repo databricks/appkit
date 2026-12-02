@@ -1634,7 +1634,7 @@ describe("second scan: pie slice labels (S2-18)", () => {
 });
 
 describe("second scan: donut centre text (S2-19)", () => {
-  const titleStyle = (centerLabel: string) => {
+  const titleText = (centerLabel: string) => {
     const option = buildPieOption(
       {
         xData: ["A", "B"],
@@ -1653,20 +1653,47 @@ describe("second scan: donut centre text (S2-19)", () => {
     ) as unknown as {
       title: { text: string; textStyle: Record<string, unknown> }[];
     };
-    return option.title[0].textStyle;
+    return option.title[0].text;
   };
+  const lineHeight = () =>
+    (
+      buildPieOption(
+        {
+          xData: ["A", "B"],
+          yDataMap: { v: [3, 2] },
+          yFields: ["v"],
+          colors: ["#f00", "#0f0"],
+          showLegend: false,
+          chartWidth: 400,
+          chartHeight: 280,
+        },
+        "donut",
+        undefined,
+        false,
+        "outside",
+        { centerLabel: "Total revenue across all product lines" },
+      ) as unknown as { title: { textStyle: { lineHeight?: number } }[] }
+    ).title[0].textStyle.lineHeight;
 
   test("a long text wraps inside the hole and is cut past it", () => {
-    expect(titleStyle("Total revenue across all product lines")).toMatchObject({
-      width: 78,
-      height: 78,
-      overflow: "break",
-      lineOverflow: "truncate",
-    });
+    // Box 78 px: 11 characters a line at 11 px, 5 lines of 14 px.
+    const lines = titleText("Total revenue across all product lines").split(
+      "\n",
+    );
+    expect(lines.length).toBeGreaterThan(1);
+    expect(lines.every((l) => l.length <= 11)).toBe(true);
+    expect(lines[0]).toBe("Total");
+    const cut = titleText("word ".repeat(60).trim());
+    expect(cut.endsWith("...")).toBe(true);
+    expect(cut.split("\n")).toHaveLength(5);
+  });
+
+  test("wrapped lines get a line height", () => {
+    expect(lineHeight()).toBe(14);
   });
 
   test("a short text keeps its one line", () => {
-    expect(titleStyle("Total").width).toBeUndefined();
+    expect(titleText("Total")).toBe("Total");
   });
 });
 
