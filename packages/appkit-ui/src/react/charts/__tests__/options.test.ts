@@ -1593,3 +1593,42 @@ describe("second scan: pie legend keeps the share (S2-17)", () => {
     expect(option.legend.formatter("Retail")).toMatch(/^Retail {2}/);
   });
 });
+
+describe("second scan: pie slice labels (S2-18)", () => {
+  const pie = (v3: boolean, position = "outside") =>
+    buildPieOption(
+      {
+        xData: ["A", "B"],
+        yDataMap: { v: [3, 2] },
+        yFields: ["v"],
+        colors: ["#f00", "#0f0"],
+        showLegend: false,
+        v3,
+        chartWidth: 400,
+        chartHeight: 320,
+      },
+      "pie",
+      0,
+      true,
+      position,
+    ) as unknown as {
+      series: {
+        radius: string;
+        label: Record<string, unknown>;
+        labelLayout?: unknown;
+      }[];
+    };
+
+  test("v3 outside labels align to the card edges and shrink the pie", () => {
+    const series = pie(true).series[0];
+    expect(series.label).toMatchObject({ alignTo: "edge", edgeDistance: 8 });
+    expect(series.labelLayout).toEqual({ hideOverlap: true });
+    expect(parseFloat(series.radius)).toBeCloseTo(59.5);
+  });
+
+  test("without v3 and for inside labels nothing changes", () => {
+    expect(pie(false).series[0].label.alignTo).toBeUndefined();
+    expect(pie(true, "inside").series[0].label.alignTo).toBeUndefined();
+    expect(pie(true, "inside").series[0].radius).toBe("70%");
+  });
+});
