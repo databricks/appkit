@@ -279,9 +279,14 @@ interface AxisTooltipItem {
 /**
  * Axis tooltip for a stack: one line per series and a total. `topFirst` lists
  * the top band first, the order a vertical stack reads in (series 1 is the
- * bottom band).
+ * bottom band). The total adds up the stacked fields only: a line or area
+ * on the right axis (combo charts) is listed but not summed.
  */
-function stackedTooltip(ctx: OptionBuilderContext, topFirst: boolean) {
+function stackedTooltip(
+  ctx: OptionBuilderContext,
+  topFirst: boolean,
+  stackedFields: ReadonlySet<string>,
+) {
   return (params: unknown) => {
     const items = (
       Array.isArray(params) ? params : [params]
@@ -295,8 +300,10 @@ function stackedTooltip(ctx: OptionBuilderContext, topFirst: boolean) {
     const lines = ordered.map((item) => {
       const value = toMeasureValue(item.value);
       const n = Number(value);
-      if (value !== "" && Number.isFinite(n)) total += n;
       const field = ctx.yFields[item.seriesIndex ?? 0];
+      if (value !== "" && Number.isFinite(n) && stackedFields.has(field)) {
+        total += n;
+      }
       const text = value === "" ? "-" : format(value, field);
       // `marker` is the series swatch, HTML built by ECharts.
       return `${item.marker ?? ""}${escapeHtml(item.seriesName ?? "")}: ${escapeHtml(text)}`;
@@ -935,7 +942,7 @@ export function buildHorizontalBarOption(
       trigger: "axis",
       axisPointer: { type: "shadow" },
       ...(stacked && hasMultipleSeries
-        ? { formatter: stackedTooltip(ctx, false) }
+        ? { formatter: stackedTooltip(ctx, false, new Set(ctx.yFields)) }
         : {}),
     },
     legend:
@@ -1738,7 +1745,18 @@ export function buildCartesianOption(
       ...(stacked &&
       hasMultipleSeries &&
       (chartType === "bar" || chartType === "area")
-        ? { formatter: stackedTooltip(ctx, true) }
+        ? {
+            formatter: stackedTooltip(
+              ctx,
+              true,
+              new Set(
+                ctx.yFields.filter((f) => {
+                  const own = ctx.seriesConfig?.[f]?.type ?? chartType;
+                  return own === "bar" || own === "area";
+                }),
+              ),
+            ),
+          }
         : {}),
     },
     legend:

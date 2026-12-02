@@ -51,6 +51,22 @@ describe("bar P2 (BAR-P2)", () => {
     expect(norm.xData).toEqual(["(null)", "(empty)", "A"]);
   });
 
+  test("a stacked bar tooltip totals only the stacked series", () => {
+    const combo = buildCartesianOption({
+      ...stackCtx,
+      seriesConfig: { b: { type: "line", axis: "right" } },
+      chartType: "bar",
+      isTimeSeries: false,
+      stacked: true,
+      smooth: false,
+      showSymbol: false,
+      symbolSize: 8,
+    }) as unknown as WithTooltip;
+    const text = combo.tooltip.formatter(items);
+    expect(text).toContain("B: 20");
+    expect(text).toContain("Total: 30");
+  });
+
   test("a stacked bar tooltip ends with the total", () => {
     const vertical = buildCartesianOption({
       ...stackCtx,
