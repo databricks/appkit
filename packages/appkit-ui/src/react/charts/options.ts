@@ -1630,7 +1630,7 @@ export function buildCartesianOption(
           own === "bar" || isScatter
             ? valueLabel(ctx, key, own === "bar" && stacked ? "inside" : "top")
             : undefined,
-        ...valueLabelLayout(ctx, own === "bar"),
+        ...valueLabelLayout(ctx, own === "bar" || isScatter),
         // Series stack with others of the same type on the same axis.
         stack:
           stacked && (own === "area" || own === "bar")

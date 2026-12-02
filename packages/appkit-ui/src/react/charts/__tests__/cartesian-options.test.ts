@@ -887,3 +887,16 @@ describe("second scan: time axis tick labels (S2-15)", () => {
     expect(label.hideOverlap).toBeUndefined();
   });
 });
+
+describe("second scan: scatter point labels (S2-20)", () => {
+  test("showValues on a scatter hides overlapping labels", () => {
+    const option = cartesian({
+      chartType: "scatter",
+      showValues: true,
+      xData: [1, 2, 3],
+      yFields: ["a"],
+      yDataMap: { a: [1, 2, 3] },
+    });
+    expect(option.series[0].labelLayout).toEqual({ hideOverlap: true });
+  });
+});
