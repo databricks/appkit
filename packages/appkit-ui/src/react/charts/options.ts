@@ -1684,7 +1684,6 @@ export function buildCartesianOption(
   const leftFields = ctx.yFields.filter((f) => !rightFields.includes(f));
   // A scatter over dates plots them on a time axis, not as epoch numbers.
   const isTimeScatter = isScatter && isTimeSeries;
-  const isLineLike = chartType === "line" || chartType === "area";
   // Bars over dates use a category axis of formatted dates: on a time axis
   // the first and last bars stick out of the plot, the first tick labels
   // collide ("2026" over "2") and the last label is dropped.
