@@ -1113,6 +1113,23 @@ function zoomComponents(axis: "x" | "y"): Record<string, unknown>[] {
 }
 
 /**
+ * With `defaults="v3"`, where a reference line's label sits. Every label used
+ * to sit above its line, so lines close together printed their labels on top
+ * of each other. The highest line keeps its label above it, the lowest goes
+ * below, and the lines between alternate the two.
+ */
+function referenceLabelPosition(
+  lines: ChartReferenceLine[],
+  line: ChartReferenceLine,
+): "insideEndTop" | "insideEndBottom" {
+  if (lines.length < 2) return "insideEndTop";
+  const rank = [...lines].sort((a, b) => b.value - a.value).indexOf(line);
+  return rank === lines.length - 1 || rank % 2 === 1
+    ? "insideEndBottom"
+    : "insideEndTop";
+}
+
+/**
  * Reference lines as an ECharts `markLine` on the first series, at values of
  * the value axis (`yAxis`, or `xAxis` on horizontal bars).
  */
@@ -1133,6 +1150,7 @@ function referenceMarkLine(
     data: lines.map((line) => ({
       [valueAxis]: line.value,
       label: {
+        ...(ctx.v3 ? { position: referenceLabelPosition(lines, line) } : {}),
         formatter:
           line.label ??
           (format ? format(line.value, field) : String(line.value)),
