@@ -493,6 +493,81 @@ describe("updates after mount (C5)", () => {
   });
 });
 
+describe("rebuilding the option keeps the reader's zoom and legend", () => {
+  test("a zoomed range survives an option rebuild", async () => {
+    const { container, rerender } = render(
+      <BaseChart
+        data={cartesianData}
+        chartType="line"
+        xKey="month"
+        yKey="revenue"
+        zoom
+        title="first"
+      />,
+    );
+    await waitFor(() =>
+      expect(container.querySelector("canvas")).not.toBeNull(),
+    );
+    const root = container.querySelector("[_echarts_instance_]") as HTMLElement;
+    const chart = echarts.getInstanceByDom(root);
+    chart?.dispatchAction({ type: "dataZoom", start: 20, end: 60 });
+    rerender(
+      <BaseChart
+        data={cartesianData}
+        chartType="line"
+        xKey="month"
+        yKey="revenue"
+        zoom
+        title="second"
+      />,
+    );
+    await waitFor(() => {
+      const option = chart?.getOption() as {
+        title: { text: string }[];
+        dataZoom: { start: number; end: number }[];
+      };
+      expect(option.title[0].text).toBe("second");
+      expect(option.dataZoom[0]).toMatchObject({ start: 20, end: 60 });
+    });
+  });
+
+  test("a legend entry the reader hid stays hidden after a rebuild", async () => {
+    const { container, rerender } = render(
+      <BaseChart
+        data={cartesianData}
+        chartType="line"
+        xKey="month"
+        yKey={["revenue", "cost"]}
+        title="first"
+      />,
+    );
+    await waitFor(() =>
+      expect(container.querySelector("canvas")).not.toBeNull(),
+    );
+    const root = container.querySelector("[_echarts_instance_]") as HTMLElement;
+    const chart = echarts.getInstanceByDom(root);
+    chart?.dispatchAction({ type: "legendToggleSelect", name: "Cost" });
+    rerender(
+      <BaseChart
+        data={cartesianData}
+        chartType="line"
+        xKey="month"
+        yKey={["revenue", "cost"]}
+        title="second"
+      />,
+    );
+    await waitFor(() => {
+      const option = chart?.getOption() as {
+        title: { text: string }[];
+        legend: { selected: Record<string, boolean> }[];
+      };
+      expect(option.title[0].text).toBe("second");
+      expect(option.legend[0].selected.Cost).toBe(false);
+      expect(option.legend[0].selected.Revenue).toBe(true);
+    });
+  });
+});
+
 describe("orientation on line and area (C9)", () => {
   test.each(["line", "area"] as const)(
     "%s ignores orientation and keeps line series",
