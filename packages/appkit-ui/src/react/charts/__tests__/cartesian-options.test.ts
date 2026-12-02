@@ -738,3 +738,32 @@ describe("second scan: daily bars over two years (S2-10)", () => {
     expect(few.xAxis.axisLabel.interval).toBe(0);
   });
 });
+
+describe("second scan: overlapping value labels on bars (S2-11)", () => {
+  test("showValues hides labels that overlap", () => {
+    const option = cartesian({ showValues: true });
+    expect(option.series.map((s) => s.labelLayout)).toEqual([
+      { hideOverlap: true },
+      { hideOverlap: true },
+    ]);
+  });
+
+  test("horizontal bars hide overlapping labels too", () => {
+    const option = buildHorizontalBarOption(
+      {
+        xData: ["A"],
+        yDataMap: { v: [1] },
+        yFields: ["v"],
+        colors: ["#f00"],
+        showLegend: false,
+        showValues: true,
+      },
+      false,
+    ) as unknown as { series: { labelLayout?: unknown }[] };
+    expect(option.series[0].labelLayout).toEqual({ hideOverlap: true });
+  });
+
+  test("no labelLayout without showValues", () => {
+    expect(cartesian().series[0].labelLayout).toBeUndefined();
+  });
+});
