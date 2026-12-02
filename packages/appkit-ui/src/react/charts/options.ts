@@ -1154,6 +1154,9 @@ function scatterTooltip(ctx: OptionBuilderContext, xIsTime = false) {
   };
 }
 
+/** Largest |x| from which scatter x ticks are compacted. */
+const SCATTER_COMPACT_X_MIN = 10000;
+
 /** Smallest scatter point drawn, in px. */
 const MIN_SCATTER_SYMBOL = 2;
 
@@ -1554,7 +1557,11 @@ export function buildCartesianOption(
             // them; ECharts drops the label that would overlap.
             { show: true, hideOverlap: true }
           : isScatter || isValueX
-            ? { show: true }
+            ? {
+                show: true,
+                hideOverlap: true,
+                ...(isScatter && !isTimeScatter ? scatterXTickFormat() : {}),
+              }
             : isTimeBar
               ? {
                   ...dateBarXAxisLabel(ctx, ctx.xData.length),
@@ -1577,6 +1584,21 @@ export function buildCartesianOption(
       : leftAxis,
     series: withReferenceLines(cartesianSeries(), ctx, "yAxis"),
   };
+
+  /**
+   * Ticks of a scatter x axis, compact like the y axis ("2M", not
+   * "2,000,000"). Only once the values reach 10,000, so years and small
+   * numbers keep their digits.
+   */
+  function scatterXTickFormat(): Record<string, unknown> {
+    const largest = Math.max(
+      0,
+      ...ctx.xData.map((x) => Math.abs(toFiniteNumber(x) ?? 0)),
+    );
+    return largest >= SCATTER_COMPACT_X_MIN && ctx.axisValueFormatter
+      ? valueAxisLabel(ctx, ctx.xField)
+      : {};
+  }
 
   function cartesianSeries(): Record<string, unknown>[] {
     return ctx.yFields.map((key, idx) => {
