@@ -34,6 +34,8 @@ export interface OptionBuilderContext {
   valueFormatter?: ChartValueFormatter;
   /** Formats value-axis ticks and color-scale labels. Falls back to `valueFormatter`. */
   axisValueFormatter?: ChartValueFormatter;
+  /** Formats `showValues` labels. Falls back to `axisValueFormatter`. */
+  valueLabelFormatter?: ChartValueFormatter;
   /** x holds timestamps drawn on a category axis (horizontal bars). */
   xIsTime?: boolean;
   /** x holds DATE values (no time of day). */
@@ -1241,7 +1243,8 @@ function valueLabel(
 ): Record<string, unknown> | undefined {
   if (!ctx.showValues) return undefined;
   const ui = ctx.ui ?? FALLBACK_UI_TOKENS;
-  const format = ctx.axisValueFormatter ?? ctx.valueFormatter;
+  const format =
+    ctx.valueLabelFormatter ?? ctx.axisValueFormatter ?? ctx.valueFormatter;
   return {
     show: true,
     position,
@@ -1292,7 +1295,8 @@ const VALUE_LABEL_CHAR_WIDTH = 7;
  */
 function valueLabelWidth(ctx: OptionBuilderContext): number {
   if (!ctx.showValues) return 0;
-  const format = ctx.axisValueFormatter ?? ctx.valueFormatter;
+  const format =
+    ctx.valueLabelFormatter ?? ctx.axisValueFormatter ?? ctx.valueFormatter;
   let chars = 0;
   for (const field of ctx.yFields) {
     for (const value of ctx.yDataMap[field] ?? []) {

@@ -68,6 +68,7 @@ import type {
 import {
   formatCompactNumber,
   formatFullNumber,
+  formatLabelNumber,
   formatLabel,
   mapToDatum,
 } from "./utils";
@@ -829,6 +830,8 @@ export function BaseChart({
       valueFormatter: valueFormatter ?? (v3 ? formatFullNumber : undefined),
       axisValueFormatter:
         valueFormatter ?? (v3 ? formatCompactNumber : undefined),
+      valueLabelFormatter:
+        valueFormatter ?? (v3 ? formatLabelNumber : undefined),
       xIsTime: detectedChartType === "timeseries",
       xDateOnly,
       v3,
