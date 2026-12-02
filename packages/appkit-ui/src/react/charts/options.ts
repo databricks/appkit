@@ -279,7 +279,10 @@ function stackedTooltip(ctx: OptionBuilderContext, topFirst: boolean) {
       return `${item.marker ?? ""}${escapeHtml(item.seriesName ?? "")}: ${escapeHtml(text)}`;
     });
     const head = escapeHtml(items[0]?.axisValueLabel ?? "");
-    const totalLine = `<b>Total: ${escapeHtml(format(total, ctx.yFields[0]))}</b>`;
+    // 0.1 + 0.2 + 1.1 is 1.4000000000000001: drop the float noise before the
+    // sum reaches a formatter that prints it as it is.
+    const exactTotal = Number(total.toPrecision(12));
+    const totalLine = `<b>Total: ${escapeHtml(format(exactTotal, ctx.yFields[0]))}</b>`;
     return [head, ...lines, totalLine].join("<br/>");
   };
 }

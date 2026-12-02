@@ -1002,3 +1002,27 @@ describe("second scan: value label formatter (S2-30)", () => {
     expect(label(option).formatter({ value: 5 })).toBe("tick 5");
   });
 });
+
+describe("second scan: stacked tooltip total (S2-32)", () => {
+  test("the total is free of float noise", () => {
+    const option = cartesian({
+      stacked: true,
+      yDataMap: { a: [0.1], b: [0.2] },
+      xData: ["A"],
+      yFields: ["a", "b"],
+      valueFormatter: (v) => v + "%",
+    });
+    const formatter = (
+      option.tooltip as {
+        formatter: (p: unknown) => string;
+      }
+    ).formatter;
+    const html = formatter([
+      { seriesIndex: 0, seriesName: "A", value: 0.1, axisValueLabel: "A" },
+      { seriesIndex: 1, seriesName: "B", value: 0.2, axisValueLabel: "A" },
+      { seriesIndex: 1, seriesName: "C", value: 1.1, axisValueLabel: "A" },
+    ]);
+    expect(html).toContain("Total: 1.4%");
+    expect(html).not.toContain("1.4000000000000001");
+  });
+});
