@@ -75,6 +75,15 @@ function formatTimestamp(value: unknown): string {
   return `${match[1]} ${match[2]}${match[3] ?? ""}${match[4] === "Z" ? " UTC" : match[4] ? ` ${match[4]}` : ""}`;
 }
 
+/** A boolean cell's value: real booleans, 1/0, and "true"/"false" (or "1"/"0") text. */
+function isTrue(value: unknown): boolean {
+  if (typeof value === "string") {
+    const text = value.trim().toLowerCase();
+    return text !== "false" && text !== "0";
+  }
+  return Boolean(value);
+}
+
 /** Formats one cell by its column kind, at full precision. */
 export function formatCell(value: unknown, kind: ColumnKind): string {
   if (isEmpty(value)) return EMPTY_CELL;
@@ -82,7 +91,7 @@ export function formatCell(value: unknown, kind: ColumnKind): string {
     case "number":
       return formatNumber(value);
     case "boolean":
-      return value ? "true" : "false";
+      return isTrue(value) ? "true" : "false";
     case "timestamp":
       return formatTimestamp(value);
     case "json":
