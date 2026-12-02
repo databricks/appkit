@@ -99,7 +99,7 @@ true/false; timestamps as `YYYY-MM-DD HH:MM:SS`; objects as JSON; null and empty
 | `className` | `string` |  | - | Optional CSS class name for the DataTable component |
 | `enableRowSelection` | `boolean` |  | - | Enable row selection with checkboxes |
 | `onRowSelectionChange` | `((rowSelection: RowSelectionState) => void)` |  | - | Callback function to handle row selection changes (TanStack index map; prefer `onSelectionChange`) |
-| `onSelectionChange` | `((rows: any[]) => void)` |  | - | Called with the selected rows themselves whenever the selection changes. Needs `enableRowSelection`. |
+| `onSelectionChange` | `((rows: any[]) => void)` |  | - | Called with the selected rows themselves whenever the selection changes. Needs `enableRowSelection`. Rows are selected by position, so a new `data` array clears the selection. Memoize `data` to keep it across renders. |
 | `onRowClick` | `((row: any) => void)` |  | - | Called with the row when a row is clicked, or activated with Enter. Rows become focusable. |
 | `children` | `((table: Table<any>) => ReactNode)` |  | - | Optional children for full control mode |
 | `pageSize` | `number` |  | - | Number of rows to display per page |
