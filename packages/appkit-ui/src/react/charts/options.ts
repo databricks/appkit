@@ -872,6 +872,7 @@ export function buildHorizontalBarOption(
           label: ownLineLike
             ? undefined
             : valueLabel(ctx, key, stacked ? "inside" : "right"),
+          ...valueLabelLayout(ctx, !ownLineLike),
           itemStyle: ownLineLike ? undefined : { borderRadius: [0, 4, 4, 0] },
           color: ctx.colors[idx % ctx.colors.length],
           tooltip: ctx.valueFormatter
@@ -1155,6 +1156,17 @@ function valueLabel(
       return format && value !== "" ? format(value, field) : String(value);
     },
   };
+}
+
+/**
+ * Series `labelLayout` for value labels: a label that would overlap another
+ * is hidden, so dense, grouped and stacked bars stay readable.
+ */
+function valueLabelLayout(
+  ctx: OptionBuilderContext,
+  shown: boolean,
+): Record<string, unknown> {
+  return ctx.showValues && shown ? { labelLayout: { hideOverlap: true } } : {};
 }
 
 /** Height (or width, on horizontal bars) of the zoom slider, in px. */
@@ -1500,6 +1512,7 @@ export function buildCartesianOption(
           own === "bar" || isScatter
             ? valueLabel(ctx, key, own === "bar" && stacked ? "inside" : "top")
             : undefined,
+        ...valueLabelLayout(ctx, own === "bar"),
         // Series stack with others of the same type on the same axis.
         stack:
           stacked && (own === "area" || own === "bar")
