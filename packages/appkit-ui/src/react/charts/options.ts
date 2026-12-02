@@ -869,6 +869,7 @@ export function buildHorizontalBarOption(
   const bottomFields = ctx.yFields.filter((f) => !topFields.includes(f));
   const bottomAxis = {
     type: "value",
+    ...valueSplitNumber(ctx),
     ...mergeAxisLabel(ui, valueAxisLabel(ctx, bottomFields[0])),
     ...referenceAxisRange(ctx, true),
   };
@@ -1299,6 +1300,27 @@ function withSignedLabels(
       ? ({ value, label: { position: below } } as unknown as ChartValue)
       : value,
   );
+}
+
+/**
+ * Fewer ticks on a narrow horizontal value axis, from the width of the widest
+ * formatted value, so full-number labels ("$2,000,000") are not left with one
+ * tick by hideOverlap. Wide enough charts keep ECharts' default.
+ */
+function valueSplitNumber(ctx: OptionBuilderContext): Record<string, unknown> {
+  if (!ctx.chartWidth) return {};
+  const format = ctx.axisValueFormatter ?? ctx.valueFormatter;
+  let widest = 0;
+  for (const field of ctx.yFields) {
+    for (const value of ctx.yDataMap[field] ?? []) {
+      if (value === null || value === "") continue;
+      const text = format ? format(value, field) : String(value);
+      widest = Math.max(widest, text.length);
+    }
+  }
+  const plot = ctx.chartWidth - categoryYLabelWidth(ctx) - 32;
+  const fit = Math.floor(plot / (widest * VALUE_LABEL_CHAR_WIDTH + 16));
+  return fit < 5 ? { splitNumber: Math.max(2, fit) } : {};
 }
 
 /** Approximate width of one character of a value label, in px. */

@@ -1196,3 +1196,29 @@ describe("second scan: rotated label interval (S2-05)", () => {
     expect(option.xAxis.axisLabel.interval).toBe(3);
   });
 });
+
+describe("second scan: ticks of a narrow horizontal axis (S2-08)", () => {
+  const split = (chartWidth: number) =>
+    (
+      buildHorizontalBarOption(
+        {
+          xData: ["A"],
+          yDataMap: { v: [9000000] },
+          yFields: ["v"],
+          colors: ["#f00"],
+          showLegend: false,
+          chartWidth,
+          valueFormatter: (v) => "$" + Number(v).toLocaleString("en-US"),
+        },
+        false,
+      ) as unknown as { xAxis: { splitNumber?: number } }
+    ).xAxis.splitNumber;
+
+  test("a narrow chart gets fewer ticks for full-number labels", () => {
+    expect(split(280)).toBe(2);
+  });
+
+  test("a wide chart keeps the default tick count", () => {
+    expect(split(900)).toBeUndefined();
+  });
+});
