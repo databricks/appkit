@@ -84,7 +84,17 @@ function buildBaseOption(ctx: OptionBuilderContext): Record<string, unknown> {
       ? {
           text: ctx.title,
           left: "center",
-          textStyle: { color: ui.axisTitle },
+          textStyle: {
+            color: ui.axisTitle,
+            // A title wider than the card is cut with an ellipsis, not
+            // centred and clipped on both sides.
+            ...(ctx.chartWidth
+              ? {
+                  width: Math.max(40, ctx.chartWidth - TITLE_SIDE_MARGIN * 2),
+                  overflow: "truncate",
+                }
+              : {}),
+          },
         }
       : undefined,
     color: ctx.colors,
@@ -110,6 +120,9 @@ function mergeAxisLabel(
     axisLabel: { color: ui.axisLabel, ...axisLabel },
   };
 }
+
+/** Space kept free at each side of a title, in px. */
+const TITLE_SIDE_MARGIN = 16;
 
 /** Share of the chart width the plot area of a vertical category axis gets. */
 const PLOT_WIDTH_SHARE = 0.8;

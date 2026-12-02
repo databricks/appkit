@@ -522,3 +522,19 @@ describe("second scan: reference lines widen the value axis (S2-01)", () => {
     expect(option.xAxis.max?.({ min: 0, max: 50 })).toBeGreaterThan(400);
   });
 });
+
+describe("second scan: title width (S2-02)", () => {
+  type Title = { textStyle: { width?: number; overflow?: string } };
+
+  test("a title is truncated to the card width", () => {
+    const option = cartesian({ title: "A very long title", chartWidth: 280 });
+    const title = option.title as unknown as Title;
+    expect(title.textStyle.width).toBe(280 - 32);
+    expect(title.textStyle.overflow).toBe("truncate");
+  });
+
+  test("an unmeasured chart keeps the plain title", () => {
+    const title = cartesian({ title: "T" }).title as unknown as Title;
+    expect(title.textStyle.width).toBeUndefined();
+  });
+});
