@@ -924,3 +924,23 @@ describe("second scan: scatter x ticks (S2-21)", () => {
     expect(scatter([2019, 2024]).xAxis.axisLabel.formatter).toBeUndefined();
   });
 });
+
+describe("second scan: scatter x axis name and legend (S2-22)", () => {
+  const scatter = (yFields: string[]) =>
+    cartesian({
+      chartType: "scatter",
+      v3: true,
+      xData: [1, 2],
+      xField: "seats",
+      yFields,
+      yDataMap: Object.fromEntries(yFields.map((f) => [f, [1, 2]])),
+    }) as unknown as { grid: { bottom: unknown } };
+
+  test("the name gets its own band above the legend row", () => {
+    expect(scatter(["a", "b"]).grid.bottom).toBe(36 + 40);
+  });
+
+  test("without a legend the name still has room", () => {
+    expect(scatter(["a"]).grid.bottom).toBe(40);
+  });
+});
