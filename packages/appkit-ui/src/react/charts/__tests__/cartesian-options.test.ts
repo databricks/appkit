@@ -1222,3 +1222,31 @@ describe("second scan: ticks of a narrow horizontal axis (S2-08)", () => {
     expect(split(900)).toBeUndefined();
   });
 });
+
+describe("second scan: row label interval (S2-14)", () => {
+  const interval = (rows: number, chartHeight: number) => {
+    const xData = Array.from({ length: rows }, (_, i) => `Row ${i}`);
+    return (
+      buildHorizontalBarOption(
+        {
+          xData,
+          yDataMap: { v: xData.map((_, i) => i) },
+          yFields: ["v"],
+          colors: ["#f00"],
+          showLegend: false,
+          chartHeight,
+        },
+        false,
+      ) as unknown as { yAxis: { axisLabel: { interval?: number } } }
+    ).yAxis.axisLabel.interval;
+  };
+
+  test("30 rows in 360 px draw every other label", () => {
+    // (360 - 56) / 30 = 10 px a row; 16 / 10 -> every 2nd label.
+    expect(interval(30, 360)).toBe(1);
+  });
+
+  test("rows with room keep every label", () => {
+    expect(interval(6, 360)).toBeUndefined();
+  });
+});

@@ -201,6 +201,22 @@ function dateBarXAxisLabel(
   };
 }
 
+/** Pitch a 12 px row label needs, in px. */
+const ROW_LABEL_PITCH = 16;
+
+/**
+ * Every nth row label of a horizontal bar chart when the rows are closer than
+ * a label is tall (hideOverlap alone left them overprinted). Needs the
+ * measured height; the plot is the height minus about 56 px of margins.
+ */
+function rowLabelInterval(ctx: OptionBuilderContext): Record<string, unknown> {
+  if (!ctx.chartHeight || ctx.xData.length === 0) return {};
+  const pitch = (ctx.chartHeight - 56) / ctx.xData.length;
+  return pitch >= ROW_LABEL_PITCH
+    ? {}
+    : { interval: Math.ceil(ROW_LABEL_PITCH / Math.max(pitch, 1)) - 1 };
+}
+
 /** Width a category label along y (horizontal bars, heatmap rows) gets. */
 function categoryYLabelWidth(ctx: OptionBuilderContext): number {
   if (!ctx.chartWidth) return 100;
@@ -923,6 +939,7 @@ export function buildHorizontalBarOption(
         // About 30 rows in 360 px leave 11 px a 12 px label: drop the ones
         // that would overlap.
         hideOverlap: true,
+        ...rowLabelInterval(ctx),
         // With a measured width ECharts truncates to `width`; otherwise cut
         // at a character count.
         ...(ctx.xIsTime
