@@ -489,7 +489,7 @@ describe("second scan: reference lines widen the value axis (S2-01)", () => {
 
   test("a line above the data raises the axis max past the line", () => {
     const option = cartesian({ referenceLines: [{ value: 110 }] });
-    expect(yAxis(option).max?.({ min: 0, max: 98 })).toBeGreaterThan(110);
+    expect(yAxis(option).max?.({ min: 0, max: 98 })).toBe(120);
   });
 
   test("a line inside the data leaves the max to ECharts", () => {
