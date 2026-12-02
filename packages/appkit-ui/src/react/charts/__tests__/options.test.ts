@@ -1632,3 +1632,40 @@ describe("second scan: pie slice labels (S2-18)", () => {
     expect(pie(true, "inside").series[0].radius).toBe("70%");
   });
 });
+
+describe("second scan: donut centre text (S2-19)", () => {
+  const titleStyle = (centerLabel: string) => {
+    const option = buildPieOption(
+      {
+        xData: ["A", "B"],
+        yDataMap: { v: [3, 2] },
+        yFields: ["v"],
+        colors: ["#f00", "#0f0"],
+        showLegend: false,
+        chartWidth: 400,
+        chartHeight: 280,
+      },
+      "donut",
+      undefined,
+      false,
+      "outside",
+      { centerLabel },
+    ) as unknown as {
+      title: { text: string; textStyle: Record<string, unknown> }[];
+    };
+    return option.title[0].textStyle;
+  };
+
+  test("a long text wraps inside the hole and is cut past it", () => {
+    expect(titleStyle("Total revenue across all product lines")).toMatchObject({
+      width: 78,
+      height: 78,
+      overflow: "break",
+      lineOverflow: "truncate",
+    });
+  });
+
+  test("a short text keeps its one line", () => {
+    expect(titleStyle("Total").width).toBeUndefined();
+  });
+});

@@ -616,7 +616,7 @@ function centerFit(
   content: { total: number; full: string } | { text: string } | undefined,
   hole: number,
   ctx: OptionBuilderContext,
-): { text: string; fontSize: number } | undefined {
+): { text: string; fontSize: number; box?: number } | undefined {
   if (!content) return undefined;
   const side =
     ctx.chartWidth && ctx.chartHeight
@@ -632,9 +632,14 @@ function centerFit(
         )
       : 20;
   if ("text" in content) {
+    // Text that does not fit even at the smallest font wraps inside the
+    // square that fits the hole, and is cut past it, instead of running over
+    // the ring.
+    const fits = !holeWidth || fontFor(content.text) >= CENTER_FONT_MIN;
     return {
       text: content.text,
       fontSize: Math.max(CENTER_FONT_MIN, fontFor(content.text)),
+      ...(fits || !side ? {} : { box: Math.floor((hole / 100) * side * 0.7) }),
     };
   }
   let text = content.full;
@@ -732,6 +737,14 @@ export function buildPieOption(
                 color: ui.axisTitle,
                 fontSize: center?.fontSize,
                 fontWeight: 600,
+                ...(center?.box
+                  ? {
+                      width: center.box,
+                      height: center.box,
+                      overflow: "break",
+                      lineOverflow: "truncate",
+                    }
+                  : {}),
               },
             },
           ],
