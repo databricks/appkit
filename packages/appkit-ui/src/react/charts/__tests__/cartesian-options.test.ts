@@ -1130,6 +1130,25 @@ describe("second scan: bar rounding (S2-28, S2-29, S2-33)", () => {
   });
 });
 
+describe("options patches replace component lists", () => {
+  test("an empty series list removes every built series", () => {
+    const built = cartesian();
+    expect(built.series).toHaveLength(2);
+    const merged = mergeChartOptions(built, {
+      series: [],
+    }) as unknown as Option;
+    expect(merged.series).toEqual([]);
+  });
+
+  test("a patch with fewer entries keeps the rest of the built list", () => {
+    const merged = mergeChartOptions(cartesian(), {
+      series: [{ name: "first" }],
+    }) as unknown as Option;
+    expect(merged.series).toHaveLength(2);
+    expect(merged.series[0].name).toBe("first");
+  });
+});
+
 describe("second scan: bars clipped by the axis max (S2-34)", () => {
   type Item =
     | number
