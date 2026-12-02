@@ -1691,3 +1691,30 @@ describe("second scan: radar metric names (S2-25)", () => {
     expect(formatter("Short")).toBe("Short");
   });
 });
+
+describe("second scan: radar ring values (S2-26)", () => {
+  const radar = (chartWidth: number, chartHeight: number) =>
+    (
+      buildRadarOption({
+        xData: ["Alpha", "Beta", "Gamma"],
+        yDataMap: { a: [90, 50, 70] },
+        yFields: ["a"],
+        colors: ["#f00"],
+        showLegend: false,
+        chartWidth,
+        chartHeight,
+      }) as unknown as { radar: { splitNumber: number; nameGap: number } }
+    ).radar;
+
+  test("a small radar draws fewer rings", () => {
+    expect(radar(400, 200).splitNumber).toBeLessThan(5);
+  });
+
+  test("a large radar keeps five rings", () => {
+    expect(radar(600, 500).splitNumber).toBe(5);
+  });
+
+  test("metric names sit further out than the top ring value", () => {
+    expect(radar(400, 300).nameGap).toBe(20);
+  });
+});
