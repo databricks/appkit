@@ -1542,3 +1542,54 @@ describe("second scan: pie title (S2-16)", () => {
     expect(pie().series[0].radius).toBe("70%");
   });
 });
+
+describe("second scan: pie legend keeps the share (S2-17)", () => {
+  const legend = (chartWidth: number) => {
+    const option = buildPieOption(
+      {
+        xData: ["Professional Services and Consulting Partners", "Retail"],
+        yDataMap: { v: [18200, 800] },
+        yFields: ["v"],
+        colors: ["#f00", "#0f0"],
+        showLegend: true,
+        v3: true,
+        chartWidth,
+        chartHeight: 260,
+        valueFormatter: (v) => String(v),
+      },
+      "pie",
+      0,
+      false,
+      "outside",
+    ) as unknown as { legend: { formatter: (name: string) => string } };
+    return option.legend.formatter(
+      "Professional Services and Consulting Partners",
+    );
+  };
+
+  test("a long name is cut and the value and share stay", () => {
+    const text = legend(400);
+    expect(text).toMatch(/\.\.\.  18200  95\.8%$/);
+    expect(text.length).toBeLessThan(55);
+  });
+
+  test("a short name is untouched", () => {
+    const option = buildPieOption(
+      {
+        xData: ["Retail", "Other"],
+        yDataMap: { v: [1, 1] },
+        yFields: ["v"],
+        colors: ["#f00", "#0f0"],
+        showLegend: true,
+        v3: true,
+        chartWidth: 900,
+        chartHeight: 400,
+      },
+      "pie",
+      0,
+      false,
+      "outside",
+    ) as unknown as { legend: { formatter: (name: string) => string } };
+    expect(option.legend.formatter("Retail")).toMatch(/^Retail {2}/);
+  });
+});

@@ -563,6 +563,11 @@ function pieBaseLayout(ctx: OptionBuilderContext): {
   };
 }
 
+/** Approximate width of a legend character, in px. */
+const LEGEND_CHAR_WIDTH = 7;
+/** Fewest characters of a name a pie legend keeps. */
+const MIN_LEGEND_NAME_CHARS = 6;
+
 /** Height a title takes above a pie, and a bottom legend takes below it, in px. */
 const PIE_TITLE_BAND = 40;
 const PIE_LEGEND_BAND = 32;
@@ -684,7 +689,12 @@ export function buildPieOption(
     const slice = values.get(name);
     if (!slice || total === 0) return name;
     const share = Math.round((sliceValue(slice) / total) * 1000) / 10;
-    return `${name}  ${formatValue(sliceValue(slice))}  ${share}%`;
+    const stats = `  ${formatValue(sliceValue(slice))}  ${share}%`;
+    // Truncate the name, not the whole string: the value and share are the
+    // reason the legend exists. About 7 px a character, "..." included.
+    const chars = Math.floor(layout.legendTextWidth / LEGEND_CHAR_WIDTH);
+    const budget = Math.max(MIN_LEGEND_NAME_CHARS, chars - stats.length - 3);
+    return `${truncateLabel(name, budget)}${stats}`;
   };
 
   const centerLabel =
