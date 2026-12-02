@@ -1688,6 +1688,18 @@ describe("second scan: donut centre text (S2-19)", () => {
     expect(cut.split("\n")).toHaveLength(5);
   });
 
+  test("a word longer than a line is cut to the line with one ellipsis", () => {
+    // Box 78 px: 11 characters a line.
+    const [line] = titleText("supercalifragilisticexpialidocious").split("\n");
+    expect(line).toBe("supercal...");
+  });
+
+  test("the last line keeps one ellipsis when the text is cut", () => {
+    const cut = titleText("word ".repeat(60).trim()).split("\n");
+    expect(cut).toHaveLength(5);
+    expect(cut[4]).toBe("word wor...");
+  });
+
   test("wrapped lines get a line height", () => {
     expect(lineHeight()).toBe(14);
   });
