@@ -675,3 +675,35 @@ describe("second scan: value axis ticks (S2-08)", () => {
     expect(option.xAxis.axisLabel.hideOverlap).toBe(true);
   });
 });
+
+describe("second scan: horizontal bar combo series (S2-09)", () => {
+  const build = (seriesConfig?: Record<string, object>) =>
+    buildHorizontalBarOption(
+      {
+        xData: ["A", "B"],
+        yDataMap: { revenue: [500000, 400000], margin_pct: [20, 30] },
+        yFields: ["revenue", "margin_pct"],
+        colors: ["#f00", "#0f0"],
+        showLegend: true,
+        seriesConfig,
+      },
+      false,
+    ) as unknown as {
+      xAxis: unknown;
+      series: { type: string; xAxisIndex?: number }[];
+    };
+
+  test("a line series on the right axis uses a second x axis on top", () => {
+    const option = build({ margin_pct: { type: "line", axis: "right" } });
+    expect(option.series.map((s) => s.type)).toEqual(["bar", "line"]);
+    expect(option.series[1].xAxisIndex).toBe(1);
+    expect(option.xAxis).toHaveLength(2);
+    expect((option.xAxis as { position?: string }[])[1].position).toBe("top");
+  });
+
+  test("without series config every series is a bar on one axis", () => {
+    const option = build();
+    expect(option.series.map((s) => s.type)).toEqual(["bar", "bar"]);
+    expect(Array.isArray(option.xAxis)).toBe(false);
+  });
+});

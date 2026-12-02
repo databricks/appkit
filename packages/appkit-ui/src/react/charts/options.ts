@@ -745,6 +745,16 @@ export function buildHorizontalBarOption(
 ): Record<string, unknown> {
   const ui = ctx.ui ?? FALLBACK_UI_TOKENS;
   const hasMultipleSeries = ctx.yFields.length > 1;
+  // `series` config: the "right" value axis is drawn along the top.
+  const topFields = ctx.yFields.filter(
+    (f) => ctx.seriesConfig?.[f]?.axis === "right",
+  );
+  const bottomFields = ctx.yFields.filter((f) => !topFields.includes(f));
+  const bottomAxis = {
+    type: "value",
+    ...mergeAxisLabel(ui, valueAxisLabel(ctx, bottomFields[0])),
+    ...referenceAxisRange(ctx, true),
+  };
 
   return {
     ...buildBaseOption(ctx),
@@ -766,15 +776,21 @@ export function buildHorizontalBarOption(
     grid: {
       left: 8,
       right: ctx.zoom ? 24 + ZOOM_SLIDER_SIZE + 8 : 24,
-      top: ctx.title ? TITLE_BAND : 12,
+      top: (ctx.title ? TITLE_BAND : 12) + (topFields.length ? 12 : 0),
       bottom: ctx.showLegend && hasMultipleSeries ? 40 : 8,
       containLabel: true,
     },
-    xAxis: {
-      type: "value",
-      ...mergeAxisLabel(ui, valueAxisLabel(ctx)),
-      ...referenceAxisRange(ctx, true),
-    },
+    xAxis: topFields.length
+      ? [
+          bottomAxis,
+          {
+            type: "value",
+            position: "top",
+            ...mergeAxisLabel(ui, valueAxisLabel(ctx, topFields[0])),
+            splitLine: { show: false },
+          },
+        ]
+      : bottomAxis,
     yAxis: {
       type: "category",
       data: ctx.xData,
@@ -808,20 +824,36 @@ export function buildHorizontalBarOption(
         : {}),
     },
     series: withReferenceLines(
-      ctx.yFields.map((key, idx) => ({
-        name: formatLabel(key),
-        type: "bar",
-        data: ctx.yDataMap[key],
-        stack: stacked ? "total" : undefined,
-        label: valueLabel(ctx, key, stacked ? "inside" : "right"),
-        itemStyle: { borderRadius: [0, 4, 4, 0] },
-        color: ctx.colors[idx % ctx.colors.length],
-        tooltip: ctx.valueFormatter
-          ? {
-              valueFormatter: tooltipValueFormatter(ctx.valueFormatter, key),
-            }
-          : undefined,
-      })),
+      ctx.yFields.map((key, idx) => {
+        // Combo series (`series` prop) were ignored here: a line or area
+        // series was drawn as a second bar on the first value axis.
+        const config = ctx.seriesConfig?.[key];
+        const own = config?.type ?? "bar";
+        const ownLineLike = own === "line" || own === "area";
+        return {
+          name: formatLabel(key),
+          type: own === "area" ? "line" : own,
+          ...(config?.axis === "right" ? { xAxisIndex: 1 } : {}),
+          data: ctx.yDataMap[key],
+          stack:
+            stacked && !ownLineLike
+              ? ctx.seriesConfig
+                ? `bar-${config?.axis ?? "left"}`
+                : "total"
+              : undefined,
+          ...(own === "area" ? { areaStyle: { opacity: 0.3 } } : {}),
+          label: ownLineLike
+            ? undefined
+            : valueLabel(ctx, key, stacked ? "inside" : "right"),
+          itemStyle: ownLineLike ? undefined : { borderRadius: [0, 4, 4, 0] },
+          color: ctx.colors[idx % ctx.colors.length],
+          tooltip: ctx.valueFormatter
+            ? {
+                valueFormatter: tooltipValueFormatter(ctx.valueFormatter, key),
+              }
+            : undefined,
+        };
+      }),
       ctx,
       "xAxis",
     ),
