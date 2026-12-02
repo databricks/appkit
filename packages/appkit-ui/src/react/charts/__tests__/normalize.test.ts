@@ -802,4 +802,20 @@ describe("seriesKey pivots long rows (C7)", () => {
     expect(n.xField).toBe("day");
     expect(n.yFields).toEqual(["east", "west"]);
   });
+
+  test("a series named like the x column does not overwrite the x values", () => {
+    const n = normalizeChartData(
+      [
+        { region: "north", kind: "region", revenue: 1 },
+        { region: "south", kind: "region", revenue: 3 },
+      ],
+      "region",
+      "revenue",
+      undefined,
+      { seriesKey: "kind" },
+    );
+    expect(n.xField).toBe("region");
+    expect(n.xData).toEqual(["north", "south"]);
+    expect(n.yDataMap.region).toEqual([1, 3]);
+  });
 });

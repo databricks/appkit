@@ -409,6 +409,12 @@ export interface NormalizeOptions {
  * per series, in first-appearance order. Returns the wide rows and the series
  * names, which become the y keys.
  */
+/**
+ * The x column of a pivoted row. Series names become columns too, so x has a
+ * key no series can take (a series named like the x column would overwrite it).
+ */
+const PIVOT_X_KEY = "\u0000x";
+
 function pivotLongRows(
   rows: Record<string, unknown>[],
   xKey: string,
@@ -428,7 +434,9 @@ function pivotLongRows(
     }
     let wide = byX.get(xId);
     if (!wide) {
-      wide = { [xKey]: x };
+      // No prototype: a series named "__proto__" must become a column.
+      wide = Object.create(null) as Record<string, unknown>;
+      wide[PIVOT_X_KEY] = x;
       byX.set(xId, wide);
     }
     wide[series] = row[valueKey];
@@ -680,7 +688,7 @@ export function normalizeChartData(
     );
     const pivoted = normalizeChartData(
       pivot.rows,
-      resolvedXKey,
+      PIVOT_X_KEY,
       pivot.seriesNames,
       orientation,
       {
@@ -689,7 +697,7 @@ export function normalizeChartData(
       },
     );
     // Row indices point at the pivoted rows, not the caller's rows.
-    return { ...pivoted, rowIndex: undefined };
+    return { ...pivoted, xField: resolvedXKey, rowIndex: undefined };
   }
 
   if (isArrowTable(data)) {
