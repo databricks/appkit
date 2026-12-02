@@ -53,7 +53,6 @@ import {
 } from "./options";
 import { useChartUITokens, useResolvedColors, useThemeColors } from "./theme";
 import type {
-  ChartBaseProps,
   ChartClickDatum,
   ChartColorPalette,
   ChartData,
