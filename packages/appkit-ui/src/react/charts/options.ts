@@ -338,6 +338,9 @@ function radarAxisMaxima(ctx: OptionBuilderContext): number[] {
   return perAxis.map(() => shared);
 }
 
+/** Smallest radius (px) at which a radar draws its default five rings. */
+const RADAR_FULL_RINGS_RADIUS = 110;
+
 /** Approximate width of one character of a spoke name, in px. */
 const RADAR_NAME_CHAR_WIDTH = 6.5;
 
@@ -368,6 +371,10 @@ function radarLayout(ctx: OptionBuilderContext): Record<string, unknown> {
   );
   return {
     radius: Math.round(radius),
+    // Fewer rings on a small radar, so the 10 px ring values do not overlap
+    // (60/40/20 at 200 px); the top value also clears the top metric name.
+    splitNumber: radius >= RADAR_FULL_RINGS_RADIUS ? 5 : radius >= 50 ? 4 : 2,
+    nameGap: 20,
     center: [
       "50%",
       Math.round(titleBand + (height - legendBand - titleBand) / 2),
