@@ -598,3 +598,32 @@ describe("second scan: rotated category labels (S2-05)", () => {
     expect(axisLabel(option).hideOverlap).toBeUndefined();
   });
 });
+
+describe("second scan: reference line labels (S2-06)", () => {
+  type MarkLine = { data: { label: { position?: string } }[] };
+  const positions = (o: Option) =>
+    (o.series[0].markLine as MarkLine).data.map((d) => d.label.position);
+
+  test("v3: two close lines put their labels on opposite sides", () => {
+    const option = cartesian({
+      v3: true,
+      referenceLines: [
+        { value: 1000, label: "SLO" },
+        { value: 1040, label: "Alert" },
+      ],
+    });
+    expect(positions(option)).toEqual(["insideEndBottom", "insideEndTop"]);
+  });
+
+  test("v3: one line keeps its label above it", () => {
+    const option = cartesian({ v3: true, referenceLines: [{ value: 5 }] });
+    expect(positions(option)).toEqual(["insideEndTop"]);
+  });
+
+  test("without v3 the labels are not staggered", () => {
+    const option = cartesian({
+      referenceLines: [{ value: 1 }, { value: 2 }],
+    });
+    expect(positions(option)).toEqual([undefined, undefined]);
+  });
+});
