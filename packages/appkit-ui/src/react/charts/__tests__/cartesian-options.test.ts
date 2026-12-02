@@ -650,3 +650,28 @@ describe("second scan: unlabelled reference line format (S2-07)", () => {
     expect(formatted(option)).toBe("#5");
   });
 });
+
+describe("second scan: value axis ticks (S2-08)", () => {
+  test("value axis labels hide ticks that overlap", () => {
+    const option = cartesian({ valueFormatter: (v) => "$" + v });
+    expect(
+      (option.yAxis as { axisLabel: { hideOverlap?: boolean } }).axisLabel,
+    ).toMatchObject({
+      hideOverlap: true,
+    });
+  });
+
+  test("horizontal bars hide overlapping x ticks too", () => {
+    const option = buildHorizontalBarOption(
+      {
+        xData: ["A"],
+        yDataMap: { v: [1] },
+        yFields: ["v"],
+        colors: ["#f00"],
+        showLegend: false,
+      },
+      false,
+    ) as unknown as { xAxis: { axisLabel: { hideOverlap?: boolean } } };
+    expect(option.xAxis.axisLabel.hideOverlap).toBe(true);
+  });
+});
