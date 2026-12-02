@@ -1502,3 +1502,43 @@ describe("mergeChartOptions (C4)", () => {
     expect(mergeChartOptions(built, undefined)).toBe(built);
   });
 });
+
+describe("second scan: pie title (S2-16)", () => {
+  const pie = (overrides: Partial<OptionBuilderContext> = {}) =>
+    buildPieOption(
+      {
+        xData: ["A", "B", "C"],
+        yDataMap: { v: [3, 2, 1] },
+        yFields: ["v"],
+        colors: ["#f00", "#0f0", "#00f"],
+        showLegend: true,
+        v3: true,
+        chartWidth: 400,
+        chartHeight: 300,
+        ...overrides,
+      },
+      "pie",
+      0,
+      false,
+      "outside",
+    ) as unknown as {
+      series: { center: [string, number | string]; radius: string }[];
+    };
+
+  test("the pie is centred under the title, not at 44%", () => {
+    const { center } = pie({ title: "Revenue share" }).series[0];
+    // 300 px - 40 title - 32 legend = 228; centre 40 + 114.
+    expect(center[1]).toBe(154);
+  });
+
+  test("a short chart shrinks the pie to fit under the title", () => {
+    const tall = pie({ title: "T", chartHeight: 300 }).series[0].radius;
+    const short = pie({ title: "T", chartHeight: 220 }).series[0].radius;
+    expect(parseFloat(short)).toBeLessThan(parseFloat(tall));
+  });
+
+  test("without a title the layout is unchanged", () => {
+    expect(pie().series[0].center).toEqual(["50%", "44%"]);
+    expect(pie().series[0].radius).toBe("70%");
+  });
+});
