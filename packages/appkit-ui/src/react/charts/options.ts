@@ -1388,6 +1388,11 @@ function referenceMarkLine(
 /** Share of the value range left between a reference line and the plot edge. */
 const REFERENCE_LINE_HEADROOM = 0.08;
 
+/** A bound rounded outwards to a nice number, so the axis ends on a round tick. */
+function niceBound(value: number): number {
+  return value < 0 ? -niceCeil(-value) : value > 0 ? niceCeil(value) : value;
+}
+
 /**
  * Value-axis `min`/`max` that keep every reference line inside the plot. A
  * function returning `undefined` leaves the bound to ECharts, so the axis only
@@ -1413,11 +1418,11 @@ function referenceAxisRange(
   return {
     max: (extent: { min: number; max: number }) => {
       const { lower, upper } = bounds(extent);
-      return hi > upper ? hi + pad(lower, hi) : undefined;
+      return hi > upper ? niceBound(hi + pad(lower, hi)) : undefined;
     },
     min: (extent: { min: number; max: number }) => {
       const { lower, upper } = bounds(extent);
-      return lo < lower ? lo - pad(lo, upper) : undefined;
+      return lo < lower ? niceBound(lo - pad(lo, upper)) : undefined;
     },
   };
 }
