@@ -478,3 +478,47 @@ describe("combo charts and a second y axis (C33)", () => {
     expect(option.series.map((s) => s.stack)).toEqual(["bar-left", "bar-left"]);
   });
 });
+
+describe("second scan: reference lines widen the value axis (S2-01)", () => {
+  type Range = {
+    max?: (e: { min: number; max: number }) => number | undefined;
+    min?: (e: { min: number; max: number }) => number | undefined;
+  };
+  const yAxis = (o: Option) => o.yAxis as unknown as Range;
+
+  test("a line above the data raises the axis max past the line", () => {
+    const option = cartesian({ referenceLines: [{ value: 110 }] });
+    expect(yAxis(option).max?.({ min: 0, max: 98 })).toBeGreaterThan(110);
+  });
+
+  test("a line inside the data leaves the max to ECharts", () => {
+    const option = cartesian({ referenceLines: [{ value: 40 }] });
+    expect(yAxis(option).max?.({ min: 0, max: 98 })).toBeUndefined();
+  });
+
+  test("a line below zero lowers the min; bars still start at zero", () => {
+    const option = cartesian({ referenceLines: [{ value: -20 }] });
+    expect(yAxis(option).min?.({ min: 5, max: 98 })).toBeLessThan(-20);
+    const inside = cartesian({ referenceLines: [{ value: 3 }] });
+    expect(yAxis(inside).min?.({ min: 5, max: 98 })).toBeUndefined();
+  });
+
+  test("without reference lines the axis has no min or max", () => {
+    expect(yAxis(cartesian()).max).toBeUndefined();
+  });
+
+  test("horizontal bars widen the x axis", () => {
+    const option = buildHorizontalBarOption(
+      {
+        xData: ["A"],
+        yDataMap: { v: [50] },
+        yFields: ["v"],
+        colors: ["#f00"],
+        showLegend: false,
+        referenceLines: [{ value: 400 }],
+      },
+      false,
+    ) as unknown as { xAxis: Range };
+    expect(option.xAxis.max?.({ min: 0, max: 50 })).toBeGreaterThan(400);
+  });
+});

@@ -731,7 +731,11 @@ export function buildHorizontalBarOption(
       bottom: ctx.showLegend && hasMultipleSeries ? 40 : 8,
       containLabel: true,
     },
-    xAxis: { type: "value", ...mergeAxisLabel(ui, valueAxisLabel(ctx)) },
+    xAxis: {
+      type: "value",
+      ...mergeAxisLabel(ui, valueAxisLabel(ctx)),
+      ...referenceAxisRange(ctx, true),
+    },
     yAxis: {
       type: "category",
       data: ctx.xData,
@@ -1103,6 +1107,43 @@ function referenceMarkLine(
   };
 }
 
+/** Share of the value range left between a reference line and the plot edge. */
+const REFERENCE_LINE_HEADROOM = 0.08;
+
+/**
+ * Value-axis `min`/`max` that keep every reference line inside the plot. A
+ * function returning `undefined` leaves the bound to ECharts, so the axis only
+ * changes when a line lies outside what the data (and zero, unless the axis
+ * fits the data) would span.
+ */
+function referenceAxisRange(
+  ctx: OptionBuilderContext,
+  includeZero: boolean,
+): Record<string, unknown> {
+  const values = (ctx.referenceLines ?? [])
+    .map((l) => l.value)
+    .filter(Number.isFinite);
+  if (!values.length) return {};
+  const hi = Math.max(...values);
+  const lo = Math.min(...values);
+  const bounds = ({ min, max }: { min: number; max: number }) => ({
+    lower: includeZero ? Math.min(min, 0) : min,
+    upper: includeZero ? Math.max(max, 0) : max,
+  });
+  const pad = (a: number, b: number) =>
+    Math.abs(b - a) * REFERENCE_LINE_HEADROOM || 1;
+  return {
+    max: (extent: { min: number; max: number }) => {
+      const { lower, upper } = bounds(extent);
+      return hi > upper ? hi + pad(lower, hi) : undefined;
+    },
+    min: (extent: { min: number; max: number }) => {
+      const { lower, upper } = bounds(extent);
+      return lo < lower ? lo - pad(lo, upper) : undefined;
+    },
+  };
+}
+
 /** Adds the reference lines to the first series of `series`. */
 function withReferenceLines(
   series: Record<string, unknown>[],
@@ -1180,6 +1221,7 @@ export function buildCartesianOption(
       ctx.yFields.length === 1 ? ctx.yFields[0] : undefined,
     ),
     ...mergeAxisLabel(ui, valueAxisLabel(ctx, leftFields[0])),
+    ...referenceAxisRange(ctx, !isScatter),
   };
 
   return {
