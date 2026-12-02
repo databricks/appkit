@@ -26,6 +26,15 @@ describe("formatCell", () => {
     expect(formatCell(-12.5, "number")).toBe("-12.5");
   });
 
+  test("a double shows the digits it holds, not float noise", () => {
+    expect(formatCell(12.333333333333334, "number")).toBe("12.3333333333333");
+    expect(formatCell(0.1 + 0.2, "number")).toBe("0.3");
+    // DECIMAL text is kept as written, digit for digit.
+    expect(formatCell("12.333333333333334", "number")).toBe(
+      "12.333333333333334",
+    );
+  });
+
   test("boolean cells read the text and numbers as well as booleans", () => {
     expect(formatCell("false", "boolean")).toBe("false");
     expect(formatCell("FALSE", "boolean")).toBe("false");
