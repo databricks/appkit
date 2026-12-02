@@ -376,6 +376,13 @@ function radarLayout(ctx: OptionBuilderContext): Record<string, unknown> {
       color: ui.axisTitle,
       width: nameWidth,
       overflow: "truncate",
+      // The width and overflow above are not applied to radar axis names, so
+      // the names still ran past the card edges: cut them here as well.
+      formatter: (name: string) =>
+        truncateLabel(
+          String(name),
+          Math.max(4, Math.floor(nameWidth / RADAR_NAME_CHAR_WIDTH) - 3),
+        ),
     },
   };
 }
