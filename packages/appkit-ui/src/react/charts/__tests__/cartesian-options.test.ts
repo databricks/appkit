@@ -900,3 +900,27 @@ describe("second scan: scatter point labels (S2-20)", () => {
     expect(option.series[0].labelLayout).toEqual({ hideOverlap: true });
   });
 });
+
+describe("second scan: scatter x ticks (S2-21)", () => {
+  const scatter = (xs: number[]) =>
+    cartesian({
+      chartType: "scatter",
+      xData: xs,
+      xField: "seats",
+      yFields: ["a"],
+      yDataMap: { a: xs.map(() => 1) },
+      axisValueFormatter: (v) => "c" + v,
+    }) as unknown as {
+      xAxis: { axisLabel: { formatter?: (v: number) => string } };
+    };
+
+  test("large x values get the compact axis format", () => {
+    expect(scatter([1000000, 9000000]).xAxis.axisLabel.formatter?.(2e6)).toBe(
+      "c2000000",
+    );
+  });
+
+  test("small x values (years) keep their digits", () => {
+    expect(scatter([2019, 2024]).xAxis.axisLabel.formatter).toBeUndefined();
+  });
+});
