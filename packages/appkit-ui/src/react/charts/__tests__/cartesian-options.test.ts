@@ -707,3 +707,34 @@ describe("second scan: horizontal bar combo series (S2-09)", () => {
     expect(Array.isArray(option.xAxis)).toBe(false);
   });
 });
+
+describe("second scan: daily bars over two years (S2-10)", () => {
+  const days = Array.from({ length: 730 }, (_, i) => 1735689600000 + i * 864e5);
+  const daily = (chartWidth: number) =>
+    cartesian({
+      xData: days,
+      yDataMap: { a: days.map((_, i) => i) },
+      yFields: ["a"],
+      isTimeSeries: true,
+      xDateOnly: true,
+      chartWidth,
+    }) as unknown as { xAxis: { axisLabel: Record<string, unknown> } };
+
+  test("labels are thinned to every nth date, upright", () => {
+    const label = daily(900).xAxis.axisLabel;
+    expect(label.interval).toBe(Math.ceil(72 / ((900 * 0.8) / 730)) - 1);
+    expect(label).toMatchObject({ rotate: 0, hideOverlap: true });
+  });
+
+  test("a few dates keep the regular category labels", () => {
+    const few = cartesian({
+      xData: days.slice(0, 5),
+      yDataMap: { a: [1, 2, 3, 4, 5] },
+      yFields: ["a"],
+      isTimeSeries: true,
+      xDateOnly: true,
+      chartWidth: 900,
+    }) as unknown as { xAxis: { axisLabel: Record<string, unknown> } };
+    expect(few.xAxis.axisLabel.interval).toBe(0);
+  });
+});
