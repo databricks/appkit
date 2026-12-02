@@ -574,3 +574,27 @@ describe("second scan: series legend width (S2-04)", () => {
     expect(legend.textStyle.width).toBeUndefined();
   });
 });
+
+describe("second scan: rotated category labels (S2-05)", () => {
+  const axisLabel = (o: Option) =>
+    (o.xAxis as { axisLabel: Record<string, unknown> }).axisLabel;
+  const many = Array.from({ length: 100 }, (_, i) => `Category ${i}`);
+
+  test("rotated labels hide the ones that would overlap", () => {
+    const option = cartesian({
+      xData: many,
+      yDataMap: { a: many.map((_, i) => i) },
+      yFields: ["a"],
+      chartWidth: 600,
+    });
+    expect(axisLabel(option)).toMatchObject({
+      rotate: 45,
+      hideOverlap: true,
+    });
+  });
+
+  test("upright labels keep every label", () => {
+    const option = cartesian({ chartWidth: 600 });
+    expect(axisLabel(option).hideOverlap).toBeUndefined();
+  });
+});
