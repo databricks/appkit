@@ -73,6 +73,11 @@ const files: Record<string, string> = {
     "",
     "One option",
   ].join("\n"),
+  "docs/api/appkit-ui/ui/Table.md": [
+    "# Table",
+    "",
+    "Table component for rows and columns",
+  ].join("\n"),
   "docs/api/appkit-ui/styling.md": [
     "# Styling",
     "",
@@ -219,6 +224,15 @@ describe("appkit docs topics", () => {
     expect(out).toContain("=== BarChart");
     expect(out).toContain("=== LineChart");
     expect(lookUp(root, ["charts bar"])).toContain("<BarChart data={rows} />");
+  });
+
+  test("an exact API name wins over the topic of the same word", () => {
+    const table = lookUp(root, ["Table"]) ?? "";
+    expect(table).toContain("=== Table (");
+    expect(table).not.toContain("=== Tables");
+    const pair = lookUp(root, ["Table", "BarChart"]) ?? "";
+    expect(pair).toContain("=== Table (");
+    expect(pair).toContain("=== BarChart (");
   });
 
   test("a component page path maps to its name", () => {
