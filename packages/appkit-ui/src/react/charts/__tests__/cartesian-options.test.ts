@@ -767,3 +767,52 @@ describe("second scan: overlapping value labels on bars (S2-11)", () => {
     expect(cartesian().series[0].labelLayout).toBeUndefined();
   });
 });
+
+describe("second scan: labels of negative bars (S2-12)", () => {
+  const data = (o: Option) => o.series[0].data as unknown[];
+
+  test("a negative bar's label goes below its end", () => {
+    const option = cartesian({
+      showValues: true,
+      yFields: ["a"],
+      yDataMap: { a: [5, -3, 0] },
+    });
+    expect(data(option)).toEqual([
+      5,
+      { value: -3, label: { position: "bottom" } },
+      0,
+    ]);
+  });
+
+  test("without showValues the data is untouched", () => {
+    const option = cartesian({ yFields: ["a"], yDataMap: { a: [5, -3, 0] } });
+    expect(data(option)).toEqual([5, -3, 0]);
+  });
+
+  test("stacked labels sit inside, data untouched", () => {
+    const option = cartesian({
+      showValues: true,
+      stacked: true,
+      yDataMap: { a: [5, -3, 0], b: [1, 2, 3] },
+    });
+    expect(data(option)).toEqual([5, -3, 0]);
+  });
+
+  test("horizontal negative bars put the label on the left", () => {
+    const option = buildHorizontalBarOption(
+      {
+        xData: ["A", "B"],
+        yDataMap: { v: [4, -4] },
+        yFields: ["v"],
+        colors: ["#f00"],
+        showLegend: false,
+        showValues: true,
+      },
+      false,
+    ) as unknown as { series: { data: unknown[] }[] };
+    expect(option.series[0].data[1]).toEqual({
+      value: -4,
+      label: { position: "left" },
+    });
+  });
+});
