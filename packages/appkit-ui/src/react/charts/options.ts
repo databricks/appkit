@@ -1074,6 +1074,9 @@ export function buildHeatmapOption(
       top: "center",
       itemWidth: SCALE_BAR_WIDTH,
       textStyle: { color: ui.axisTitle },
+      // `calculable: false` also removed the handle labels, so the scale had
+      // no numbers: print the largest and smallest value at its ends.
+      text: [formatScaleValue(ctx.max), formatScaleValue(ctx.min)],
       formatter:
         axisFormatter && valueField
           ? (value: number) => axisFormatter(value, valueField)

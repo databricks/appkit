@@ -121,3 +121,26 @@ describe("heatmap color scale (HM-05)", () => {
     expect(opt.grid.right).toBe(16);
   });
 });
+
+describe("second scan: colour scale numbers (S2-24)", () => {
+  test("the scale prints its largest and smallest value", async () => {
+    const { buildHeatmapOption } = await import("../options");
+    const option = buildHeatmapOption({
+      xData: ["a", "b"],
+      yAxisData: ["x"],
+      heatmapData: [
+        [0, 0, 5],
+        [1, 0, 95],
+      ],
+      min: 5,
+      max: 95,
+      yDataMap: {},
+      yFields: ["v"],
+      colors: ["#fff", "#000"],
+      showLegend: true,
+      valueFormatter: (v) => v + "%",
+    }) as unknown as { visualMap: { text: string[]; calculable: boolean } };
+    expect(option.visualMap.text).toEqual(["95%", "5%"]);
+    expect(option.visualMap.calculable).toBe(false);
+  });
+});
