@@ -507,7 +507,7 @@ describe("normalizeHeatmapData", () => {
   });
 });
 
-describe("x axis type from the xKey values (C1)", () => {
+describe("x axis type from the xKey values", () => {
   test("a measure whose name contains `time` does not make a time axis", () => {
     const data = [
       { category: "A", avg_response_time: 12 },
@@ -566,7 +566,7 @@ describe("x axis type from the xKey values (C1)", () => {
   });
 });
 
-describe("axis type ignores column names and the first row (X6)", () => {
+describe("axis type ignores column names and the first row", () => {
   test.each(["month", "period"])(
     "YYYY-MM strings under %s are categories",
     (key) => {
@@ -599,7 +599,7 @@ describe("axis type ignores column names and the first row (X6)", () => {
   });
 });
 
-describe("scatter auto-detection (SCAT-01)", () => {
+describe("scatter auto-detection", () => {
   test("uptime_pct is not taken as a date column", () => {
     const data = [
       { customer: "a", monthly_spend: 100, uptime_pct: 99.1 },
@@ -612,7 +612,7 @@ describe("scatter auto-detection (SCAT-01)", () => {
   });
 });
 
-describe("one key given (SCAT-03)", () => {
+describe("one key given", () => {
   const data = [
     { monthly_spend: 100, uptime_pct: 99.1 },
     { monthly_spend: 200, uptime_pct: 98.4 },
@@ -631,7 +631,7 @@ describe("one key given (SCAT-03)", () => {
   });
 });
 
-describe("missing measures (C2, v3)", () => {
+describe("missing measures", () => {
   const data = [
     { day: "2026-01-01", n: 1 },
     { day: "2026-01-02", n: null },
@@ -675,7 +675,7 @@ describe("missing measures (C2, v3)", () => {
   });
 });
 
-describe("heatmap non-numeric values (HM-03)", () => {
+describe("heatmap non-numeric values", () => {
   test("text and booleans are empty cells with a warning, not 0", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const rows = [
@@ -697,7 +697,7 @@ describe("heatmap non-numeric values (HM-03)", () => {
   });
 });
 
-describe("category values are never rewritten or re-sorted (X3)", () => {
+describe("category values are never rewritten or re-sorted", () => {
   test("numeric-looking strings keep their text and row order", () => {
     const n = normalizeChartData(
       [
@@ -767,7 +767,7 @@ describe("category values are never rewritten or re-sorted (X3)", () => {
   });
 });
 
-describe("seriesKey pivots long rows (C7)", () => {
+describe("seriesKey pivots long rows", () => {
   const rows = [
     { day: "2026-01-01", region: "east", revenue: 1 },
     { day: "2026-01-01", region: "west", revenue: 2 },

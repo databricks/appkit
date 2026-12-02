@@ -16,7 +16,7 @@ const rows = [
   { hour: 10, day: "Tue", orders: 7 },
 ];
 
-describe("heatmap keys (HM-02)", () => {
+describe("heatmap keys", () => {
   test("yKey used as the row dimension is reported", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const { getByRole } = render(
@@ -66,7 +66,7 @@ describe("heatmap keys (HM-02)", () => {
   });
 });
 
-describe("diverging heatmap (HM-04)", () => {
+describe("diverging heatmap", () => {
   test("the color scale is centred on zero", async () => {
     const { container } = render(
       <HeatmapChart
@@ -91,7 +91,7 @@ describe("diverging heatmap (HM-04)", () => {
   });
 });
 
-describe("heatmap P2 (HEATMAP-P2)", () => {
+describe("heatmap", () => {
   async function visualMap(container: HTMLElement) {
     return waitFor(() => {
       const o = chartOption<{

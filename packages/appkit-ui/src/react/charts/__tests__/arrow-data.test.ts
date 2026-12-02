@@ -19,7 +19,7 @@ import {
 
 // This file never calls ArrowClient.processArrowBuffer, like an app that
 // builds its own Table and passes it as `data`.
-describe("Arrow Table as data (X1)", () => {
+describe("Arrow Table as data", () => {
   test("category rows normalize without prior Arrow initialization", () => {
     const table = tableFromArrays({
       region: ["east", "west"],
@@ -59,7 +59,7 @@ describe("Arrow Table as data (X1)", () => {
   });
 });
 
-describe("one detection path for Arrow and JSON (C28)", () => {
+describe("one detection path for Arrow and JSON", () => {
   const cases: Record<string, unknown[]>[] = [
     { region: ["east", "west"], revenue: [1, 2] },
     { period: ["Q1", "Q2"], revenue: [1, 2] },

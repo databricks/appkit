@@ -13,7 +13,7 @@ afterAll(() => {
   process.env.TZ = originalTz;
 });
 
-describe("DATE strings west of UTC (C6)", () => {
+describe("DATE strings west of UTC", () => {
   test("a DATE is the same calendar day for the viewer", () => {
     const ts = toChronologicalValue("2026-01-01");
     expect(ts).not.toBeNull();
@@ -63,7 +63,7 @@ describe("DATE strings west of UTC (C6)", () => {
   });
 });
 
-describe("one timezone rule (X7)", () => {
+describe("one timezone rule", () => {
   test("a DATE and a zone-less DATE_TRUNC timestamp of the same day agree", () => {
     expect(toChronologicalValue("2026-01-01 00:00:00")).toBe(
       toChronologicalValue("2026-01-01"),
@@ -95,7 +95,7 @@ describe("one timezone rule (X7)", () => {
   });
 });
 
-describe("dates on category axes (C10)", () => {
+describe("dates on category axes", () => {
   test("JS Date objects are time values, not category strings", () => {
     const n = normalizeChartData(
       [

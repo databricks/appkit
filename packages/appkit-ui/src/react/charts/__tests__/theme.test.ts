@@ -829,7 +829,7 @@ describe("shared theme-change subscription", () => {
   });
 });
 
-describe("useResolvedColors (C23)", () => {
+describe("useResolvedColors", () => {
   const originalMatchMedia = window.matchMedia;
   beforeEach(() => {
     resetThemeCache();

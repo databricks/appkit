@@ -723,7 +723,7 @@ describe("buildRadarOption", () => {
     expect(opt.radar?.indicator.map((i) => i.max)).toEqual([50, 50, 50]);
   });
 
-  test("gives each spoke its own rim when metric scales differ (C20)", () => {
+  test("gives each spoke its own rim when metric scales differ", () => {
     const ctx = createBaseContext({
       xData: ["revenue", "nps", "uptime"],
       yDataMap: { value: [5400, 72, 0.99] },
@@ -1369,7 +1369,7 @@ describe("applySelectionEmphasis", () => {
   });
 });
 
-describe("xType value axis (C1)", () => {
+describe("xType value axis", () => {
   test("isValueX puts x on a value axis with [x, y] pairs", () => {
     const opt = buildCartesianOption({
       xData: [1, 2],
@@ -1397,7 +1397,7 @@ describe("xType value axis (C1)", () => {
   });
 });
 
-describe("connectNulls (C2)", () => {
+describe("connectNulls", () => {
   const base = {
     xData: ["a", "b", "c"],
     yDataMap: { y: [1, null, 3] },
@@ -1425,7 +1425,7 @@ describe("connectNulls (C2)", () => {
   });
 });
 
-describe("scatter missing values (SCAT-07)", () => {
+describe("scatter missing values", () => {
   test("a point is dropped when either value is missing or not a number", () => {
     const opt = buildCartesianOption({
       xData: [1, "", 3, 4, 5, "6"],
@@ -1447,7 +1447,7 @@ describe("scatter missing values (SCAT-07)", () => {
   });
 });
 
-describe("mergeChartOptions (C4)", () => {
+describe("mergeChartOptions", () => {
   const built = {
     xAxis: { type: "category", data: ["a", "b"], axisLabel: { color: "#111" } },
     yAxis: { type: "value" },
@@ -1503,7 +1503,7 @@ describe("mergeChartOptions (C4)", () => {
   });
 });
 
-describe("second scan: pie title (S2-16)", () => {
+describe("pie title", () => {
   const pie = (overrides: Partial<OptionBuilderContext> = {}) =>
     buildPieOption(
       {
@@ -1543,7 +1543,7 @@ describe("second scan: pie title (S2-16)", () => {
   });
 });
 
-describe("second scan: pie legend keeps the share (S2-17)", () => {
+describe("pie legend keeps the share", () => {
   const legend = (chartWidth: number) => {
     const option = buildPieOption(
       {
@@ -1594,7 +1594,7 @@ describe("second scan: pie legend keeps the share (S2-17)", () => {
   });
 });
 
-describe("second scan: pie slice labels (S2-18)", () => {
+describe("pie slice labels", () => {
   const pie = (v3: boolean, position = "outside") =>
     buildPieOption(
       {
@@ -1633,7 +1633,7 @@ describe("second scan: pie slice labels (S2-18)", () => {
   });
 });
 
-describe("second scan: donut centre text (S2-19)", () => {
+describe("donut centre text", () => {
   const titleText = (centerLabel: string) => {
     const option = buildPieOption(
       {
@@ -1709,7 +1709,7 @@ describe("second scan: donut centre text (S2-19)", () => {
   });
 });
 
-describe("second scan: radar metric names (S2-25)", () => {
+describe("radar metric names", () => {
   test("long names are cut to the name width in the formatter", () => {
     const name = "Net revenue retention across all enterprise accounts";
     const option = buildRadarOption({
@@ -1731,7 +1731,7 @@ describe("second scan: radar metric names (S2-25)", () => {
   });
 });
 
-describe("second scan: radar ring values (S2-26)", () => {
+describe("radar ring values", () => {
   const radar = (chartWidth: number, chartHeight: number) =>
     (
       buildRadarOption({

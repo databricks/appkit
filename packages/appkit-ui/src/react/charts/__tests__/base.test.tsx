@@ -340,7 +340,7 @@ describe("BaseChart sizing", () => {
   });
 });
 
-describe("unknown keys (C3)", () => {
+describe("unknown keys", () => {
   test("a yKey that is not in the rows shows an error with the available keys", () => {
     const errors: string[] = [];
     vi.mocked(console.error).mockImplementation((...args: unknown[]) => {
@@ -369,7 +369,7 @@ describe("unknown keys (C3)", () => {
   });
 });
 
-describe("date-only time axis (C6)", () => {
+describe("date-only time axis", () => {
   test("renders a DATE time axis without uncaught errors", async () => {
     const { container } = render(
       <BaseChart
@@ -388,7 +388,7 @@ describe("date-only time axis (C6)", () => {
   });
 });
 
-describe("repeated x values (C7)", () => {
+describe("repeated x values", () => {
   const longRows = [
     { day: "Mon", region: "east", revenue: 1 },
     { day: "Mon", region: "west", revenue: 2 },
@@ -424,7 +424,7 @@ describe("repeated x values (C7)", () => {
   });
 });
 
-describe("radar options (RAD-01)", () => {
+describe("radar options", () => {
   test("a partial radar option keeps the metric list and renders", async () => {
     const pageErrors: unknown[] = [];
     const onError = (e: ErrorEvent) => pageErrors.push(e.error);
@@ -460,7 +460,7 @@ describe("radar options (RAD-01)", () => {
   });
 });
 
-describe("updates after mount (C5)", () => {
+describe("updates after mount", () => {
   test("series removed from yKey leave the chart", async () => {
     const { container, rerender } = render(
       <BaseChart
@@ -568,7 +568,7 @@ describe("rebuilding the option keeps the reader's zoom and legend", () => {
   });
 });
 
-describe("scatter with text x (SCAT-02)", () => {
+describe("scatter with text x", () => {
   test("shows an error instead of an empty plot", () => {
     const errors: string[] = [];
     vi.mocked(console.error).mockImplementation((...args: unknown[]) => {
@@ -611,7 +611,7 @@ describe("scatter with text x (SCAT-02)", () => {
   });
 });
 
-describe("scatter over dates (SCAT-05)", () => {
+describe("scatter over dates", () => {
   test("plots DATE strings on a time axis", async () => {
     const { container } = render(
       <BaseChart
@@ -637,7 +637,7 @@ describe("scatter over dates (SCAT-05)", () => {
   });
 });
 
-describe("reference lines (C31)", () => {
+describe("reference lines", () => {
   test.each([
     ["line", undefined],
     ["bar", "horizontal"],
@@ -671,7 +671,7 @@ describe("reference lines (C31)", () => {
   );
 });
 
-describe("zoom (C32)", () => {
+describe("zoom", () => {
   test("adds inside and slider zoom along x without registration errors", async () => {
     const { container } = render(
       <BaseChart

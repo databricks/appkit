@@ -24,7 +24,7 @@ async function sparkOption(container: HTMLElement) {
   });
 }
 
-describe("sparkline (LINE-06)", () => {
+describe("sparkline", () => {
   test("no axes or legend, fitted y range, 48 px tall", async () => {
     const { container } = render(
       <LineChart
