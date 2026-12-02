@@ -675,12 +675,17 @@ function wrapCenterText(text: string, box: number): string {
     }
   }
   if (line) lines.push(line);
-  const shown = lines.slice(0, maxLines).map((l) => truncateLabel(l, perLine));
-  if (lines.length > maxLines) {
-    shown[maxLines - 1] =
-      `${truncateLabel(shown[maxLines - 1], perLine - 3)}...`;
-  }
-  return shown.join("\n");
+  // Each line is cut once: a word longer than a line, or the last line when
+  // text is left over, ends in a single "...".
+  const shown = lines.slice(0, maxLines);
+  return shown
+    .map((l, i) => {
+      const leftOver = i === shown.length - 1 && lines.length > maxLines;
+      return leftOver || l.length > perLine
+        ? `${l.slice(0, perLine - 3)}...`
+        : l;
+    })
+    .join("\n");
 }
 
 /**
