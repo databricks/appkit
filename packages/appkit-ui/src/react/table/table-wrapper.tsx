@@ -16,6 +16,8 @@ import type { Table as ArrowTable } from "apache-arrow";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { arrowRowsToObjects } from "@/js";
+
 import { useAnalyticsQuery } from "..";
 import type { ChartData, ChartDataInput } from "../charts/types";
 import { isArrowTable } from "../charts/types";
@@ -92,7 +94,7 @@ function RowsTable<TRaw, TProcessed>(
 
 function toRows<T>(data: ChartDataInput): T[] {
   return isArrowTable(data as ChartData)
-    ? Array.from(data as ArrowTable, (row) => ({ ...row.toJSON() }) as T)
+    ? (arrowRowsToObjects(data as ArrowTable) as T[])
     : (data as T[]);
 }
 

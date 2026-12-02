@@ -6,6 +6,7 @@ import {
   NAME_FIELD_PATTERNS,
 } from "../constants";
 import {
+  ARROW_TYPE_IDS,
   getArrowModule,
   getDecimalTypeId,
   getTypeIdSets,
@@ -405,6 +406,55 @@ const EMPTY_RESULT: {
   xData: [],
   yDataMap: {},
 };
+
+/**
+ * Arrow rows in the shape the JSON rows have: DECIMAL scaled to its value, DATE
+ * as `YYYY-MM-DD` (the UTC day Arrow stores) and TIMESTAMP as an ISO 8601
+ * instant. `row.toJSON()` keeps DECIMAL as its unscaled integer and DATE and
+ * TIMESTAMP as epoch milliseconds, so transformers and tables read them wrong.
+ *
+ * Note: assumes Arrow has been loaded (via processArrowBuffer or a Table).
+ */
+export function arrowRowsToObjects(table: Table): Record<string, unknown>[] {
+  const decimalType = getDecimalTypeId();
+  const scaled = table.schema.fields.flatMap((field) => {
+    const decType = field.type as { scale?: number };
+    const isDecimal = field.typeId === decimalType;
+    const isDate = field.typeId === ARROW_TYPE_IDS.Date;
+    const isTimestamp = field.typeId === ARROW_TYPE_IDS.Timestamp;
+    if (!isDecimal && !isDate && !isTimestamp) return [];
+    const divisor =
+      isDecimal && typeof decType.scale === "number"
+        ? 10 ** decType.scale
+        : undefined;
+    return [
+      {
+        name: field.name,
+        column: table.getChild(field.name),
+        divisor,
+        isDate,
+        isTimestamp,
+      },
+    ];
+  });
+  if (!scaled.length) return Array.from(table, (row) => ({ ...row.toJSON() }));
+
+  return Array.from(table, (row, i) => {
+    const json: Record<string, unknown> = { ...row.toJSON() };
+    for (const { name, column, divisor, isDate, isTimestamp } of scaled) {
+      const value = column?.get(i);
+      if (value === null || value === undefined) {
+        json[name] = null;
+      } else if (divisor !== undefined) {
+        json[name] = Number(value) / divisor;
+      } else if (typeof value === "number" && Number.isFinite(value)) {
+        const iso = new Date(value).toISOString();
+        json[name] = isDate ? iso.slice(0, 10) : isTimestamp ? iso : value;
+      }
+    }
+    return json;
+  });
+}
 
 /**
  * Extracts values from an Arrow Vector properly.
