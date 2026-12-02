@@ -26,6 +26,16 @@ describe("formatCell", () => {
     expect(formatCell(-12.5, "number")).toBe("-12.5");
   });
 
+  test("boolean cells read the text and numbers as well as booleans", () => {
+    expect(formatCell("false", "boolean")).toBe("false");
+    expect(formatCell("FALSE", "boolean")).toBe("false");
+    expect(formatCell("0", "boolean")).toBe("false");
+    expect(formatCell(0, "boolean")).toBe("false");
+    expect(formatCell("true", "boolean")).toBe("true");
+    expect(formatCell(1, "boolean")).toBe("true");
+    expect(formatCell(true, "boolean")).toBe("true");
+  });
+
   test("empty values are a dash, not 0", () => {
     expect(formatCell(null, "number")).toBe(EMPTY_CELL);
     expect(formatCell(undefined, "text")).toBe(EMPTY_CELL);
