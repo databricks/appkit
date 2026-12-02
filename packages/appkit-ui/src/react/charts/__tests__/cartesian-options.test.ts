@@ -538,3 +538,19 @@ describe("second scan: title width (S2-02)", () => {
     expect(title.textStyle.width).toBeUndefined();
   });
 });
+
+describe("second scan: room for the title (S2-03)", () => {
+  const top = (o: Option) => (o.grid as { top: unknown }).top;
+
+  test("a short chart reserves at least 44 px for the title", () => {
+    expect(top(cartesian({ title: "T", chartHeight: 200 }))).toBe(44);
+  });
+
+  test("a tall chart keeps 15% of the height", () => {
+    expect(top(cartesian({ title: "T", chartHeight: 400 }))).toBe(60);
+  });
+
+  test("without a measured height the old share is kept", () => {
+    expect(top(cartesian({ title: "T" }))).toBe("15%");
+  });
+});
