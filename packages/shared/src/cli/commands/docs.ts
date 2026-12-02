@@ -446,7 +446,10 @@ export function lookUp(
   const index = apiIndex(packageRoot);
 
   // Topics: `appkit docs charts` lists the chart pages; `appkit docs charts bar line` reads those charts.
-  const topic = TOPICS[names[0].toLowerCase()];
+  // An exact API name wins: `appkit docs Table` is the Table page, not the Tables topic.
+  const topic = index.has(names[0])
+    ? undefined
+    : TOPICS[names[0].toLowerCase()];
   if (topic) {
     const members = topic.members(index);
     const picked = names.slice(1);
