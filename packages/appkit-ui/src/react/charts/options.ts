@@ -165,6 +165,33 @@ function categoryXAxisLabel(
   };
 }
 
+/** Approximate width of a formatted date label ("2026-01-05"), in px. */
+const DATE_LABEL_WIDTH = 72;
+/** The same with a time of day ("2026-01-05 13:00"). */
+const DATE_TIME_LABEL_WIDTH = 110;
+
+/**
+ * Labels of bars over dates (a category axis of formatted dates). When the
+ * slots are narrower than a date, every nth label is drawn, upright, instead
+ * of 730 rotated labels forming a solid band. Dates that fit use the regular
+ * category label settings.
+ */
+function dateBarXAxisLabel(
+  ctx: OptionBuilderContext,
+  count: number,
+): Record<string, unknown> {
+  const regular = categoryXAxisLabel(ctx, count, 10);
+  if (!ctx.chartWidth || count === 0) return regular;
+  const labelWidth = ctx.xDateOnly ? DATE_LABEL_WIDTH : DATE_TIME_LABEL_WIDTH;
+  const slot = (ctx.chartWidth * PLOT_WIDTH_SHARE) / count;
+  if (slot >= labelWidth / 2) return regular;
+  return {
+    interval: Math.ceil(labelWidth / slot) - 1,
+    rotate: 0,
+    hideOverlap: true,
+  };
+}
+
 /** Width a category label along y (horizontal bars, heatmap rows) gets. */
 function categoryYLabelWidth(ctx: OptionBuilderContext): number {
   if (!ctx.chartWidth) return 100;
@@ -1402,7 +1429,7 @@ export function buildCartesianOption(
           ? { show: true }
           : isTimeBar
             ? {
-                ...categoryXAxisLabel(ctx, ctx.xData.length, 10),
+                ...dateBarXAxisLabel(ctx, ctx.xData.length),
                 formatter: dateLabel,
               }
             : categoryXAxisLabel(ctx, ctx.xData.length, 10),
