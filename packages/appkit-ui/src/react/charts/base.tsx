@@ -1,6 +1,6 @@
 // Type-only import: erased at compile time, does not pull the full echarts
 // bundle in. The `ECharts` type is used for the stored ECharts instance ref.
-import type { ECharts } from "echarts";
+import type { ECharts, EChartsOption } from "echarts";
 // Import the ESM core build, not `echarts-for-react/lib/core` (CJS). The package
 // has no `exports` map, so `/lib/core` resolves to the literal CommonJS file
 // whose default export is `module.exports`; under ESM default-import interop a
@@ -287,6 +287,41 @@ function toSparkline(opt: Record<string, unknown>): Record<string, unknown> {
 /** Colors in the categorical palette before they repeat. */
 const MAX_DISTINCT_COLORS = 8;
 
+/** A `datazoom` event: the range, or the batch of ranges when several zooms move together. */
+interface ZoomEvent {
+  start?: number;
+  end?: number;
+  batch?: { start?: number; end?: number }[];
+}
+
+/** The zoom range and legend selection the reader set on the chart. */
+interface ReaderState {
+  zoom?: { start: number; end: number };
+  legend?: Record<string, boolean>;
+}
+
+/**
+ * Carries the reader's zoom range and legend selection into a rebuilt option.
+ * Those components are replaced on update (so a removed series or legend entry
+ * leaves the chart), which would otherwise reset what the reader did.
+ */
+function keepReaderState(
+  option: EChartsOption,
+  state: ReaderState,
+): EChartsOption {
+  const { zoom, legend } = state;
+  const out = { ...option };
+  if (zoom && Array.isArray(option.dataZoom)) {
+    out.dataZoom = option.dataZoom.map((z) => ({ ...z, ...zoom }));
+  } else if (zoom && option.dataZoom) {
+    out.dataZoom = { ...option.dataZoom, ...zoom };
+  }
+  if (legend && option.legend && !Array.isArray(option.legend)) {
+    out.legend = { ...option.legend, selected: legend };
+  }
+  return out;
+}
+
 // ============================================================================
 // Bar Orientation
 // ============================================================================
@@ -549,6 +584,9 @@ export function BaseChart({
 
   // Store ECharts instance directly to avoid stale ref issues on unmount
   const echartsInstanceRef = useRef<ECharts | null>(null);
+
+  // The reader's zoom range and legend selection, re-applied to each rebuilt option (see keepReaderState).
+  const readerStateRef = useRef<ReaderState>({});
 
   // The chart's width, rounded to 10 px, so axis labels can be truncated to
   // the space they have. Unknown until mounted (and where ResizeObserver is
@@ -993,8 +1031,21 @@ export function BaseChart({
   // every render. This also avoids churn during frequently changing data such
   // as SSE ticks.
   const onEvents = useMemo(
-    () =>
-      interactive
+    () => ({
+      // Refs, not state: remembering the reader's zoom and legend must not re-render the chart.
+      datazoom: (params: unknown) => {
+        const { batch, ...range } = params as ZoomEvent;
+        const { start, end } = batch?.[0] ?? range;
+        if (start !== undefined && end !== undefined) {
+          readerStateRef.current.zoom = { start, end };
+        }
+      },
+      legendselectchanged: (params: unknown) => {
+        readerStateRef.current.legend = (
+          params as { selected: Record<string, boolean> }
+        ).selected;
+      },
+      ...(interactive
         ? {
             click: (params: unknown, instance: ECharts) => {
               const datum = mapToDatum(params, axisLabelsRef.current, instance);
@@ -1021,7 +1072,8 @@ export function BaseChart({
               }
             },
           }
-        : undefined,
+        : {}),
+    }),
     [interactive],
   );
 
@@ -1052,13 +1104,13 @@ export function BaseChart({
     <ReactEChartsCore
       ref={chartRefCallback}
       echarts={echarts}
-      option={option}
       style={sizeStyle}
       className={className}
       opts={{ renderer: "canvas" }}
-      // Replace the option on every update: in merge mode, series, legend
-      // entries and axes that the new option no longer has stay on the chart.
-      notMerge={true}
+      option={keepReaderState(option, readerStateRef.current)}
+      // Replace these on every update: merged in place, a removed series, legend
+      // entry, axis or zoom slider would stay on the chart.
+      replaceMerge={["series", "xAxis", "yAxis", "legend", "dataZoom"]}
       lazyUpdate={true}
       onEvents={onEvents}
     />
