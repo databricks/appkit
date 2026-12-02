@@ -52,7 +52,14 @@ export function inferColumnKind(values: readonly unknown[]): ColumnKind {
 }
 
 function formatNumber(value: unknown): string {
-  const text = typeof value === "string" ? value : String(value);
+  // A double's shortest text can carry float noise (12.333333333333334); 15
+  // significant digits is what a double holds. DECIMAL text is kept as written.
+  const text =
+    typeof value === "number"
+      ? String(Number(value.toPrecision(15)))
+      : typeof value === "string"
+        ? value
+        : String(value);
   const [whole, fraction] = text.replace(/^-/, "").split(".");
   // Four-digit integers (years, small counts) read better without a separator.
   const grouped =
