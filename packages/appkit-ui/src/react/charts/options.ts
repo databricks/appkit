@@ -1924,8 +1924,68 @@ export function mergeChartOptions(
   custom: ChartOptionsInput | undefined,
 ): Record<string, unknown> {
   if (!custom) return built;
-  if (typeof custom === "function") return custom(built);
-  return dropOverriddenItemRadius(deepMerge(built, custom), custom);
+  if (typeof custom === "function") return squareClippedBars(custom(built));
+  return squareClippedBars(
+    dropOverriddenItemRadius(deepMerge(built, custom), custom),
+  );
+}
+
+/** The first value axis of an option's `xAxis` or `yAxis`, if it has a type of value. */
+function valueAxisOf(axis: unknown): Record<string, unknown> | undefined {
+  const list = Array.isArray(axis) ? axis : [axis];
+  return list.find((a) => isPlainObject(a) && a.type === "value") as
+    | Record<string, unknown>
+    | undefined;
+}
+
+/**
+ * A bar cut off by a fixed axis `max` (or `min`) used to keep its rounded end
+ * at the clip edge, so 64, 76 and 88 under max 60 all looked like complete bars
+ * of 60. The end of a bar (or a stack segment) past a fixed bound is made
+ * square, which reads as "continues".
+ */
+function squareClippedBars(
+  option: Record<string, unknown>,
+): Record<string, unknown> {
+  if (!Array.isArray(option.series)) return option;
+  const horizontal = isPlainObject(option.yAxis)
+    ? option.yAxis.type === "category"
+    : false;
+  const axis = valueAxisOf(horizontal ? option.xAxis : option.yAxis);
+  const max = toFiniteNumber(axis?.max);
+  const min = toFiniteNumber(axis?.min);
+  if (max === null && min === null) return option;
+  // Running end of the positive and the negative side per stack and category.
+  const ends = new Map<string, number>();
+  let changed = false;
+  const series = option.series.map((s) => {
+    if (!isPlainObject(s) || s.type !== "bar" || !Array.isArray(s.data))
+      return s;
+    const data = s.data.map((item, i) => {
+      const n = barItemValue(item);
+      if (!n) return item;
+      const key = s.stack ? `${s.stack}|${i}|${n > 0 ? "+" : "-"}` : null;
+      const end = (key ? (ends.get(key) ?? 0) : 0) + n;
+      if (key) ends.set(key, end);
+      const clipped =
+        (max !== null && end > max && n > 0) ||
+        (min !== null && end < min && n < 0);
+      if (!clipped) return item;
+      changed = true;
+      const own: Record<string, unknown> = isPlainObject(item)
+        ? item
+        : { value: item };
+      return {
+        ...own,
+        itemStyle: {
+          ...(own.itemStyle as Record<string, unknown> | undefined),
+          borderRadius: [0, 0, 0, 0],
+        },
+      };
+    });
+    return { ...s, data };
+  });
+  return changed ? { ...option, series } : option;
 }
 
 /**
