@@ -1119,3 +1119,66 @@ describe("second scan: bar rounding (S2-28, S2-29, S2-33)", () => {
     expect(seriesRadius(merged.series[0])).toBe(0 as unknown as number[]);
   });
 });
+
+describe("second scan: bars clipped by the axis max (S2-34)", () => {
+  type Item =
+    | number
+    | { value: number; itemStyle?: { borderRadius?: number[] } };
+  const merged = (patch: Record<string, unknown>) =>
+    mergeChartOptions(
+      cartesian({ yFields: ["a"], yDataMap: { a: [40, 64, 88] } }),
+      patch,
+    ) as unknown as Option;
+  const radius = (o: Option, i: number) => {
+    const item = (o.series[0].data as Item[])[i];
+    return typeof item === "object" ? item.itemStyle?.borderRadius : undefined;
+  };
+
+  test("a bar past a fixed axis max gets a square end", () => {
+    const option = merged({ yAxis: { max: 60 } });
+    expect(radius(option, 0)).toBeUndefined();
+    expect(radius(option, 1)).toEqual([0, 0, 0, 0]);
+    expect(radius(option, 2)).toEqual([0, 0, 0, 0]);
+  });
+
+  test("without a fixed max every bar keeps its rounded end", () => {
+    const option = merged({});
+    expect(radius(option, 2)).toBeUndefined();
+  });
+
+  test("a stack segment that crosses the max is the square one", () => {
+    const built = cartesian({
+      stacked: true,
+      yFields: ["a", "b"],
+      xData: ["A"],
+      yDataMap: { a: [40], b: [40] },
+    });
+    const option = mergeChartOptions(built, {
+      yAxis: { max: 60 },
+    }) as unknown as Option;
+    const top = (option.series[1].data as Item[])[0];
+    expect(typeof top === "object" && top.itemStyle?.borderRadius).toEqual([
+      0, 0, 0, 0,
+    ]);
+  });
+
+  test("horizontal bars past the x axis max get a square end", () => {
+    const built = buildHorizontalBarOption(
+      {
+        xData: ["A"],
+        yDataMap: { a: [88] },
+        yFields: ["a"],
+        colors: ["#f00"],
+        showLegend: false,
+      },
+      false,
+    );
+    const option = mergeChartOptions(built, {
+      xAxis: { max: 60 },
+    }) as unknown as Option;
+    const item = (option.series[0].data as Item[])[0];
+    expect(typeof item === "object" && item.itemStyle?.borderRadius).toEqual([
+      0, 0, 0, 0,
+    ]);
+  });
+});
