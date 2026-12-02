@@ -133,6 +133,8 @@ const TITLE_BAND = 44;
 const PLOT_WIDTH_SHARE = 0.8;
 /** Narrowest slot an upright category label gets before labels rotate. */
 const MIN_UPRIGHT_LABEL_WIDTH = 48;
+/** Pitch a 45 degree category label needs, in px. */
+const ROTATED_LABEL_PITCH = 18;
 /** Width a rotated category label is truncated to. */
 const ROTATED_LABEL_WIDTH = 90;
 
@@ -158,7 +160,12 @@ function categoryXAxisLabel(
     return { interval: 0, width: Math.floor(slot - 8), overflow: "truncate" };
   }
   return {
-    interval: slot >= 14 ? 0 : "auto",
+    // "auto" does not know the rotation: draw every nth label, n from the
+    // pitch a 45 degree label needs.
+    interval:
+      slot >= ROTATED_LABEL_PITCH
+        ? 0
+        : Math.ceil(ROTATED_LABEL_PITCH / slot) - 1,
     // Rotated labels need about 17 px a slot: past that, thin them out.
     hideOverlap: true,
     rotate: 45,

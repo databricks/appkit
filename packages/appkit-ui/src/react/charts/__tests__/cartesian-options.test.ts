@@ -1182,3 +1182,17 @@ describe("second scan: bars clipped by the axis max (S2-34)", () => {
     ]);
   });
 });
+
+describe("second scan: rotated label interval (S2-05)", () => {
+  test("every nth rotated label is drawn, n from the slot width", () => {
+    const many = Array.from({ length: 100 }, (_, i) => `Category ${i}`);
+    const option = cartesian({
+      xData: many,
+      yDataMap: { a: many.map((_, i) => i) },
+      yFields: ["a"],
+      chartWidth: 600,
+    }) as unknown as { xAxis: { axisLabel: { interval: number } } };
+    // slot 4.8 px: 18 / 4.8 -> every 4th label.
+    expect(option.xAxis.axisLabel.interval).toBe(3);
+  });
+});
