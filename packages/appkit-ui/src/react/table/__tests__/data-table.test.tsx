@@ -256,6 +256,15 @@ describe("DataTable row events", () => {
   });
 });
 
+describe("DataTable numeric text sorting", () => {
+  test("a column of numeric text sorts by value, not as text", () => {
+    render(<DataTable data={[{ v: "10.5" }, { v: "9.25" }, { v: "100" }]} />);
+    fireEvent.click(screen.getByText("V").closest("button") as HTMLElement);
+    const cells = screen.getAllByRole("cell").map((c) => c.textContent);
+    expect(cells).toEqual(["9.25", "10.5", "100"]);
+  });
+});
+
 describe("DataTable maxHeight", () => {
   test("defaults to 600 px and can be changed", () => {
     const { container, rerender } = render(<DataTable data={[{ a: 1 }]} />);
