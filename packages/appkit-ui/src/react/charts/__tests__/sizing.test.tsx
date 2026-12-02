@@ -52,13 +52,21 @@ describe("className heights and v3 default height (C11)", () => {
     );
     const box = screen.getByTestId("w");
     expect(box.style.height).toBe("");
-    expect(box.style.minHeight).toBe("");
+    expect(box.style.minHeight).not.toBe("");
   });
 
-  test.each(["md:h-96", "size-80", "rounded h-[18rem] p-2"])(
-    "%s counts as a className height",
+  test.each([
+    "md:h-96",
+    "size-80",
+    "rounded h-[18rem] p-2",
+    "h-full",
+    "h-auto",
+  ])(
+    "%s is a className height: no inline height, but the minimum stays",
     (className) => {
-      expect(chartSizeStyle(undefined, { className })).toEqual({});
+      expect(chartSizeStyle(undefined, { className })).toEqual({
+        minHeight: CHART_MIN_HEIGHT,
+      });
     },
   );
 
