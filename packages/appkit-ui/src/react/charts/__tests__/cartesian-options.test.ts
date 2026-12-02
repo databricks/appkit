@@ -5,6 +5,7 @@ import {
   buildCartesianOption,
   buildHorizontalBarOption,
   type CartesianContext,
+  mergeChartOptions,
 } from "../options";
 
 type Series = Record<string, unknown>;
@@ -777,25 +778,25 @@ describe("second scan: labels of negative bars (S2-12)", () => {
       yFields: ["a"],
       yDataMap: { a: [5, -3, 0] },
     });
-    expect(data(option)).toEqual([
-      5,
-      { value: -3, label: { position: "bottom" } },
-      0,
-    ]);
+    expect(data(option)[1]).toMatchObject({
+      value: -3,
+      label: { position: "bottom" },
+    });
+    expect(data(option)[0]).toBe(5);
   });
 
-  test("without showValues the data is untouched", () => {
+  test("without showValues no label is set", () => {
     const option = cartesian({ yFields: ["a"], yDataMap: { a: [5, -3, 0] } });
-    expect(data(option)).toEqual([5, -3, 0]);
+    expect(data(option)[1]).not.toHaveProperty("label");
   });
 
-  test("stacked labels sit inside, data untouched", () => {
+  test("stacked labels sit inside, no label position per item", () => {
     const option = cartesian({
       showValues: true,
       stacked: true,
       yDataMap: { a: [5, -3, 0], b: [1, 2, 3] },
     });
-    expect(data(option)).toEqual([5, -3, 0]);
+    expect(data(option)[1]).not.toHaveProperty("label");
   });
 
   test("horizontal negative bars put the label on the left", () => {
@@ -810,7 +811,7 @@ describe("second scan: labels of negative bars (S2-12)", () => {
       },
       false,
     ) as unknown as { series: { data: unknown[] }[] };
-    expect(option.series[0].data[1]).toEqual({
+    expect(option.series[0].data[1]).toMatchObject({
       value: -4,
       label: { position: "left" },
     });
@@ -1024,5 +1025,97 @@ describe("second scan: stacked tooltip total (S2-32)", () => {
     ]);
     expect(html).toContain("Total: 1.4%");
     expect(html).not.toContain("1.4000000000000001");
+  });
+});
+
+describe("second scan: bar rounding (S2-28, S2-29, S2-33)", () => {
+  type Item =
+    | number
+    | { value: number; itemStyle?: { borderRadius?: number[] } };
+  const radius = (s: Series, i: number) => {
+    const item = (s.data as Item[])[i];
+    return typeof item === "object" ? item.itemStyle?.borderRadius : undefined;
+  };
+  const seriesRadius = (s: Series) =>
+    (s.itemStyle as { borderRadius: number[] }).borderRadius;
+
+  test("a stack rounds only its outermost segment", () => {
+    const option = cartesian({
+      stacked: true,
+      yFields: ["a", "b", "c"],
+      yDataMap: { a: [10, 10], b: [20, 0], c: [30, 5] },
+    });
+    // Series radius is square; the top segment of each column is rounded.
+    expect(option.series.map(seriesRadius)).toEqual([
+      [0, 0, 0, 0],
+      [0, 0, 0, 0],
+      [0, 0, 0, 0],
+    ]);
+    expect(radius(option.series[2], 0)).toEqual([4, 4, 0, 0]);
+    expect(radius(option.series[1], 0)).toBeUndefined();
+    expect(radius(option.series[0], 0)).toBeUndefined();
+  });
+
+  test("a zero or missing top segment hands the radius to the one below", () => {
+    const option = cartesian({
+      stacked: true,
+      yFields: ["a", "b", "c"],
+      yDataMap: { a: [10], b: [20], c: [0] },
+      xData: ["A"],
+    });
+    expect(radius(option.series[1], 0)).toEqual([4, 4, 0, 0]);
+    expect(radius(option.series[2], 0)).toBeUndefined();
+  });
+
+  test("a negative bar is rounded at its far end", () => {
+    const option = cartesian({
+      yFields: ["a"],
+      yDataMap: { a: [40, -25, 15] },
+    });
+    expect(seriesRadius(option.series[0])).toEqual([4, 4, 0, 0]);
+    expect(radius(option.series[0], 1)).toEqual([0, 0, 4, 4]);
+    expect(radius(option.series[0], 0)).toBeUndefined();
+  });
+
+  test("a mixed-sign stack rounds the outer end on each side", () => {
+    const option = cartesian({
+      stacked: true,
+      yFields: ["a", "b", "c"],
+      xData: ["A"],
+      yDataMap: { a: [10], b: [-5], c: [-7] },
+    });
+    expect(radius(option.series[0], 0)).toEqual([4, 4, 0, 0]);
+    expect(radius(option.series[1], 0)).toBeUndefined();
+    expect(radius(option.series[2], 0)).toEqual([0, 0, 4, 4]);
+  });
+
+  test("horizontal bars round the right end, or the left for negatives", () => {
+    const option = buildHorizontalBarOption(
+      {
+        xData: ["A", "B"],
+        yDataMap: { a: [4, -4], b: [3, 2] },
+        yFields: ["a", "b"],
+        colors: ["#f00", "#0f0"],
+        showLegend: true,
+      },
+      true,
+    ) as unknown as { series: Series[] };
+    expect(radius(option.series[1], 0)).toEqual([0, 4, 4, 0]);
+    expect(radius(option.series[0], 1)).toEqual([4, 0, 0, 4]);
+  });
+
+  test("an unstacked positive bar keeps the series radius", () => {
+    const option = cartesian();
+    expect(seriesRadius(option.series[0])).toEqual([4, 4, 0, 0]);
+    expect(option.series[0].data).toEqual([1, 2, 3]);
+  });
+
+  test("a series radius from options removes the per-item radii", () => {
+    const built = cartesian({ yFields: ["a"], yDataMap: { a: [4, -4] } });
+    const merged = mergeChartOptions(built, {
+      series: [{ itemStyle: { borderRadius: 0 } }],
+    }) as unknown as Option;
+    expect(radius(merged.series[0], 1)).toBeUndefined();
+    expect(seriesRadius(merged.series[0])).toBe(0 as unknown as number[]);
   });
 });
