@@ -264,9 +264,14 @@ function valueAxisLabel(
   field: string | undefined = ctx.yFields[0],
 ) {
   const formatter = ctx.axisValueFormatter ?? ctx.valueFormatter;
+  // A user valueFormatter prints full numbers ("$2,000,000"): ticks that
+  // would touch are hidden rather than run together.
   return formatter && field
-    ? { formatter: (value: string | number) => formatter(value, field) }
-    : {};
+    ? {
+        hideOverlap: true,
+        formatter: (value: string | number) => formatter(value, field),
+      }
+    : { hideOverlap: true };
 }
 
 // ============================================================================
