@@ -1154,6 +1154,9 @@ function scatterTooltip(ctx: OptionBuilderContext, xIsTime = false) {
   };
 }
 
+/** Room under a scatter plot's x ticks for the axis name, in px. */
+const SCATTER_X_NAME_BAND = 40;
+
 /** Largest |x| from which scatter x ticks are compacted. */
 const SCATTER_COMPACT_X_MIN = 10000;
 
@@ -1505,9 +1508,13 @@ export function buildCartesianOption(
         ? ctx.showLegend && hasMultipleSeries
           ? ZOOM_SLIDER_SIZE + 52
           : ZOOM_SLIDER_SIZE + 20
-        : ctx.showLegend && hasMultipleSeries
-          ? LEGEND_BAND
-          : "15%",
+        : ctx.v3 && isScatter && ctx.xField
+          ? // The x axis name sits between the ticks and the legend row.
+            (ctx.showLegend && hasMultipleSeries ? LEGEND_BAND : 0) +
+            SCATTER_X_NAME_BAND
+          : ctx.showLegend && hasMultipleSeries
+            ? LEGEND_BAND
+            : "15%",
       containLabel: true,
     },
     xAxis: {
