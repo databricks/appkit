@@ -4,6 +4,7 @@ import {
   createTimeSeriesData,
   escapeHtml,
   formatCompactNumber,
+  formatFullNumber,
   formatLabel,
   mapToDatum,
   sortTimeSeriesAscending,
@@ -623,5 +624,19 @@ describe("second scan: compact ticks keep small values (S2-27)", () => {
 
   test("a non-number is returned as it is", () => {
     expect(formatCompactNumber("n/a")).toBe("n/a");
+  });
+});
+
+describe("second scan: full tooltip values keep their digits (S2-31)", () => {
+  test("small values keep three significant digits", () => {
+    expect(formatFullNumber(0.012)).toBe("0.012");
+    expect(formatFullNumber(0.018)).toBe("0.018");
+    expect(formatFullNumber(0.123456)).toBe("0.123");
+  });
+
+  test("grouped values keep their decimals", () => {
+    expect(formatFullNumber(15234567.89)).toBe("15,234,567.89");
+    expect(formatFullNumber(0)).toBe("0");
+    expect(formatFullNumber("n/a")).toBe("n/a");
   });
 });

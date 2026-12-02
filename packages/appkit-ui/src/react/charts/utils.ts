@@ -458,6 +458,10 @@ const compactNumber = new Intl.NumberFormat(undefined, {
 const fullNumber = new Intl.NumberFormat(undefined, {
   maximumFractionDigits: 2,
 });
+/** Three significant digits, for values between -1 and 1 ("0.012", "0.018"). */
+const fullSmallNumber = new Intl.NumberFormat(undefined, {
+  maximumSignificantDigits: 3,
+});
 
 function formatNumberWith(format: Intl.NumberFormat) {
   return (value: string | number): string => {
@@ -486,5 +490,16 @@ export const formatCompactNumber = (value: string | number): string => {
   return formatNumberWith(compactNumber)(value);
 };
 
-/** `defaults="v3"` tooltips: the full value with grouping ("15,234,567.89"). */
-export const formatFullNumber = formatNumberWith(fullNumber);
+/**
+ * `defaults="v3"` tooltips: the full value with grouping ("15,234,567.89"),
+ * two decimals. A nonzero
+ * value between -1 and 1 keeps three significant digits, so 0.012 is not
+ * "0.01".
+ */
+export const formatFullNumber = (value: string | number): string => {
+  const n = typeof value === "number" ? value : Number(value);
+  if (value !== "" && Number.isFinite(n) && n !== 0 && Math.abs(n) < 1) {
+    return fullSmallNumber.format(n);
+  }
+  return formatNumberWith(fullNumber)(value);
+};
