@@ -157,6 +157,8 @@ function categoryXAxisLabel(
   }
   return {
     interval: slot >= 14 ? 0 : "auto",
+    // Rotated labels need about 17 px a slot: past that, thin them out.
+    hideOverlap: true,
     rotate: 45,
     width: ROTATED_LABEL_WIDTH,
     overflow: "truncate",
