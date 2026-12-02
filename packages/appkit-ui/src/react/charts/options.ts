@@ -1485,14 +1485,18 @@ export function buildCartesianOption(
       ...axisName(ctx, isScatter, "x", ctx.xField),
       ...mergeAxisLabel(
         ui,
-        isScatter || isValueX || isTimeAxis
-          ? { show: true }
-          : isTimeBar
-            ? {
-                ...dateBarXAxisLabel(ctx, ctx.xData.length),
-                formatter: dateLabel,
-              }
-            : categoryXAxisLabel(ctx, ctx.xData.length, 10),
+        isTimeAxis || isTimeScatter
+          ? // Bold month or year labels printed over the day labels next to
+            // them; ECharts drops the label that would overlap.
+            { show: true, hideOverlap: true }
+          : isScatter || isValueX
+            ? { show: true }
+            : isTimeBar
+              ? {
+                  ...dateBarXAxisLabel(ctx, ctx.xData.length),
+                  formatter: dateLabel,
+                }
+              : categoryXAxisLabel(ctx, ctx.xData.length, 10),
       ),
     },
     yAxis: rightFields.length
