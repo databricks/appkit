@@ -140,7 +140,10 @@ interface DataTableOptions {
   enableRowSelection?: boolean;
   /** Callback function to handle row selection changes (TanStack index map; prefer `onSelectionChange`) */
   onRowSelectionChange?: (rowSelection: RowSelectionState) => void;
-  /** Called with the selected rows themselves whenever the selection changes. Needs `enableRowSelection`. */
+  /**
+   * Called with the selected rows themselves whenever the selection changes. Needs `enableRowSelection`.
+   * Rows are selected by position, so a new `data` array clears the selection. Memoize `data` to keep it across renders.
+   */
   onSelectionChange?: (rows: any[]) => void;
   /** Called with the row when a row is clicked, or activated with Enter. Rows become focusable. */
   onRowClick?: (row: any) => void;
