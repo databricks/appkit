@@ -980,3 +980,25 @@ describe("second scan: scatter y axis name (S2-23)", () => {
     expect(scatter("churn", [1, 2]).grid.left).toBe(28);
   });
 });
+
+describe("second scan: value label formatter (S2-30)", () => {
+  const label = (o: Option) =>
+    o.series[0].label as { formatter: (p: { value: unknown }) => string };
+
+  test("labels use valueLabelFormatter before the tick formatter", () => {
+    const option = cartesian({
+      showValues: true,
+      axisValueFormatter: (v) => "tick " + v,
+      valueLabelFormatter: (v) => "label " + v,
+    });
+    expect(label(option).formatter({ value: 5 })).toBe("label 5");
+  });
+
+  test("without one, labels fall back to the tick formatter", () => {
+    const option = cartesian({
+      showValues: true,
+      axisValueFormatter: (v) => "tick " + v,
+    });
+    expect(label(option).formatter({ value: 5 })).toBe("tick 5");
+  });
+});

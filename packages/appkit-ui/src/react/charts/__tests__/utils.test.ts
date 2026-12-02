@@ -5,6 +5,7 @@ import {
   escapeHtml,
   formatCompactNumber,
   formatFullNumber,
+  formatLabelNumber,
   formatLabel,
   mapToDatum,
   sortTimeSeriesAscending,
@@ -638,5 +639,20 @@ describe("second scan: full tooltip values keep their digits (S2-31)", () => {
     expect(formatFullNumber(15234567.89)).toBe("15,234,567.89");
     expect(formatFullNumber(0)).toBe("0");
     expect(formatFullNumber("n/a")).toBe("n/a");
+  });
+});
+
+describe("second scan: value labels keep three significant digits (S2-30)", () => {
+  test("neighbouring values read differently", () => {
+    expect(formatLabelNumber(1249000)).toBe("1.25M");
+    expect(formatLabelNumber(1250000)).toBe("1.25M");
+    expect(formatLabelNumber(1349999)).toBe("1.35M");
+    expect(formatLabelNumber(82812)).toBe("82.8K");
+  });
+
+  test("quarters and small values are not rounded to one decimal", () => {
+    expect(formatLabelNumber(0.25)).toBe("0.25");
+    expect(formatLabelNumber(0.012)).toBe("0.012");
+    expect(formatLabelNumber(-999999)).toBe("-1M");
   });
 });

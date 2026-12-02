@@ -472,6 +472,18 @@ function formatNumberWith(format: Intl.NumberFormat) {
   };
 }
 
+const labelNumber = new Intl.NumberFormat(undefined, {
+  notation: "compact",
+  maximumSignificantDigits: 3,
+});
+
+/**
+ * `defaults="v3"` value labels (`showValues`): compact with three significant
+ * digits ("1.25M", "82.8K", "0.25"). Ticks round to one decimal, which made
+ * 1,249,000 and 1,250,000 read "1.2M" and "1.3M" and 0.25 read "0.3".
+ */
+export const formatLabelNumber = formatNumberWith(labelNumber);
+
 /** Two significant digits, for values between -1 and 1 ("0.012", "0.04"). */
 const smallNumber = new Intl.NumberFormat(undefined, {
   maximumSignificantDigits: 2,
