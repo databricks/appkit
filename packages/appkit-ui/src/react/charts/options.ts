@@ -861,7 +861,10 @@ export function buildHorizontalBarOption(
           name: formatLabel(key),
           type: own === "area" ? "line" : own,
           ...(config?.axis === "right" ? { xAxisIndex: 1 } : {}),
-          data: ctx.yDataMap[key],
+          data:
+            ownLineLike || stacked
+              ? ctx.yDataMap[key]
+              : withSignedLabels(ctx, ctx.yDataMap[key], "left"),
           stack:
             stacked && !ownLineLike
               ? ctx.seriesConfig
@@ -1167,6 +1170,24 @@ function valueLabelLayout(
   shown: boolean,
 ): Record<string, unknown> {
   return ctx.showValues && shown ? { labelLayout: { hideOverlap: true } } : {};
+}
+
+/**
+ * Bar data where a negative value's label sits at its far end (`below`), not
+ * on the zero line where it lands on the neighbouring bar's label. Stacked
+ * labels sit inside their segment and need no change.
+ */
+function withSignedLabels(
+  ctx: OptionBuilderContext,
+  data: ChartValue[],
+  below: "bottom" | "left",
+): ChartValue[] {
+  if (!ctx.showValues) return data;
+  return data.map((value) =>
+    toFiniteNumber(value) !== null && (toFiniteNumber(value) as number) < 0
+      ? ({ value, label: { position: below } } as unknown as ChartValue)
+      : value,
+  );
 }
 
 /** Height (or width, on horizontal bars) of the zoom slider, in px. */
@@ -1478,7 +1499,9 @@ export function buildCartesianOption(
             ? ctx.xData.map((x, i) => [x, ctx.yDataMap[key][i]])
             : isTimeAxis
               ? createTimeSeriesData(ctx.xData, ctx.yDataMap[key])
-              : ctx.yDataMap[key],
+              : own === "bar" && !stacked
+                ? withSignedLabels(ctx, ctx.yDataMap[key], "bottom")
+                : ctx.yDataMap[key],
         smooth: ownLineLike ? smooth : undefined,
         connectNulls: ownLineLike && ctx.connectNulls ? true : undefined,
         // A series with one point has no line to draw: show its symbol.
