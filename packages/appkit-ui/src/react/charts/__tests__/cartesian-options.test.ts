@@ -627,3 +627,26 @@ describe("second scan: reference line labels (S2-06)", () => {
     expect(positions(option)).toEqual([undefined, undefined]);
   });
 });
+
+describe("second scan: unlabelled reference line format (S2-07)", () => {
+  type MarkLine = { data: { label: { formatter: string } }[] };
+  const formatted = (o: Option) =>
+    (o.series[0].markLine as MarkLine).data[0].label.formatter;
+
+  test("a line without a label uses the axis format, not the tooltip format", () => {
+    const option = cartesian({
+      referenceLines: [{ value: 30000000 }],
+      valueFormatter: (v) => "full " + v,
+      axisValueFormatter: (v) => "short " + v,
+    });
+    expect(formatted(option)).toBe("short 30000000");
+  });
+
+  test("a user valueFormatter still applies when there is no axis format", () => {
+    const option = cartesian({
+      referenceLines: [{ value: 5 }],
+      valueFormatter: (v) => "#" + v,
+    });
+    expect(formatted(option)).toBe("#5");
+  });
+});

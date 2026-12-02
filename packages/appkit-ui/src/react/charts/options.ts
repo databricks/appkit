@@ -1141,7 +1141,9 @@ function referenceMarkLine(
   if (!lines?.length) return undefined;
   const ui = ctx.ui ?? FALLBACK_UI_TOKENS;
   const field = ctx.yFields[0] ?? "";
-  const format = ctx.valueFormatter ?? ctx.axisValueFormatter;
+  // The axis format, so an unlabelled line reads like the ticks ("30M"), not
+  // like the full-value tooltip ("30,000,000").
+  const format = ctx.axisValueFormatter ?? ctx.valueFormatter;
   return {
     silent: true,
     symbol: "none",
