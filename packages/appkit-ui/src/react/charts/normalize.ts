@@ -1,7 +1,7 @@
 import type { Table } from "apache-arrow";
 
 import { ArrowClient } from "@/js";
-import { getTypeIdSets } from "@/js/arrow/lazy-arrow";
+import { ARROW_TYPE_IDS, getTypeIdSets } from "@/js/arrow/lazy-arrow";
 
 import { METADATA_DATE_PATTERNS, NAME_FIELD_PATTERNS } from "./constants";
 import type {
@@ -623,6 +623,26 @@ function sortByXAxis(
   };
 }
 
+/** A DATE column: Arrow stores each day as UTC midnight, so it names a day and not an instant. */
+function isArrowDateField(table: Table, key: string): boolean {
+  const field = table.schema.fields.find((f) => f.name === key);
+  return field?.typeId === ARROW_TYPE_IDS.Date;
+}
+
+/**
+ * The local midnight of the day a DATE value names. UTC midnight is the
+ * previous evening west of UTC, so the day is read from its UTC fields, as
+ * toChronologicalValue reads DATE strings.
+ */
+function utcDayToLocalMidnight(ms: number): number {
+  const d = new Date(ms);
+  return new Date(
+    d.getUTCFullYear(),
+    d.getUTCMonth(),
+    d.getUTCDate(),
+  ).getTime();
+}
+
 function isArrowTemporalField(table: Table, key: string): boolean {
   const field = table.schema.fields.find((f) => f.name === key);
   if (!field) return false;
@@ -698,6 +718,11 @@ export function normalizeChartData(
     const chartType = xAxisType === "time" ? "timeseries" : "categorical";
 
     let xData = arrowXValues(rawXData);
+    if (isArrowDateField(table, resolvedXKey)) {
+      xData = xData.map((x) =>
+        typeof x === "number" ? utcDayToLocalMidnight(x) : x,
+      );
+    }
     let yDataMap: Record<string, ChartValue[]> = {};
     for (const key of resolvedYKeys) {
       yDataMap[key] = toChartArray(rawYDataMap[key] ?? [], keepNulls);
@@ -720,7 +745,8 @@ export function normalizeChartData(
       yFields: resolvedYKeys,
       chartType,
       xAxisType,
-      xDateOnly: chartType === "timeseries" && isDateOnlyColumn(rawXData),
+      xDateOnly:
+        chartType === "timeseries" && isArrowDateField(table, resolvedXKey),
     };
   }
 

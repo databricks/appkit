@@ -1,4 +1,12 @@
-import { Type, tableFromArrays } from "apache-arrow";
+import {
+  DateDay,
+  Float64,
+  makeVector,
+  Table,
+  Type,
+  tableFromArrays,
+  vectorFromArray,
+} from "apache-arrow";
 import { describe, expect, test } from "vitest";
 
 import { ARROW_TYPE_IDS } from "@/js/arrow/lazy-arrow";
@@ -97,6 +105,23 @@ describe("one detection path for Arrow and JSON (C28)", () => {
 });
 
 describe("Arrow x columns: DATE days and null labels", () => {
+  test("a DATE x column is a date-only time axis at local midnight", () => {
+    const table = new Table({
+      day: makeVector({
+        type: new DateDay(),
+        data: new Int32Array([20454, 20455]),
+      }),
+      revenue: vectorFromArray([1, 2], new Float64()),
+    });
+    const n = normalizeChartData(table, "day", "revenue");
+    expect(n.chartType).toBe("timeseries");
+    expect(n.xDateOnly).toBe(true);
+    expect(n.xData).toEqual([
+      new Date(2026, 0, 1).getTime(),
+      new Date(2026, 0, 2).getTime(),
+    ]);
+  });
+
   test("a null x is labelled (null), not 0", () => {
     const table = tableFromArrays({
       region: ["east", null],
