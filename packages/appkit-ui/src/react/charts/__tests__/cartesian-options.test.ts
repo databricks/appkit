@@ -816,3 +816,33 @@ describe("second scan: labels of negative bars (S2-12)", () => {
     });
   });
 });
+
+describe("second scan: value labels at the right edge (S2-13)", () => {
+  const grid = (showValues: boolean, stacked = false) =>
+    (
+      buildHorizontalBarOption(
+        {
+          xData: ["A", "B"],
+          yDataMap: { v: [7450000, 12] },
+          yFields: ["v"],
+          colors: ["#f00"],
+          showLegend: false,
+          showValues,
+          valueFormatter: (v) => "$" + Number(v).toLocaleString("en-US"),
+        },
+        stacked,
+      ) as unknown as { grid: { right: number } }
+    ).grid;
+
+  test("the right margin fits the widest label", () => {
+    expect(grid(true).right).toBe("$7,450,000".length * 7 + 8);
+  });
+
+  test("without showValues the margin is 24", () => {
+    expect(grid(false).right).toBe(24);
+  });
+
+  test("stacked labels sit inside, margin stays 24", () => {
+    expect(grid(true, true).right).toBe(24);
+  });
+});

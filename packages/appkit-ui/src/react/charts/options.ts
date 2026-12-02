@@ -802,7 +802,9 @@ export function buildHorizontalBarOption(
     // fixed 20% left and 5% bottom clipped long labels and the value ticks.
     grid: {
       left: 8,
-      right: ctx.zoom ? 24 + ZOOM_SLIDER_SIZE + 8 : 24,
+      right:
+        Math.max(24, stacked ? 0 : valueLabelWidth(ctx)) +
+        (ctx.zoom ? ZOOM_SLIDER_SIZE + 8 : 0),
       top: (ctx.title ? TITLE_BAND : 12) + (topFields.length ? 12 : 0),
       bottom: ctx.showLegend && hasMultipleSeries ? 40 : 8,
       containLabel: true,
@@ -1188,6 +1190,28 @@ function withSignedLabels(
       ? ({ value, label: { position: below } } as unknown as ChartValue)
       : value,
   );
+}
+
+/** Approximate width of one character of a value label, in px. */
+const VALUE_LABEL_CHAR_WIDTH = 7;
+
+/**
+ * Width the widest value label of the unstacked bars needs, so the label of
+ * the longest horizontal bar does not run off the canvas (`containLabel` does
+ * not count series labels).
+ */
+function valueLabelWidth(ctx: OptionBuilderContext): number {
+  if (!ctx.showValues) return 0;
+  const format = ctx.axisValueFormatter ?? ctx.valueFormatter;
+  let chars = 0;
+  for (const field of ctx.yFields) {
+    for (const value of ctx.yDataMap[field] ?? []) {
+      if (value === null || value === "") continue;
+      const text = format ? format(value, field) : String(value);
+      chars = Math.max(chars, text.length);
+    }
+  }
+  return chars * VALUE_LABEL_CHAR_WIDTH + 8;
 }
 
 /** Height (or width, on horizontal bars) of the zoom slider, in px. */
