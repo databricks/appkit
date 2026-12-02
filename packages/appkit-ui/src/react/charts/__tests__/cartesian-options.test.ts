@@ -504,6 +504,16 @@ describe("second scan: reference lines widen the value axis (S2-01)", () => {
     expect(yAxis(inside).min?.({ min: 5, max: 98 })).toBeUndefined();
   });
 
+  test("a line just under a positive data minimum keeps its place in the axis", () => {
+    const option = cartesian({
+      chartType: "scatter",
+      referenceLines: [{ value: 7.9 }],
+    });
+    const min = yAxis(option).min?.({ min: 8, max: 8.5 });
+    expect(min).toBeDefined();
+    expect(min as number).toBeLessThanOrEqual(7.9);
+  });
+
   test("without reference lines the axis has no min or max", () => {
     expect(yAxis(cartesian()).max).toBeUndefined();
   });
