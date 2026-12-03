@@ -45,20 +45,14 @@ function isNumericValue(value: unknown): boolean {
   return false;
 }
 
-/**
- * Chart types whose x axis is numeric when its values look like numbers, even
- * as strings (SQL JSON results send numbers as strings).
- */
+// SQL JSON results send numbers as strings, so these still sort number-like x.
 const SORTS_NUMBER_LIKE_STRINGS = new Set<ChartType>([
   "line",
   "area",
   "scatter",
 ]);
 
-/**
- * Decides whether x is a numeric axis to sort. Category charts (bar, pie,
- * radar) need real numbers, so codes like "02" keep their text and order.
- */
+/** Category charts sort x only when it holds real numbers, so "02" keeps its text. */
 function isNumericXAxis(
   xData: (string | number)[],
   chartType?: ChartType,

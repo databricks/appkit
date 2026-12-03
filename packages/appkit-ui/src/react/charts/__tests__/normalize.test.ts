@@ -336,10 +336,6 @@ describe("normalizeChartData", () => {
     });
   });
 
-  // Codes, years used as labels and zero-padded IDs are labels: a category
-  // chart must show them as given, in the data's order. Line, area and scatter
-  // still sort number-like strings, because SQL JSON results send numbers as
-  // strings.
   describe("number-like x values by chart type", () => {
     const codes = [
       { code: "10", value: 1 },
