@@ -7,7 +7,12 @@ import { chartSizeStyle } from "./constants";
 import { EmptyState } from "./empty";
 import { ErrorState } from "./error";
 import { LoadingSkeleton, ResourceWaitingPlaceholder } from "./loading";
-import type { ChartData, ChartDefaults, DataFormat } from "./types";
+import type {
+  ChartData,
+  ChartDefaults,
+  ChartTransformer,
+  DataFormat,
+} from "./types";
 import { isArrowTable } from "./types";
 
 const WAREHOUSE_ERROR_STATES = new Set(["DELETED", "DELETING"]);
@@ -70,8 +75,13 @@ interface ChartWrapperQueryProps {
   parameters?: Record<string, unknown>;
   /** Data format preference */
   format?: DataFormat;
-  /** Transform data after fetching */
+  /**
+   * Transform the raw Arrow Table or rows after fetching.
+   * @deprecated Use `transformRows`. When both are provided, `transformRows` takes precedence.
+   */
   transformer?: <T>(data: T) => T;
+  /** Reshape fetched rows, including Arrow results. Takes precedence over `transformer`. */
+  transformRows?: ChartTransformer;
   /** Direct data - not used in query mode */
   data?: never;
   loading?: never;
@@ -119,6 +129,7 @@ function QueryModeContent({
   parameters,
   format,
   transformer,
+  transformRows,
   height,
   className,
   ariaLabel,
@@ -132,6 +143,7 @@ function QueryModeContent({
     parameters,
     format,
     transformer,
+    transformRows,
   });
 
   if (isWarehouseWaiting(loading, data, warehouseStatus)) {
@@ -302,6 +314,7 @@ export function ChartWrapper(props: ChartWrapperProps) {
         parameters={props.parameters}
         format={props.format}
         transformer={props.transformer}
+        transformRows={props.transformRows}
         height={height}
         className={className}
         ariaLabel={ariaLabel}

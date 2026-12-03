@@ -1,11 +1,16 @@
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 
+import { useAnalyticsQuery } from "../../hooks/use-analytics-query";
 import { AreaChart } from "../area";
 import { BarChart } from "../bar";
 import { LineChart } from "../line";
 import { RadarChart } from "../radar";
 import { chartOption, installEChartsEnv } from "./helpers/echarts-env";
+
+vi.mock("../../hooks/use-analytics-query", () => ({
+  useAnalyticsQuery: vi.fn(),
+}));
 
 beforeAll(installEChartsEnv);
 afterEach(() => {
@@ -33,6 +38,69 @@ describe("chart-specific props", () => {
     expect(warn.mock.calls.some((c) => String(c[0]).includes("ignores"))).toBe(
       false,
     );
+  });
+
+  test.each([
+    ["LineChart", LineChart],
+    ["AreaChart", AreaChart],
+  ] as const)(
+    "%s preserves deprecated horizontal orientation",
+    async (_name, Chart) => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const { container } = render(
+        <Chart
+          data={rows}
+          xKey="month"
+          yKey="revenue"
+          orientation="horizontal"
+        />,
+      );
+      await waitFor(() => expect(chartOption(container)).toBeDefined());
+      const option = chartOption<{
+        series: { type: string }[];
+        xAxis: { type: string }[];
+        yAxis: { type: string }[];
+      }>(container);
+      expect(option?.series[0].type).toBe("bar");
+      expect(option?.xAxis[0].type).toBe("value");
+      expect(option?.yAxis[0].type).toBe("category");
+      expect(
+        warn.mock.calls.some((c) =>
+          String(c[0]).includes("ignores `orientation`"),
+        ),
+      ).toBe(false);
+    },
+  );
+
+  test("query chart forwards transformRows to the data hook", async () => {
+    vi.mocked(useAnalyticsQuery).mockReturnValue({
+      data: rows,
+      loading: false,
+      error: null,
+      errorCode: null,
+      warehouseStatus: null,
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const transformRows = vi.fn((input: Record<string, unknown>[]) =>
+      input.slice(1),
+    );
+    const { container } = render(
+      <LineChart
+        queryKey="revenue"
+        xKey="month"
+        yKey="revenue"
+        transformRows={transformRows}
+      />,
+    );
+    await waitFor(() => expect(chartOption(container)).toBeDefined());
+    expect(transformRows).toHaveBeenCalledWith(rows);
+    const option = chartOption<{ xAxis: { data: string[] }[] }>(container);
+    expect(option?.xAxis[0].data).toEqual(["Feb"]);
+    expect(
+      warn.mock.calls.some((c) =>
+        String(c[0]).includes("ignores `transformRows`"),
+      ),
+    ).toBe(false);
   });
 
   test("a prop the chart type ignores warns in development", () => {

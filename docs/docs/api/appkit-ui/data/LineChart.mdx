@@ -68,7 +68,8 @@ the UI is built first; add `loading` and `error` so the chart shows those states
 | `queryKey` | `string` |  | - | Analytics query key registered with analytics plugin |
 | `parameters` | `Record<string, unknown>` |  | - | Query parameters passed to the analytics endpoint |
 | `format` | `"auto" \| "json_array" \| "arrow_stream" \| "json" \| "arrow"` |  | `"auto"` | Data format to use - "json_array": Use JSON format (smaller payloads, simpler) - "arrow_stream": Use Arrow format (faster for large datasets) - "auto": Automatically select based on expected data size |
-| `transformer` | `(<T>(data: T) => T)` |  | - | Transform raw data before rendering |
+| `transformer` | `(<T>(data: T) => T)` |  | - | Transform the raw Arrow Table or rows before rendering. @deprecated Use `transformRows`. When both are provided, `transformRows` takes precedence. |
+| `transformRows` | `ChartTransformer` |  | - | Reshape fetched rows before rendering. Arrow results arrive as rows too (DECIMAL scaled, DATE as YYYY-MM-DD, TIMESTAMP as an ISO string). Takes precedence over `transformer` when both are provided. |
 | `data` | `ChartDataInput` |  | - | Arrow Table or an array of row objects (interfaces and `as const` arrays too). |
 | `loading` | `boolean` |  | - | Show the loading state instead of the chart, in the chart's box. Use it while the rows are being fetched (`data=&#123;rows ?? []&#125; loading=&#123;!rows&#125;`). |
 | `error` | `string \| Error \| null` |  | - | Show this error instead of the chart, in the chart's box. |
@@ -89,7 +90,7 @@ the UI is built first; add `loading` and `error` so the chart shows those states
 | `valueFormatter` | `ChartValueFormatter` |  | - | `(value: string \| number, field: string) =&gt; string`. Formats measure values in the chart's built-in value axes, tooltips, and value labels. `field` is the corresponding `yKey`, so one formatter can select a different format for each series. |
 | `onDataClick` | `((datum: ChartClickDatum) => void)` |  | - | Pointer-only: charts render to &lt;canvas&gt;, so this does not fire for keyboard users. Provide a keyboard-accessible equivalent (e.g. a table row action) for the same action. |
 | `selected` | `string \| string[]` |  | - | Controlled selection by category name. Matching data element(s) render at full prominence while the rest are dimmed. Drive it from your own state to reflect a cross-filter or selection. Categorical charts (bar, pie/donut) show emphasis; other chart types ignore it. |
-| `orientation` | `"horizontal" \| "vertical"` |  | `"vertical"` | Chart orientation |
+| `orientation` | `"horizontal" \| "vertical"` |  | `"vertical"` | Chart orientation. Horizontal orientation renders bars. @deprecated Use BarChart for horizontal bars. |
 | `sparkline` | `boolean` |  | - | A KPI-tile sparkline: no axes, legend or margins, the y range fitted to the data, a gap at missing values, and a dot when there is one point. Height defaults to 48 px. |
 | `symbolSize` | `number` |  | `8` | Size of the data point symbols |
 | `showSymbol` | `boolean` |  | `false` | Show data point symbols |

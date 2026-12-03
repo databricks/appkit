@@ -114,6 +114,7 @@ export type {
   ChartReferenceLine,
   ChartSeriesConfig,
   ChartRow,
+  ChartTransformer,
   ChartType,
   ChartUITokens,
   ChartValueFormatter,

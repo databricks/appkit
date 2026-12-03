@@ -50,6 +50,9 @@ export type ChartData = Table | Record<string, unknown>[];
 /** One row of chart data (indexable, to type plain data modules). */
 export type ChartRow = Record<string, unknown>;
 
+/** Reshapes query rows before the chart reads them. Arrow results are passed as rows. */
+export type ChartTransformer = (rows: ChartRow[]) => ChartRow[];
+
 /** A chart's `data`: an Arrow Table, or rows (interfaces and `as const` arrays too). */
 export type ChartDataInput = Table | readonly object[];
 
@@ -249,8 +252,17 @@ export interface QueryProps extends ChartBaseProps {
    * @default "auto"
    */
   format?: DataFormat;
-  /** Transform raw data before rendering */
+  /**
+   * Transform the raw Arrow Table or rows before rendering.
+   * @deprecated Use `transformRows`. When both are provided, `transformRows` takes precedence.
+   */
   transformer?: <T>(data: T) => T;
+  /**
+   * Reshape fetched rows before rendering. Arrow results arrive as rows too
+   * (DECIMAL scaled, DATE as YYYY-MM-DD, TIMESTAMP as an ISO string).
+   * Takes precedence over `transformer` when both are provided.
+   */
+  transformRows?: ChartTransformer;
   // Discriminator: cannot use direct data with query
   data?: never;
   loading?: never;
@@ -358,7 +370,11 @@ export interface BarChartSpecificProps
 /** Props specific to line charts */
 export interface LineChartSpecificProps
   extends ReferenceLineProps, ZoomProps, ComboProps {
-  /** Chart orientation @default "vertical" */
+  /**
+   * Chart orientation. Horizontal orientation renders bars.
+   * @deprecated Use BarChart for horizontal bars.
+   * @default "vertical"
+   */
   orientation?: Orientation;
   /**
    * A KPI-tile sparkline: no axes, legend or margins, the y range fitted to
@@ -382,7 +398,11 @@ export interface LineChartSpecificProps
 /** Props specific to area charts */
 export interface AreaChartSpecificProps
   extends ReferenceLineProps, ZoomProps, ComboProps {
-  /** Chart orientation @default "vertical" */
+  /**
+   * Chart orientation. Horizontal orientation renders bars.
+   * @deprecated Use BarChart for horizontal bars.
+   * @default "vertical"
+   */
   orientation?: Orientation;
   /**
    * A KPI-tile sparkline: no axes, legend or margins, the y range fitted to
