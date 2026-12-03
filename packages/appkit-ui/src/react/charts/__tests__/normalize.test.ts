@@ -1,4 +1,7 @@
+import { tableFromArrays } from "apache-arrow";
 import { describe, expect, test } from "vitest";
+
+import { initializeTypeIdSets } from "@/js/arrow";
 
 import { normalizeChartData, normalizeHeatmapData } from "../normalize";
 
@@ -425,6 +428,25 @@ describe("normalizeChartData", () => {
         expect(result.yDataMap.value).toEqual([3, 2, 1]);
       },
     );
+
+    test("bar with an Arrow string column keeps string categories, in data order", async () => {
+      await initializeTypeIdSets();
+      const table = tableFromArrays({
+        code: ["10", "9", "02"],
+        value: Float64Array.from([1, 2, 3]),
+      });
+
+      const result = normalizeChartData(
+        table,
+        "code",
+        "value",
+        undefined,
+        "bar",
+      );
+
+      expect(result.xData).toEqual(["10", "9", "02"]);
+      expect(result.yDataMap.value).toEqual([1, 2, 3]);
+    });
   });
 });
 
