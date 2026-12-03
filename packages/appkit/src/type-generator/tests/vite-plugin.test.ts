@@ -477,6 +477,7 @@ describe("appKitTypesPlugin — single-flight generate", () => {
       for (const file of [
         path.join(process.cwd(), "config", "queries", "notes.txt"),
         path.join(process.cwd(), "config", "queries", "definitions.json"),
+        path.join(process.cwd(), "config", "queries-old", "q.sql"),
         path.join(
           process.cwd(),
           "config",
@@ -914,5 +915,29 @@ describe("appKitTypesPlugin — background warehouse watch", () => {
     wait.resolve();
     await flush();
     expect(mocks.generateFromEntryPoint).toHaveBeenCalledTimes(1);
+  });
+
+  test("does not start a stopped warehouse when the dev server closed during the status check", async () => {
+    process.env.NODE_ENV = "development";
+    const status = deferred();
+    mocks.getWarehouseState.mockReturnValue(
+      status.promise.then(() => "STOPPED" as WarehouseState),
+    );
+
+    const plugin = makeConfiguredPlugin();
+    const { server, watcher, httpServer } = makeFakeServer();
+    getHook<ConfigureServerHook>(plugin, "configureServer")(server);
+
+    watcher.emit("add", path.join(process.cwd(), "config", "queries", "q.sql"));
+    await flush();
+    expect(mocks.getWarehouseState).toHaveBeenCalledTimes(1);
+
+    // Starting a warehouse costs money; nobody is waiting for types anymore.
+    httpServer.emit("close");
+    status.resolve();
+    await flush();
+
+    expect(mocks.startWarehouse).not.toHaveBeenCalled();
+    expect(mocks.waitUntilRunning).not.toHaveBeenCalled();
   });
 });

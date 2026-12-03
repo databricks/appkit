@@ -298,6 +298,8 @@ export function appKitTypesPlugin(options?: AppKitTypesPluginOptions): Plugin {
       try {
         const client = createTypegenWorkspaceClient();
         const state = await getWarehouseState(client, warehouseId);
+        // Closed or superseded while the status request was in flight.
+        if (signal.aborted) return;
 
         // A deleted/deleting warehouse can't be started and blocking typegen
         // would treat it as fatal — leave the degraded types and stop. Every
@@ -462,6 +464,12 @@ export function appKitTypesPlugin(options?: AppKitTypesPluginOptions): Plugin {
       server.watcher.add(watchFolders);
       server.watcher.add([databaseFolder, serverDatabaseFolder]);
 
+      // A path-segment match, so `queries-old/` is not inside `queries/`.
+      const isInside = (folder: string, file: string): boolean => {
+        const relative = path.relative(folder, path.resolve(file));
+        return !relative.startsWith("..") && !path.isAbsolute(relative);
+      };
+
       // Shared schemas and policies commonly live beside routes/. Generated
       // outputs must not trigger their own generation again.
       const isDatabaseSource = (changedFile: string): boolean => {
@@ -469,10 +477,9 @@ export function appKitTypesPlugin(options?: AppKitTypesPluginOptions): Plugin {
         return (
           /\.(?:[cm]?ts|tsx)$/.test(normalizedFile) &&
           !/\.(?:gen|d)\.[cm]?tsx?$/.test(normalizedFile) &&
-          [databaseFolder, serverDatabaseFolder].some((folder) => {
-            const relative = path.relative(folder, normalizedFile);
-            return !relative.startsWith("..") && !path.isAbsolute(relative);
-          })
+          [databaseFolder, serverDatabaseFolder].some((folder) =>
+            isInside(folder, normalizedFile),
+          )
         );
       };
 
@@ -483,7 +490,7 @@ export function appKitTypesPlugin(options?: AppKitTypesPluginOptions): Plugin {
         }
 
         const isWatchedFile = watchFolders.some((folder) =>
-          changedFile.startsWith(folder),
+          isInside(folder, changedFile),
         );
 
         // The metric config is `definitions.json` — a far more generic name
