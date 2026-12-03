@@ -74,7 +74,6 @@ const CHART_PROPS: Record<ChartType, readonly string[]> = {
     "series",
   ]),
   line: allKeys<LineChartSpecificProps>()([
-    "orientation",
     "sparkline",
     "referenceLines",
     "zoom",
@@ -85,7 +84,6 @@ const CHART_PROPS: Record<ChartType, readonly string[]> = {
     "connectNulls",
   ]),
   area: allKeys<AreaChartSpecificProps>()([
-    "orientation",
     "sparkline",
     "referenceLines",
     "zoom",

@@ -360,7 +360,7 @@ export interface BaseChartProps {
   xType?: XAxisType;
   /** Column naming the series in long rows. See {@link ChartBaseProps.seriesKey}. */
   seriesKey?: string;
-  /** Chart orientation. For bars, see `BarChartSpecificProps`. */
+  /** Bar orientation (see `BarChartSpecificProps`). Ignored by other chart types. */
   orientation?: Orientation;
   /**
    * Chart height in pixels. Without it the chart fills its parent, at least
@@ -478,7 +478,7 @@ export function BaseChart({
   yKey: yKeyProp,
   xType,
   seriesKey,
-  orientation,
+  orientation: orientationProp,
   height,
   title,
   showLegend = true,
@@ -539,6 +539,9 @@ export function BaseChart({
   // spike draws as a bell weeks wide).
   const smooth = smoothProp ?? !v3;
   const sizeStyle = chartSizeStyle(height, { className, defaults });
+  // Only bars have an orientation. Line and area ignore it (it used to turn
+  // them into bar charts).
+  const orientation = chartType === "bar" ? orientationProp : undefined;
   // Determine the appropriate color palette based on chart type
   // A heatmap's scale is a ramp; a categorical palette made it a rainbow
   // with no order, so heatmaps use the sequential palette instead.

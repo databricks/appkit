@@ -1,6 +1,13 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, expectTypeOf, test } from "vitest";
 
-import { isArrowTable, isDataProps, isQueryProps } from "../types";
+import {
+  type AreaChartSpecificProps,
+  type BarChartSpecificProps,
+  isArrowTable,
+  isDataProps,
+  isQueryProps,
+  type LineChartSpecificProps,
+} from "../types";
 
 describe("isArrowTable", () => {
   test("returns true for Arrow-like objects", () => {
@@ -227,5 +234,13 @@ describe("type discrimination", () => {
     // The component should handle this at runtime
     expect(isQueryProps(invalidProps as any)).toBe(true);
     expect(isDataProps(invalidProps as any)).toBe(true);
+  });
+});
+
+describe("orientation is bar-only", () => {
+  test("LineChart and AreaChart props have no orientation", () => {
+    expectTypeOf<LineChartSpecificProps>().not.toHaveProperty("orientation");
+    expectTypeOf<AreaChartSpecificProps>().not.toHaveProperty("orientation");
+    expectTypeOf<BarChartSpecificProps>().toHaveProperty("orientation");
   });
 });
