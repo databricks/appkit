@@ -335,6 +335,101 @@ describe("normalizeChartData", () => {
       expect(result.xField).toBe("name");
     });
   });
+
+  // Codes, years used as labels and zero-padded IDs are labels: a category
+  // chart must show them as given, in the data's order. Line, area and scatter
+  // still sort number-like strings, because SQL JSON results send numbers as
+  // strings.
+  describe("number-like x values by chart type", () => {
+    const codes = [
+      { code: "10", value: 1 },
+      { code: "9", value: 2 },
+      { code: "02", value: 3 },
+    ];
+
+    test.each(["bar", "pie", "donut", "radar"] as const)(
+      "%s keeps string categories as strings, in data order",
+      (chartType) => {
+        const result = normalizeChartData(
+          codes,
+          "code",
+          "value",
+          undefined,
+          chartType,
+        );
+
+        expect(result.xData).toEqual(["10", "9", "02"]);
+        expect(result.yDataMap.value).toEqual([1, 2, 3]);
+      },
+    );
+
+    test("horizontal bar keeps string categories as strings, in data order", () => {
+      const result = normalizeChartData(
+        codes,
+        "code",
+        "value",
+        "horizontal",
+        "bar",
+      );
+
+      expect(result.xData).toEqual(["10", "9", "02"]);
+      expect(result.yDataMap.value).toEqual([1, 2, 3]);
+    });
+
+    test("bar with mixed numbers and strings keeps data order", () => {
+      const data = [
+        { code: 10, value: 1 },
+        { code: "9", value: 2 },
+        { code: "02", value: 3 },
+      ];
+
+      const result = normalizeChartData(
+        data,
+        "code",
+        "value",
+        undefined,
+        "bar",
+      );
+
+      expect(result.xData).toEqual([10, "9", "02"]);
+      expect(result.yDataMap.value).toEqual([1, 2, 3]);
+    });
+
+    test("bar with real numbers on x still sorts ascending", () => {
+      const data = [
+        { code: 10, value: 1 },
+        { code: 9, value: 2 },
+        { code: 2, value: 3 },
+      ];
+
+      const result = normalizeChartData(
+        data,
+        "code",
+        "value",
+        undefined,
+        "bar",
+      );
+
+      expect(result.xData).toEqual([2, 9, 10]);
+      expect(result.yDataMap.value).toEqual([3, 2, 1]);
+    });
+
+    test.each(["line", "area", "scatter"] as const)(
+      "%s still sorts number-like strings numerically",
+      (chartType) => {
+        const result = normalizeChartData(
+          codes,
+          "code",
+          "value",
+          undefined,
+          chartType,
+        );
+
+        expect(result.xData).toEqual([2, 9, 10]);
+        expect(result.yDataMap.value).toEqual([3, 2, 1]);
+      },
+    );
+  });
 });
 
 describe("normalizeHeatmapData", () => {
