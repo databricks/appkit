@@ -4,6 +4,9 @@
 function mcp(config: McpPluginConfig): PluginData<typeof McpPlugin, BasePluginConfig, "mcp">;
 ```
 
+Serve the tools returned by `config.tools(plugins)` as one MCP server at `POST /mcp`
+(stateless streamable HTTP), for registration as a Unity Catalog MCP Service.
+
 ## Parameters
 
 | Parameter | Type |

@@ -59,6 +59,7 @@ export class McpPlugin extends Plugin {
         );
       return server;
     };
+    // Build once at startup so an invalid or duplicate tool name fails setup, not the first request.
     factory();
     const handler = toNodeHandler(
       createMcpHandler(factory, { legacy: "stateless" }),
@@ -80,6 +81,10 @@ export class McpPlugin extends Plugin {
   }
 }
 
+/**
+ * Serve the tools returned by `config.tools(plugins)` as one MCP server at `POST /mcp`
+ * (stateless streamable HTTP), for registration as a Unity Catalog MCP Service.
+ */
 export function mcp(config: McpPluginConfig) {
   return toPlugin(McpPlugin)({ ...config, serverName: config.name });
 }

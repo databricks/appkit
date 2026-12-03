@@ -1,6 +1,6 @@
 # Interface: McpPluginConfig
 
-Base configuration interface for AppKit plugins
+Configuration for the beta [mcp](Function.mcp.md) plugin.
 
 ## Extends
 
@@ -20,6 +20,8 @@ Base configuration interface for AppKit plugins
 optional allowedOrigins: string[];
 ```
 
+Cross-origin browser origins to accept, e.g. `https://portal.example.com`.
+
 ***
 
 ### description?
@@ -27,6 +29,8 @@ optional allowedOrigins: string[];
 ```ts
 optional description: string;
 ```
+
+MCP server description reported to clients in `serverInfo`.
 
 ***
 
@@ -47,6 +51,8 @@ optional host: string;
 ```ts
 name: string;
 ```
+
+MCP server name reported to clients in `serverInfo`.
 
 #### Overrides
 
@@ -88,6 +94,8 @@ optional telemetry: TelemetryOptions;
 ```ts
 tools: (plugins: Plugins) => AgentTools;
 ```
+
+Returns exactly the tools `/mcp` serves: toolkit entries and `tool()` definitions.
 
 #### Parameters
 
