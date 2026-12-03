@@ -265,8 +265,6 @@ export interface QueryProps extends ChartBaseProps {
   transformRows?: ChartTransformer;
   // Discriminator: cannot use direct data with query
   data?: never;
-  loading?: never;
-  error?: never;
 }
 
 // ============================================================================
@@ -541,7 +539,13 @@ export interface NormalizedChartDataBase {
 
 /** Normalized chart data for rendering (standard charts) */
 export interface NormalizedChartData extends NormalizedChartDataBase {
-  yDataMap: Record<string, ChartValue[]>;
+  /**
+   * Measure values with missing values replaced by zero.
+   * @deprecated For gap-aware data, use `yDataMapWithNulls` when present.
+   */
+  yDataMap: Record<string, (string | number)[]>;
+  /** Measure values with gaps preserved when normalization uses `keepNulls`. */
+  yDataMapWithNulls?: Record<string, ChartValue[]>;
 }
 
 /** Type guard to check if data is an Arrow Table */

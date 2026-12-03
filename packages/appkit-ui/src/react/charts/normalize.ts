@@ -395,7 +395,7 @@ export function unknownKeysMessage(
 export interface NormalizeOptions {
   /** Overrides the x axis type inferred from the `xKey` values. */
   xType?: XAxisType;
-  /** Keep missing measures as `null` (a gap) instead of 0. v3 default. */
+  /** Include missing measures as gaps in `yDataMapWithNulls`. v3 default. */
   keepNulls?: boolean;
   /**
    * Column whose values name the series in long rows (x, series, value). The
@@ -657,6 +657,17 @@ function isArrowTemporalField(table: Table, key: string): boolean {
   return getTypeIdSets().temporal.has(field.typeId);
 }
 
+/** Retain the legacy zero-filled map alongside the optional gap-aware map. */
+function normalizedMeasureMaps(
+  values: Record<string, ChartValue[]>,
+  keepNulls: boolean,
+): Pick<NormalizedChartData, "yDataMap" | "yDataMapWithNulls"> {
+  const yDataMap = Object.fromEntries(
+    Object.entries(values).map(([key, series]) => [key, toChartArray(series)]),
+  );
+  return keepNulls ? { yDataMap, yDataMapWithNulls: values } : { yDataMap };
+}
+
 export function normalizeChartData(
   data: ChartData,
   xKey?: string,
@@ -748,7 +759,7 @@ export function normalizeChartData(
     return {
       rowIndex,
       xData,
-      yDataMap,
+      ...normalizedMeasureMaps(yDataMap, keepNulls),
       xField: resolvedXKey,
       yFields: resolvedYKeys,
       chartType,
@@ -801,7 +812,7 @@ export function normalizeChartData(
   return {
     rowIndex,
     xData,
-    yDataMap,
+    ...normalizedMeasureMaps(yDataMap, opts.keepNulls === true),
     xField: resolvedXKey,
     yFields: resolvedYKeys,
     chartType,
@@ -826,8 +837,8 @@ export interface NormalizedHeatmapData extends NormalizedChartDataBase {
   yAxisData: (string | number)[];
   /** Heatmap data as [xIndex, yIndex, value] tuples */
   heatmapData: [number, number, number][];
-  /** Source row index of each `heatmapData` cell. */
-  cellRowIndex: number[];
+  /** Source row index of each `heatmapData` cell, when available. */
+  cellRowIndex?: number[];
   /** Every value of the value column is text, so nothing can be drawn. */
   valueIsText?: boolean;
   /** The row (y axis) column. */

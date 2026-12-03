@@ -661,44 +661,42 @@ export function BaseChart({
   );
 
   // Memoize data normalization
-  const normalized = useMemo(
-    () =>
-      chartType === "heatmap"
-        ? normalizeHeatmapData(data, xKey, yAxisKey, yKey, {
-            keepNulls: v3,
-            xOrder,
-            yOrder,
-          })
-        : normalizeChartData(data, xKey, yKey, orientation, {
-            // Pie slices and radar spokes are names: never turn them into
-            // timestamps or numbers.
-            xType:
-              xType ??
-              (chartType === "pie" ||
-              chartType === "donut" ||
-              chartType === "radar"
-                ? "category"
-                : undefined),
-            // Scatter drops points with a missing value instead of plotting 0.
-            // Sparklines leave a gap at a missing day instead of a cliff to 0.
-            keepNulls: v3 || sparkline || chartType === "scatter",
-            seriesKey,
-          }),
-    [
-      data,
-      xKey,
-      yKey,
-      yAxisKey,
-      orientation,
-      chartType,
-      xType,
-      v3,
+  const normalized = useMemo(() => {
+    if (chartType === "heatmap") {
+      return normalizeHeatmapData(data, xKey, yAxisKey, yKey, {
+        keepNulls: v3,
+        xOrder,
+        yOrder,
+      });
+    }
+    const result = normalizeChartData(data, xKey, yKey, orientation, {
+      // Pie slices and radar spokes are names: never turn them into
+      // timestamps or numbers.
+      xType:
+        xType ??
+        (chartType === "pie" || chartType === "donut" || chartType === "radar"
+          ? "category"
+          : undefined),
+      // Scatter drops points with a missing value instead of plotting 0.
+      // Sparklines leave a gap at a missing day instead of a cliff to 0.
+      keepNulls: v3 || sparkline || chartType === "scatter",
       seriesKey,
-      xOrder,
-      yOrder,
-      sparkline,
-    ],
-  );
+    });
+    return { ...result, yDataMap: result.yDataMapWithNulls ?? result.yDataMap };
+  }, [
+    data,
+    xKey,
+    yKey,
+    yAxisKey,
+    orientation,
+    chartType,
+    xType,
+    v3,
+    seriesKey,
+    xOrder,
+    yOrder,
+    sparkline,
+  ]);
 
   // Data a chart can't draw is reported instead of drawing an empty plot.
   const isPieChart = chartType === "pie" || chartType === "donut";
@@ -1012,9 +1010,7 @@ export function BaseChart({
       yDataMap: "yDataMap" in normalized ? normalized.yDataMap : undefined,
       rowIndex: normalized.rowIndex,
       cellRowIndex:
-        "cellRowIndex" in normalized
-          ? (normalized.cellRowIndex as number[])
-          : undefined,
+        "cellRowIndex" in normalized ? normalized.cellRowIndex : undefined,
       seriesLabels: radarPivot
         ? radarPivot.entities
         : normalized.yFields.map((f) => formatLabel(f)),

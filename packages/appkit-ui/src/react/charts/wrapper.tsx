@@ -84,8 +84,6 @@ interface ChartWrapperQueryProps {
   transformRows?: ChartTransformer;
   /** Direct data - not used in query mode */
   data?: never;
-  loading?: never;
-  error?: never;
 }
 
 interface ChartWrapperDataProps {

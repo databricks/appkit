@@ -65,8 +65,6 @@ the UI is built first; add `loading` and `error` so the chart shows those states
 | `transformer` | `(<T>(data: T) => T)` |  | - | Transform the raw Arrow Table or rows before rendering. @deprecated Use `transformRows`. When both are provided, `transformRows` takes precedence. |
 | `transformRows` | `ChartTransformer` |  | - | Reshape fetched rows before rendering. Arrow results arrive as rows too (DECIMAL scaled, DATE as YYYY-MM-DD, TIMESTAMP as an ISO string). Takes precedence over `transformer` when both are provided. |
 | `data` | `ChartDataInput` |  | - | Arrow Table or an array of row objects (interfaces and `as const` arrays too). |
-| `loading` | `boolean` |  | - | Show the loading state instead of the chart, in the chart's box. Use it while the rows are being fetched (`data=&#123;rows ?? []&#125; loading=&#123;!rows&#125;`). |
-| `error` | `string \| Error \| null` |  | - | Show this error instead of the chart, in the chart's box. |
 | `title` | `string` |  | - | Chart title |
 | `showLegend` | `boolean` |  | `true` | Show the legend. Series charts draw it only when there are two or more series; pie and donut always; on a heatmap it is the color scale. |
 | `colorPalette` | `"categorical" \| "sequential" \| "diverging"` |  | - | Color palette to use. Auto-selected based on chart type if not specified. - "categorical": Distinct colors for different categories (bar, pie, line) - "sequential": Gradient for magnitude/intensity (heatmap) - "diverging": Two-tone for positive/negative values |
@@ -88,6 +86,8 @@ the UI is built first; add `loading` and `error` so the chart shows those states
 | `showLabels` | `boolean` |  | `true (false with `defaults="v3"`, where the legend shows name, value and share)` | Show labels on slices. |
 | `labelPosition` | `"center" \| "outside" \| "inside"` |  | `"outside"` | Label position |
 | `centerLabel` | `string \| boolean` |  | `true on a v3 DonutChart` | Text in the donut hole, sized to fit it. `true` shows the formatted total (compacted, e.g. "9.7M", when the full number doesn't fit). Ignored on a pie without a hole. |
+| `loading` | `boolean` |  | - | Show the loading state instead of the chart, in the chart's box. Use it while the rows are being fetched (`data=&#123;rows ?? []&#125; loading=&#123;!rows&#125;`). |
+| `error` | `string \| Error \| null` |  | - | Show this error instead of the chart, in the chart's box. |
 
 
 

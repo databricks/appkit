@@ -646,11 +646,22 @@ describe("missing measures", () => {
     ]);
   });
 
-  test("with keepNulls, missing measures are null", () => {
-    expect(
-      normalizeChartData(data, "day", "n", undefined, { keepNulls: true })
-        .yDataMap.n,
-    ).toEqual([1, null, null, null, 5]);
+  test("keepNulls exposes gaps without changing the legacy zero-filled map", () => {
+    const result = normalizeChartData(data, "day", "n", undefined, {
+      keepNulls: true,
+    });
+    expect(result.yDataMap.n).toEqual([1, 0, 0, 0, 5]);
+    expect(result.yDataMapWithNulls?.n).toEqual([1, null, null, null, 5]);
+  });
+
+  test("Arrow keepNulls exposes gaps and preserves legacy values", async () => {
+    const { tableFromArrays } = await import("apache-arrow");
+    const table = tableFromArrays({ label: ["a", "b"], value: [1, null] });
+    const result = normalizeChartData(table, "label", "value", undefined, {
+      keepNulls: true,
+    });
+    expect(result.yDataMap.value).toEqual([1, 0]);
+    expect(result.yDataMapWithNulls?.value).toEqual([1, null]);
   });
 
   test("heatmap: a missing value is an empty cell with keepNulls", () => {
@@ -792,7 +803,8 @@ describe("seriesKey pivots long rows", () => {
       seriesKey: "region",
       keepNulls: true,
     });
-    expect(n.yDataMap.west).toEqual([2, 4, null]);
+    expect(n.yDataMap.west).toEqual([2, 4, 0]);
+    expect(n.yDataMapWithNulls?.west).toEqual([2, 4, null]);
   });
 
   test("keys are auto-detected without the series column", () => {

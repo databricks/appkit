@@ -117,6 +117,7 @@ export type {
   ChartTransformer,
   ChartType,
   ChartUITokens,
+  ChartValue,
   ChartValueFormatter,
   // Data formats
   DataFormat,
