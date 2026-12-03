@@ -83,9 +83,9 @@ true/false; timestamps as `YYYY-MM-DD HH:MM:SS`; objects as JSON; null and empty
 |------|------|----------|---------|-------------|
 | `queryKey` | `string` |  | - | The query key to fetch the data |
 | `parameters` | `Record<string, any>` |  | - | The parameters to pass to the query. Optional, as on charts. |
+| `loading` | `boolean` |  | - | Show the loading state in data mode; ignored in query mode. |
+| `error` | `string \| Error \| null` |  | - | Show an error in data mode; ignored in query mode. |
 | `data` | `ChartDataInput` |  | - | Rows to show, or an Arrow Table: the same contract as a chart's `data`. Use it for stub rows while building the UI, Lakebase rows, or a result already fetched with `useAnalyticsQuery` for a chart on the same screen. |
-| `loading` | `boolean` |  | - | Show the loading state (data mode). |
-| `error` | `string \| Error \| null` |  | - | Show an error state (data mode). |
 | `defaultSort` | `DataTableSort` |  | - | Initial sort, e.g. `&#123; key: "revenue", desc: true &#125;`. Headers show the direction and set `aria-sort`. |
 | `columns` | `DataTableColumn<any>[]` |  | - | Columns to show, in order, with label, format, alignment, width and custom cell content. Defaults to every key of the first row with the format inferred from the values. |
 | `toolbar` | `boolean \| { search?: boolean; columns?: boolean; } \| undefined` |  | `true` | The toolbar above the table: a search box and a Columns menu. `false` hides it; an object hides either part. |

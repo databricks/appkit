@@ -147,7 +147,8 @@ export class ArrowClient {
   /**
    * Extracts chart data from Arrow table.
    * Uses get(i) to properly handle complex types like Decimal128.
-   * Applies decimal scaling for DECIMAL types.
+   * Applies decimal scaling for DECIMAL types. With `keepNulls`, null cells
+   * stay `null` instead of becoming 0.
    *
    * Note: This method assumes Arrow has been loaded (via processArrowBuffer).
    *
@@ -157,19 +158,19 @@ export class ArrowClient {
     table: Table,
     xKey: string,
     yKeys: string[],
-  ): {
-    xData: (string | number)[];
-    yDataMap: Record<string, (string | number)[]>;
-  };
-  /** With `keepNulls`, null cells stay `null` instead of becoming 0. */
-  static extractChartData(
-    table: Table,
-    xKey: string,
-    yKeys: string[],
     opts: { keepNulls: boolean },
   ): {
     xData: (string | number | null)[];
     yDataMap: Record<string, (string | number | null)[]>;
+  };
+  /** With no options, missing cells become 0. */
+  static extractChartData(
+    table: Table,
+    xKey: string,
+    yKeys: string[],
+  ): {
+    xData: (string | number)[];
+    yDataMap: Record<string, (string | number)[]>;
   };
   static extractChartData(
     table: Table,

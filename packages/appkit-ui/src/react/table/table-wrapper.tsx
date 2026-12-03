@@ -70,14 +70,14 @@ const EMPTY_DATA: never[] = [];
 export function TableWrapper<TRaw = any, TProcessed = any>(
   props: TableWrapperProps<TRaw, TProcessed>,
 ) {
-  if (props.data !== undefined) {
-    return <RowsTable<TRaw, TProcessed> {...props} data={props.data} />;
+  if (props.queryKey !== undefined) {
+    return <QueryTable<TRaw, TProcessed> {...props} />;
   }
-  return <QueryTable<TRaw, TProcessed> {...props} />;
+  return <RowsTable<TRaw, TProcessed> {...props} data={props.data} />;
 }
 
 function RowsTable<TRaw, TProcessed>(
-  props: TableWrapperProps<TRaw, TProcessed> & { data: ChartDataInput },
+  props: Extract<TableWrapperProps<TRaw, TProcessed>, { data: ChartDataInput }>,
 ) {
   const { data, loading, error, ...rest } = props;
   // A fresh array per render would reset the table and loop; convert once per input.

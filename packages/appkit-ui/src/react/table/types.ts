@@ -32,16 +32,21 @@ export interface DataTableColumn<TRow = any> {
   cell?: (value: unknown, row: TRow) => React.ReactNode;
 }
 
-/** Where a table's rows come from: an analytics query, or rows you already have. */
+/**
+ * Where a table's rows come from: an analytics query, or rows you already have.
+ * If both are provided, `queryKey` takes precedence; query mode ignores `loading` and `error`.
+ */
 export type TableDataSource =
   | {
       /** The query key to fetch the data */
       queryKey: string;
       /** The parameters to pass to the query. Optional, as on charts. */
       parameters?: Record<string, any>;
+      /** Show the loading state in data mode; ignored in query mode. */
+      loading?: boolean;
+      /** Show an error in data mode; ignored in query mode. */
+      error?: string | Error | null;
       data?: never;
-      loading?: never;
-      error?: never;
     }
   | {
       /**
@@ -49,9 +54,9 @@ export type TableDataSource =
        * the UI, Lakebase rows, or a result already fetched with `useAnalyticsQuery` for a chart on the same screen.
        */
       data: ChartDataInput;
-      /** Show the loading state (data mode). */
+      /** Show the loading state in data mode; ignored in query mode. */
       loading?: boolean;
-      /** Show an error state (data mode). */
+      /** Show an error in data mode; ignored in query mode. */
       error?: string | Error | null;
       queryKey?: never;
       parameters?: never;
@@ -101,8 +106,22 @@ interface TableWrapperOptions<TRaw, TProcessed> {
   pageSize?: number;
 }
 
-/** Props for the DataTable component: a data source (`queryKey` or `data`) plus options. */
-export type DataTableProps = TableDataSource & DataTableOptions;
+/**
+ * Legacy query-mode DataTable props.
+ * @deprecated Use `DataTableInputProps` to describe either data or query mode.
+ */
+export interface DataTableProps extends DataTableOptions {
+  /** The query key to fetch the data. */
+  queryKey: string;
+  /** The parameters to pass to the query. */
+  parameters: Record<string, any>;
+}
+
+/**
+ * DataTable props for query mode or data mode. `React.ComponentProps<typeof DataTable>`
+ * retains the legacy query-only shape for compatibility.
+ */
+export type DataTableInputProps = TableDataSource & DataTableOptions;
 
 interface DataTableOptions {
   /** Initial sort, e.g. `{ key: "revenue", desc: true }`. Headers show the direction and set `aria-sort`. */

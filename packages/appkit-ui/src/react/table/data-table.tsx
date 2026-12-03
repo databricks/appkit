@@ -26,7 +26,12 @@ import {
   TableRow,
 } from "../ui/table";
 import { TableWrapper } from "./table-wrapper";
-import type { DataTableLabels, DataTableProps, TableDataSource } from "./types";
+import type {
+  DataTableInputProps,
+  DataTableLabels,
+  DataTableProps,
+  TableDataSource,
+} from "./types";
 
 /**
  * Production-ready data table with automatic data fetching and state management
@@ -87,7 +92,9 @@ import type { DataTableLabels, DataTableProps, TableDataSource } from "./types";
  *   )}
  * </DataTable>
  */
-export function DataTable(props: DataTableProps) {
+export function DataTable(props: DataTableInputProps): React.JSX.Element;
+export function DataTable(props: DataTableProps): React.JSX.Element;
+export function DataTable(props: DataTableInputProps) {
   const {
     filterColumn,
     filterPlaceholder,
@@ -378,10 +385,11 @@ export function DataTable(props: DataTableProps) {
   );
 }
 
-function dataSource(props: DataTableProps): TableDataSource {
-  return props.data !== undefined
-    ? { data: props.data, loading: props.loading, error: props.error }
-    : { queryKey: props.queryKey, parameters: props.parameters };
+function dataSource(props: DataTableInputProps): TableDataSource {
+  if (props.queryKey !== undefined) {
+    return { queryKey: props.queryKey, parameters: props.parameters };
+  }
+  return { data: props.data, loading: props.loading, error: props.error };
 }
 
 function explicitWidth(column: {

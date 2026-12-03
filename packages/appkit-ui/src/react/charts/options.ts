@@ -24,7 +24,13 @@ import {
 
 export interface OptionBuilderContext {
   xData: (string | number)[];
-  yDataMap: Record<string, ChartValue[]>;
+  /**
+   * Zero-filled values.
+   * @deprecated For gaps, use `yDataMapWithNulls`.
+   */
+  yDataMap: Record<string, (string | number)[]>;
+  /** Gap-aware values. Takes precedence over `yDataMap` when provided. */
+  yDataMapWithNulls?: Record<string, ChartValue[]>;
   yFields: string[];
   colors: string[];
   title?: string;
@@ -78,6 +84,10 @@ export interface CartesianContext extends OptionBuilderContext {
 // ============================================================================
 // Base Option Builder
 // ============================================================================
+
+function chartValues(ctx: OptionBuilderContext): Record<string, ChartValue[]> {
+  return ctx.yDataMapWithNulls ?? ctx.yDataMap;
+}
 
 function buildBaseOption(ctx: OptionBuilderContext): Record<string, unknown> {
   const ui = ctx.ui ?? FALLBACK_UI_TOKENS;
@@ -362,7 +372,10 @@ function niceCeil(value: number): number {
  */
 function radarAxisMaxima(ctx: OptionBuilderContext): number[] {
   const perAxis = ctx.xData.map((_, i) =>
-    Math.max(0, ...ctx.yFields.map((f) => Number(ctx.yDataMap[f]?.[i]) || 0)),
+    Math.max(
+      0,
+      ...ctx.yFields.map((f) => Number(chartValues(ctx)[f]?.[i]) || 0),
+    ),
   );
   const positive = perAxis.filter((v) => v > 0);
   const mixed =
@@ -486,7 +499,7 @@ export function buildRadarOption(
         type: "radar",
         data: ctx.yFields.map((key, idx) => ({
           name: formatLabel(key),
-          value: ctx.yDataMap[key],
+          value: chartValues(ctx)[key],
           tooltip: formatter
             ? {
                 valueFormatter: (value: unknown) => {
@@ -759,7 +772,7 @@ export function buildPieOption(
   // `sourceIndex` maps a clicked slice back to its x position.
   const rawSlices: PieSlice[] = ctx.xData.map((name, i) => ({
     name: String(name),
-    value: ctx.yDataMap[valueField]?.[i] ?? 0,
+    value: chartValues(ctx)[valueField]?.[i] ?? 0,
     sourceIndex: i,
   }));
   // Zero and missing values have no share: drawing them (as a 3-degree sliver
@@ -1022,8 +1035,8 @@ export function buildHorizontalBarOption(
             ...(config?.axis === "right" ? { xAxisIndex: 1 } : {}),
             data:
               ownLineLike || stacked
-                ? ctx.yDataMap[key]
-                : withSignedLabels(ctx, ctx.yDataMap[key], "left"),
+                ? chartValues(ctx)[key]
+                : withSignedLabels(ctx, chartValues(ctx)[key], "left"),
             stack:
               stacked && !ownLineLike
                 ? ctx.seriesConfig
@@ -1068,8 +1081,10 @@ export interface HeatmapContext extends OptionBuilderContext {
   min: number;
   /** Max value for color scale */
   max: number;
-  /** Show value labels on cells. Unset: only when they fit (see {@link heatmapLabelsFit}). */
-  showLabels?: boolean;
+  /** Show value labels on cells unless `autoShowLabels` is enabled. */
+  showLabels: boolean;
+  /** Choose whether labels fit the cells automatically, overriding `showLabels`. */
+  autoShowLabels?: boolean;
 }
 
 /** Width of the heatmap color scale bar, in px. */
@@ -1189,7 +1204,7 @@ export function buildHeatmapOption(
         ...(valueField ? { name: formatLabel(valueField) } : {}),
         data: ctx.heatmapData,
         label: {
-          show: ctx.showLabels ?? heatmapLabelsFit(ctx),
+          show: ctx.autoShowLabels ? heatmapLabelsFit(ctx) : ctx.showLabels,
           formatter: (params: { data: [number, number, number] }) =>
             formatHeatmapValue(params.data[2]),
         },
@@ -1374,7 +1389,7 @@ function valueSplitNumber(ctx: OptionBuilderContext): Record<string, unknown> {
   const format = ctx.axisValueFormatter ?? ctx.valueFormatter;
   let widest = 0;
   for (const field of ctx.yFields) {
-    for (const value of ctx.yDataMap[field] ?? []) {
+    for (const value of chartValues(ctx)[field] ?? []) {
       if (value === null || value === "") continue;
       const text = format ? format(value, field) : String(value);
       widest = Math.max(widest, text.length);
@@ -1399,7 +1414,7 @@ function valueLabelWidth(ctx: OptionBuilderContext): number {
     ctx.valueLabelFormatter ?? ctx.axisValueFormatter ?? ctx.valueFormatter;
   let chars = 0;
   for (const field of ctx.yFields) {
-    for (const value of ctx.yDataMap[field] ?? []) {
+    for (const value of chartValues(ctx)[field] ?? []) {
       if (value === null || value === "") continue;
       const text = format ? format(value, field) : String(value);
       chars = Math.max(chars, text.length);
@@ -1672,7 +1687,7 @@ const SCATTER_Y_NAME_MARGIN = 28;
  */
 function scatterYNameGap(ctx: OptionBuilderContext, field: string): number {
   const format = ctx.axisValueFormatter ?? ctx.valueFormatter;
-  const values = (ctx.yDataMap[field] ?? [])
+  const values = (chartValues(ctx)[field] ?? [])
     .map((v) => toFiniteNumber(v))
     .filter((v): v is number => v !== null);
   const widest = Math.max(
@@ -1895,19 +1910,19 @@ export function buildCartesianOption(
         type: own === "area" ? "line" : own,
         ...(config?.axis === "right" ? { yAxisIndex: 1 } : {}),
         data: isScatter
-          ? scatterPoints(ctx.xData, ctx.yDataMap[key])
+          ? scatterPoints(ctx.xData, chartValues(ctx)[key])
           : isValueX
-            ? ctx.xData.map((x, i) => [x, ctx.yDataMap[key][i]])
+            ? ctx.xData.map((x, i) => [x, chartValues(ctx)[key][i]])
             : isTimeAxis
-              ? createTimeSeriesData(ctx.xData, ctx.yDataMap[key])
+              ? createTimeSeriesData(ctx.xData, chartValues(ctx)[key])
               : own === "bar" && !stacked
-                ? withSignedLabels(ctx, ctx.yDataMap[key], "bottom")
-                : ctx.yDataMap[key],
+                ? withSignedLabels(ctx, chartValues(ctx)[key], "bottom")
+                : chartValues(ctx)[key],
         smooth: ownLineLike ? smooth : undefined,
         connectNulls: ownLineLike && ctx.connectNulls ? true : undefined,
         // A series with one point has no line to draw: show its symbol.
         showSymbol: ownLineLike
-          ? showSymbol || countValues(ctx.yDataMap[key]) <= 1
+          ? showSymbol || countValues(chartValues(ctx)[key]) <= 1
           : undefined,
         // A single bar would fill most of the plot.
         ...(own === "bar" && ctx.xData.length === 1

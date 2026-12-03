@@ -1400,7 +1400,8 @@ describe("xType value axis", () => {
 describe("connectNulls", () => {
   const base = {
     xData: ["a", "b", "c"],
-    yDataMap: { y: [1, null, 3] },
+    yDataMap: { y: [1, 0, 3] },
+    yDataMapWithNulls: { y: [1, null, 3] },
     yFields: ["y"],
     colors: ["#000"],
     showLegend: false,
@@ -1429,7 +1430,8 @@ describe("scatter missing values", () => {
   test("a point is dropped when either value is missing or not a number", () => {
     const opt = buildCartesianOption({
       xData: [1, "", 3, 4, 5, "6"],
-      yDataMap: { y: [10, 20, null, "", "abc", "60"] },
+      yDataMap: { y: [10, 20, 0, "", "abc", "60"] },
+      yDataMapWithNulls: { y: [10, 20, null, "", "abc", "60"] },
       yFields: ["y"],
       colors: ["#000"],
       showLegend: false,

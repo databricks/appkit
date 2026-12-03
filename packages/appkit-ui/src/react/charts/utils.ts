@@ -36,8 +36,8 @@ function toChartValueOrNull(value: unknown): ChartValue {
 /**
  * Converts an array of values to chart-compatible types.
  */
-export function toChartArray(data: unknown[]): (string | number)[];
 export function toChartArray(data: unknown[], keepNulls: boolean): ChartValue[];
+export function toChartArray(data: unknown[]): (string | number)[];
 export function toChartArray(data: unknown[], keepNulls = false): ChartValue[] {
   if (data.length === 0) return [];
   return data.map(keepNulls ? toChartValueOrNull : toChartValue);
@@ -74,6 +74,19 @@ export function truncateLabel(value: string, maxLength = 15): string {
 /**
  * Creates time-series data pairs for ECharts.
  */
+export function createTimeSeriesData(
+  xData: (string | number)[],
+  yData: (string | number)[],
+): [string | number, string | number][];
+export function createTimeSeriesData<T extends ChartValue>(
+  xData: (string | number)[],
+  yData: T[],
+): [string | number, T][];
+// TypeScript's Parameters/ReturnType use the last overload.
+export function createTimeSeriesData(
+  xData: (string | number)[],
+  yData: (string | number)[],
+): [string | number, string | number][];
 export function createTimeSeriesData(
   xData: (string | number)[],
   yData: ChartValue[],
@@ -412,6 +425,31 @@ export function toChronologicalValue(value: unknown): number | null {
  * the correlation between each x value and its y values. Non-date category
  * strings are intentionally left in their source order.
  */
+export function sortTimeSeriesAscending(
+  xData: (string | number)[],
+  yDataMap: Record<string, (string | number)[]>,
+  yFields: string[],
+): {
+  xData: (string | number)[];
+  yDataMap: Record<string, (string | number)[]>;
+};
+export function sortTimeSeriesAscending<T extends ChartValue>(
+  xData: (string | number)[],
+  yDataMap: Record<string, T[]>,
+  yFields: string[],
+): {
+  xData: (string | number)[];
+  yDataMap: Record<string, T[]>;
+};
+// TypeScript's Parameters/ReturnType use the last overload.
+export function sortTimeSeriesAscending(
+  xData: (string | number)[],
+  yDataMap: Record<string, (string | number)[]>,
+  yFields: string[],
+): {
+  xData: (string | number)[];
+  yDataMap: Record<string, (string | number)[]>;
+};
 export function sortTimeSeriesAscending(
   xData: (string | number)[],
   yDataMap: Record<string, ChartValue[]>,

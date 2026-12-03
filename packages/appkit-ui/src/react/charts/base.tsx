@@ -682,7 +682,11 @@ export function BaseChart({
       keepNulls: v3 || sparkline || chartType === "scatter",
       seriesKey,
     });
-    return { ...result, yDataMap: result.yDataMapWithNulls ?? result.yDataMap };
+    return {
+      ...result,
+      legacyYDataMap: result.yDataMap,
+      yDataMap: result.yDataMapWithNulls ?? result.yDataMap,
+    };
   }, [
     data,
     xKey,
@@ -847,11 +851,17 @@ export function BaseChart({
 
     // Heatmaps use heatmapData instead of yDataMap
     // For other charts, yDataMap is required
-    const yDataMap = "yDataMap" in normalized ? normalized.yDataMap : {};
+    const yDataMap =
+      "legacyYDataMap" in normalized ? normalized.legacyYDataMap : {};
+    const yDataMapWithNulls =
+      "yDataMapWithNulls" in normalized
+        ? normalized.yDataMapWithNulls
+        : undefined;
 
     const baseCtx: OptionBuilderContext = {
       xData,
       yDataMap,
+      yDataMapWithNulls,
       yFields,
       colors: chartType === "radar" ? stableSeriesColors(yFields) : colors,
       title,
@@ -914,7 +924,8 @@ export function BaseChart({
           resolvedPalette,
         ),
         // Unset: labels when they fit the cells.
-        showLabels: showLabelsProp,
+        showLabels: showLabelsProp ?? false,
+        autoShowLabels: showLabelsProp === undefined,
       });
     } else if (isRadar) {
       opt = buildRadarOption(baseCtx, showArea, max);

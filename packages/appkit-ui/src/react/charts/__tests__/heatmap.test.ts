@@ -72,6 +72,8 @@ describe("heatmap labels", () => {
     showLegend: true,
     min: 0,
     max: 1,
+    showLabels: false,
+    autoShowLabels: true,
     chartWidth,
   });
   const shown = (opt: unknown) =>
@@ -81,9 +83,24 @@ describe("heatmap labels", () => {
     expect(shown(buildHeatmapOption(ctx(5, 5)))).toBe(true);
     expect(shown(buildHeatmapOption(ctx(24, 7)))).toBe(false);
     expect(shown(buildHeatmapOption(ctx(10, 5, 280)))).toBe(false);
-    expect(shown(buildHeatmapOption({ ...ctx(24, 7), showLabels: true }))).toBe(
-      true,
-    );
+    expect(
+      shown(
+        buildHeatmapOption({
+          ...ctx(24, 7),
+          showLabels: true,
+          autoShowLabels: false,
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      shown(
+        buildHeatmapOption({
+          ...ctx(5, 5),
+          showLabels: false,
+          autoShowLabels: false,
+        }),
+      ),
+    ).toBe(false);
   });
 });
 
@@ -98,6 +115,7 @@ describe("heatmap color scale", () => {
     showLegend: true,
     min: 0,
     max: 12000,
+    showLabels: false,
   };
   type Opt = {
     grid: { right: number; containLabel: boolean };
@@ -138,6 +156,7 @@ describe("colour scale numbers", () => {
       yFields: ["v"],
       colors: ["#fff", "#000"],
       showLegend: true,
+      showLabels: false,
       valueFormatter: (v) => v + "%",
     }) as unknown as { visualMap: { text: string[]; calculable: boolean } };
     expect(option.visualMap.text).toEqual(["95%", "5%"]);

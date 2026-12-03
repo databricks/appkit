@@ -15,6 +15,28 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+describe("DataTable query compatibility", () => {
+  test("query mode ignores legacy extra data, loading, and error props", () => {
+    mockUseAnalyticsQuery.mockReturnValue({
+      data: [{ region: "query" }],
+      loading: false,
+      error: null,
+    });
+    const props = {
+      queryKey: "orders",
+      parameters: {},
+      data: [{ region: "direct" }],
+      loading: true,
+      error: "ignored",
+    };
+    render(<DataTable {...props} />);
+    expect(mockUseAnalyticsQuery).toHaveBeenCalledWith("orders", {});
+    expect(screen.getByText("query")).toBeTruthy();
+    expect(screen.queryByText("direct")).toBeNull();
+    expect(screen.queryByText("ignored")).toBeNull();
+  });
+});
+
 describe("DataTable data mode", () => {
   test("renders rows passed as data without fetching", () => {
     render(
