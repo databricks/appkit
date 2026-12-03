@@ -19,9 +19,16 @@ describe("extractParameters", () => {
     ['"" escape', `SELECT "say ""hi"" at 10:30" AS t, :a`],
     ["backtick identifier", "SELECT `col:name` AS t, :a"],
     ["line comment", "SELECT 1 -- run at 10:30 :not_me\n, :a"],
+    ["single-line block comment", "SELECT /* :not_me */ :a"],
+    ["multi-line block comment", "SELECT /* :not_me\n :nor_me */ :a"],
+    ["block comment opener inside string", "SELECT '/* :not_me' AS t, :a"],
     [":: cast", "SELECT x::int AS t, :a"],
   ])("%s", (_, sql) => {
     expect(extractParameters(sql)).toEqual(["a"]);
+  });
+
+  test("unterminated block comments protect the rest of the SQL", () => {
+    expect(extractParameters("SELECT :a /* :not_me\n :nor_me")).toEqual(["a"]);
   });
 
   test("parameters next to literals still count", () => {
