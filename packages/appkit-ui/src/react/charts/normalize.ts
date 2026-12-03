@@ -5,6 +5,7 @@ import { ArrowClient } from "@/js";
 import { DATE_FIELD_PATTERNS, NAME_FIELD_PATTERNS } from "./constants";
 import type {
   ChartData,
+  ChartType,
   NormalizedChartData,
   NormalizedChartDataBase,
   Orientation,
@@ -42,6 +43,31 @@ function isNumericValue(value: unknown): boolean {
     return !Number.isNaN(parsed) && Number.isFinite(parsed);
   }
   return false;
+}
+
+/**
+ * Chart types whose x axis is numeric when its values look like numbers, even
+ * as strings (SQL JSON results send numbers as strings).
+ */
+const SORTS_NUMBER_LIKE_STRINGS = new Set<ChartType>([
+  "line",
+  "area",
+  "scatter",
+]);
+
+/**
+ * Decides whether x is a numeric axis to sort. Category charts (bar, pie,
+ * radar) need real numbers, so codes like "02" keep their text and order.
+ */
+function isNumericXAxis(
+  xData: (string | number)[],
+  chartType?: ChartType,
+): boolean {
+  if (xData.length === 0) return false;
+  if (chartType === undefined || SORTS_NUMBER_LIKE_STRINGS.has(chartType)) {
+    return xData.every(isNumericValue);
+  }
+  return xData.every((v) => typeof v === "number");
 }
 
 /**
@@ -225,6 +251,7 @@ export function normalizeChartData(
   xKey?: string,
   yKey?: string | string[],
   orientation?: Orientation,
+  chartType?: ChartType,
 ): NormalizedChartData {
   if (isArrowTable(data)) {
     const table = data as Table;
@@ -251,7 +278,7 @@ export function normalizeChartData(
         yDataMap,
         resolvedYKeys,
       ));
-    } else if (xData.length > 0 && xData.every(isNumericValue)) {
+    } else if (isNumericXAxis(xData, chartType)) {
       ({ xData, yDataMap } = sortNumericAscending(
         xData,
         yDataMap,
@@ -296,7 +323,7 @@ export function normalizeChartData(
       yDataMap,
       resolvedYKeys,
     ));
-  } else if (xData.length > 0 && xData.every(isNumericValue)) {
+  } else if (isNumericXAxis(xData, chartType)) {
     ({ xData, yDataMap } = sortNumericAscending(
       xData,
       yDataMap,
