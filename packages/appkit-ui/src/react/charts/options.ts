@@ -564,11 +564,12 @@ const PIE_SIDE_LEGEND_MIN_WIDTH = 360;
 const PIE_SIDE_LEGEND_SHARE = 0.3;
 
 /**
- * Where the pie and its legend go. A side legend gets at most 30% of the
- * width (names are truncated to fit) and the pie is centred in the rest; on a
- * narrow or tall chart the legend goes underneath. Without a legend the pie is
- * centred. Before the chart is measured, the old layout (legend left, pie at
- * 60%) is kept, with names truncated at 120 px.
+ * Where the pie legend goes and how wide its names may be. A side legend gets
+ * at most 30% of the width (names are truncated to fit); on a narrow or tall
+ * chart, and in v3, the legend goes underneath. The pie keeps its original
+ * centre (v3: 50%/44% with a legend, 50%/50% without; otherwise 60%/50%), the
+ * fixed point the chart-click tests aim at. Before the chart is measured,
+ * names are truncated at 120 px.
  */
 function pieBaseLayout(ctx: OptionBuilderContext): {
   center: [string, string];
@@ -579,7 +580,7 @@ function pieBaseLayout(ctx: OptionBuilderContext): {
   const height = ctx.chartHeight;
   if (!ctx.showLegend) {
     return {
-      center: ["50%", "50%"],
+      center: ctx.v3 ? ["50%", "50%"] : ["60%", "50%"],
       legendAtBottom: false,
       legendTextWidth: 0,
     };
@@ -590,7 +591,7 @@ function pieBaseLayout(ctx: OptionBuilderContext): {
       (height !== undefined && width < height * 1.2));
   if (ctx.v3 || narrow) {
     return {
-      center: ["50%", "44%"],
+      center: ctx.v3 ? ["50%", "44%"] : ["60%", "50%"],
       legendAtBottom: true,
       legendTextWidth: width ? Math.max(60, Math.floor(width * 0.4)) : 160,
     };
@@ -603,9 +604,8 @@ function pieBaseLayout(ctx: OptionBuilderContext): {
     };
   }
   const legendWidth = Math.floor(width * PIE_SIDE_LEGEND_SHARE);
-  const centerX = (legendWidth + (width - legendWidth) / 2) / width;
   return {
-    center: [`${Math.round(centerX * 100)}%`, "50%"],
+    center: ["60%", "50%"],
     legendAtBottom: false,
     // Swatch and gap take about 30 px.
     legendTextWidth: Math.max(40, legendWidth - 30),

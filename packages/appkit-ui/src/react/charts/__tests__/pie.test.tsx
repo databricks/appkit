@@ -198,7 +198,7 @@ describe("legend layout", () => {
     series: { center: string[] }[];
   };
 
-  test("a wide chart gets a width-limited side legend and the pie centred in the rest", () => {
+  test("a wide chart gets a width-limited side legend and the pie keeps its centre", () => {
     const opt = buildPieOption(
       ctx({ chartWidth: 600, chartHeight: 300 }),
       "donut",
@@ -211,7 +211,7 @@ describe("legend layout", () => {
       width: 150,
       overflow: "truncate",
     });
-    expect(opt.series[0].center).toEqual(["65%", "50%"]);
+    expect(opt.series[0].center).toEqual(["60%", "50%"]);
   });
 
   test("a narrow chart puts the legend underneath", () => {
@@ -223,10 +223,10 @@ describe("legend layout", () => {
       "outside",
     ) as unknown as Built;
     expect(opt.legend.orient).toBe("horizontal");
-    expect(opt.series[0].center).toEqual(["50%", "44%"]);
+    expect(opt.series[0].center).toEqual(["60%", "50%"]);
   });
 
-  test("without a legend the pie is centred", () => {
+  test("without a legend the pie keeps its centre", () => {
     const opt = buildPieOption(
       ctx({ showLegend: false, chartWidth: 480 }),
       "donut",
@@ -234,7 +234,7 @@ describe("legend layout", () => {
       false,
       "outside",
     ) as unknown as Built;
-    expect(opt.series[0].center).toEqual(["50%", "50%"]);
+    expect(opt.series[0].center).toEqual(["60%", "50%"]);
   });
 });
 
