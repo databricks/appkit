@@ -65,7 +65,7 @@ the UI is built first; add `loading` and `error` so the chart shows those states
 | `queryKey` | `string` |  | - | Analytics query key registered with analytics plugin |
 | `parameters` | `Record<string, unknown>` |  | - | Query parameters passed to the analytics endpoint |
 | `format` | `"auto" \| "json_array" \| "arrow_stream" \| "json" \| "arrow"` |  | `"auto"` | Data format to use - "json_array": Use JSON format (smaller payloads, simpler) - "arrow_stream": Use Arrow format (faster for large datasets) - "auto": Automatically select based on expected data size |
-| `transformer` | `(<T>(data: T) => T)` |  | - | Transform raw data before rendering |
+| `transformer` | `ChartTransformer` |  | - | Reshape the fetched rows before rendering: `(rows: ChartRow[]) =&gt; ChartRow[]`, where a row is a plain object keyed by column name. Arrow results arrive as rows too (DECIMAL scaled, DATE as YYYY-MM-DD, TIMESTAMP as an ISO string). |
 | `data` | `ChartDataInput` |  | - | Arrow Table or an array of row objects (interfaces and `as const` arrays too). |
 | `loading` | `boolean` |  | - | Show the loading state instead of the chart, in the chart's box. Use it while the rows are being fetched (`data=&#123;rows ?? []&#125; loading=&#123;!rows&#125;`). |
 | `error` | `string \| Error \| null` |  | - | Show this error instead of the chart, in the chart's box. |
