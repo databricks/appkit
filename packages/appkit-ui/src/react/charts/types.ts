@@ -50,6 +50,12 @@ export type ChartData = Table | Record<string, unknown>[];
 /** One row of chart data (indexable, to type plain data modules). */
 export type ChartRow = Record<string, unknown>;
 
+/**
+ * Reshapes query rows before the chart reads them: rows in, rows out. It may
+ * add, rename, drop or aggregate columns. Arrow results are passed as rows.
+ */
+export type ChartTransformer = (rows: ChartRow[]) => ChartRow[];
+
 /** A chart's `data`: an Arrow Table, or rows (interfaces and `as const` arrays too). */
 export type ChartDataInput = Table | readonly object[];
 
@@ -249,8 +255,12 @@ export interface QueryProps extends ChartBaseProps {
    * @default "auto"
    */
   format?: DataFormat;
-  /** Transform raw data before rendering */
-  transformer?: <T>(data: T) => T;
+  /**
+   * Reshape the fetched rows before rendering: `(rows: ChartRow[]) => ChartRow[]`,
+   * where a row is a plain object keyed by column name. Arrow results arrive as
+   * rows too (DECIMAL scaled, DATE as YYYY-MM-DD, TIMESTAMP as an ISO string).
+   */
+  transformer?: ChartTransformer;
   // Discriminator: cannot use direct data with query
   data?: never;
   loading?: never;

@@ -1,7 +1,15 @@
 import type { Table } from "apache-arrow";
 import { useMemo } from "react";
 
-import type { ChartData, DataFormat } from "../charts/types";
+import { arrowRowsToObjects } from "@/js";
+
+import type {
+  ChartData,
+  ChartRow,
+  ChartTransformer,
+  DataFormat,
+} from "../charts/types";
+import { isArrowTable } from "../charts/types";
 import type { WarehouseStatus } from "./types";
 import { useAnalyticsQuery } from "./use-analytics-query";
 
@@ -25,8 +33,8 @@ export interface UseChartDataOptions {
    * @default "auto"
    */
   format?: DataFormat;
-  /** Transform data after fetching */
-  transformer?: <T>(data: T) => T;
+  /** Reshape the fetched rows (rows in, rows out). Arrow results arrive as rows. */
+  transformer?: ChartTransformer;
 }
 
 export interface UseChartDataResult {
@@ -133,14 +141,29 @@ export function useChartData(options: UseChartDataOptions): UseChartDataResult {
     format: resolvedFormat,
   });
 
+  // A transformer gets Arrow results as rows. Convert once per result, so an
+  // inline transformer (a new function each render) doesn't redo it.
+  const hasTransformer = transformer !== undefined;
+  const transformerRows = useMemo((): ChartRow[] | null => {
+    // useAnalyticsQuery types its result as unknown; it is rows or a Table.
+    const data = rawData as ChartData | null;
+    if (!data || !hasTransformer) return null;
+    if (!isArrowTable(data)) return data;
+    try {
+      return arrowRowsToObjects(data);
+    } catch (err) {
+      console.error("[useChartData] Could not read Arrow rows:", err);
+      return null;
+    }
+  }, [rawData, hasTransformer]);
+
   // Process and transform data
   const processedData = useMemo(() => {
     if (!rawData) return null;
 
-    // Apply transformer if provided
-    if (transformer) {
+    if (transformer && transformerRows) {
       try {
-        return transformer(rawData);
+        return transformer(transformerRows);
       } catch (err) {
         console.error("[useChartData] Transformer error:", err);
         return rawData;
@@ -148,7 +171,7 @@ export function useChartData(options: UseChartDataOptions): UseChartDataResult {
     }
 
     return rawData;
-  }, [rawData, transformer]);
+  }, [rawData, transformer, transformerRows]);
 
   // Determine if data is empty
   const isEmpty = useMemo(() => {

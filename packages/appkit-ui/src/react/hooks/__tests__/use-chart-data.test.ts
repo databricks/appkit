@@ -392,10 +392,10 @@ describe("useChartData", () => {
         error: null,
       });
 
-      const transformer = vi.fn(<T>(data: T): T => {
-        const arr = data as { value: number }[];
-        return arr.map((d) => ({ ...d, doubled: d.value * 2 })) as T;
-      });
+      // Rows in, rows out: a reshape needs no casts.
+      const transformer = vi.fn((rows: Record<string, unknown>[]) =>
+        rows.map((d) => ({ ...d, doubled: Number(d.value) * 2 })),
+      );
 
       const { result } = renderHook(() =>
         useChartData({
@@ -443,6 +443,77 @@ describe("useChartData", () => {
       );
 
       consoleSpy.mockRestore();
+    });
+
+    test("converts Arrow rows once when an inline transformer changes", async () => {
+      const { tableFromArrays } = await import("apache-arrow");
+      mockUseAnalyticsQuery.mockReturnValue({
+        data: tableFromArrays({ region: ["east"] }),
+        loading: false,
+        error: null,
+      });
+      const seen: unknown[] = [];
+      const { rerender } = renderHook(() =>
+        useChartData({
+          queryKey: "test",
+          // A new function on every render, like an inline prop.
+          transformer: (rows) => {
+            seen.push(rows);
+            return rows;
+          },
+        }),
+      );
+      rerender();
+      expect(seen).toHaveLength(2);
+      expect(seen[1]).toBe(seen[0]);
+    });
+
+    test("reports an Arrow read failure apart from transformer errors", () => {
+      const consoleSpy = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => {});
+      // Looks like an Arrow Table but has no schema fields, so reading fails.
+      const broken = { schema: {}, numRows: 1, getChild: () => null };
+      mockUseAnalyticsQuery.mockReturnValue({
+        data: broken,
+        loading: false,
+        error: null,
+      });
+      const transformer = vi.fn((rows: Record<string, unknown>[]) => rows);
+      const { result } = renderHook(() =>
+        useChartData({ queryKey: "test", transformer }),
+      );
+      expect(transformer).not.toHaveBeenCalled();
+      expect(result.current.data).toBe(broken);
+      expect(consoleSpy).toHaveBeenCalledWith(
+        "[useChartData] Could not read Arrow rows:",
+        expect.any(TypeError),
+      );
+      consoleSpy.mockRestore();
+    });
+
+    test("passes Arrow results to the transformer as rows", async () => {
+      const { tableFromArrays } = await import("apache-arrow");
+      const table = tableFromArrays({
+        region: ["east", "west"],
+        revenue: Float64Array.from([1, 2]),
+      });
+      mockUseAnalyticsQuery.mockReturnValue({
+        data: table,
+        loading: false,
+        error: null,
+      });
+      const transformer = vi.fn((rows: Record<string, unknown>[]) =>
+        rows.filter((r) => r.region === "west"),
+      );
+      const { result } = renderHook(() =>
+        useChartData({ queryKey: "test", transformer }),
+      );
+      expect(transformer).toHaveBeenCalledWith([
+        { region: "east", revenue: 1 },
+        { region: "west", revenue: 2 },
+      ]);
+      expect(result.current.data).toEqual([{ region: "west", revenue: 2 }]);
     });
 
     test("does not apply transformer when data is null", () => {
