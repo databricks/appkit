@@ -476,7 +476,7 @@ export function appKitTypesPlugin(options?: AppKitTypesPluginOptions): Plugin {
         );
       };
 
-      server.watcher.on("change", (changedFile) => {
+      const onSourceChange = (changedFile: string) => {
         if (isDatabaseSource(changedFile)) {
           void runGenerate("non-blocking");
           return;
@@ -501,22 +501,17 @@ export function appKitTypesPlugin(options?: AppKitTypesPluginOptions): Plugin {
           // Route through the single-flight runner (was fire-and-forget
           // generate(), which could race the initial build / watch). This is a
           // dev-only hook, so degrade instantly (non-blocking), then re-arm the
-          // warehouse watch so the edited query or metric-view source is
+          // warehouse watch so the changed query or metric-view source is
           // re-described in the background against the running warehouse (or
           // once a still-starting one warms up), landing fresh
           // blocking-described types.
           void runGenerate("non-blocking");
           armWarehouseWatch();
         }
-      });
-      // Creation/deletion support is database-specific; query watchers retain
-      // their existing change-only behavior.
-      server.watcher.on("add", (file) => {
-        if (isDatabaseSource(file)) void runGenerate("non-blocking");
-      });
-      server.watcher.on("unlink", (file) => {
-        if (isDatabaseSource(file)) void runGenerate("non-blocking");
-      });
+      };
+      server.watcher.on("change", onSourceChange);
+      server.watcher.on("add", onSourceChange);
+      server.watcher.on("unlink", onSourceChange);
 
       // Tear down any pending warehouse watch when the dev server closes so a
       // long backoff can't keep the process alive after shutdown.
