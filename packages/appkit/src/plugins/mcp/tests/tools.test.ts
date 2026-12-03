@@ -94,6 +94,12 @@ describe("MCP tools", () => {
     await checkScopes(tools);
     expect(tools.map((t) => t.scopes)).toEqual([["sql", "genie"], []]);
     expect(info.mock.calls.flat().join(" ")).toContain(
+      'Tool "a": runAs=user scopes=sql, genie',
+    );
+    expect(info.mock.calls.flat().join(" ")).toContain(
+      'Tool "b": runAs=app scopes=(none)',
+    );
+    expect(info.mock.calls.flat().join(" ")).toContain(
       "Required user_api_scopes: sql, genie",
     );
     expect(warn.mock.calls.flat().join(" ")).toContain(
