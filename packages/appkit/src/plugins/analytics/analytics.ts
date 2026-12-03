@@ -2,6 +2,7 @@ import type express from "express";
 import {
   type AgentToolDefinition,
   type AnalyticsSseMessage,
+  type AnalyticsResultMessage,
   type IAppRouter,
   makeResultMessage,
   type PluginExecuteConfig,
@@ -16,16 +17,24 @@ import {
   DEFAULT_WAREHOUSE_STARTUP_TIMEOUT_MS,
   type WarehouseStatusUpdate,
 } from "../../connectors/sql-warehouse/client";
-import { getWorkspaceClient } from "../../context";
+import {
+  getCallerContext,
+  getCurrentPrincipalKey,
+  getWorkspaceClient,
+} from "../../context";
+import { runOutsideCallerScope } from "../../context/execution-context";
+import { isDevOboFallback } from "../../context/request-scope";
 import { buildToolkitEntries } from "../../core/agent/build-toolkit";
 import {
   defineTool,
   executeFromRegistry,
+  type ToolRegistry,
   toolsFromRegistry,
 } from "../../core/agent/tools/define-tool";
 import { assertReadOnlySql } from "../../core/agent/tools/sql-policy";
 import {
   AppKitError,
+  AuthenticationError,
   ExecutionError,
   IdentityExpiredError,
 } from "../../errors";
@@ -46,6 +55,7 @@ import {
   validateMetricRequest,
 } from "./metric";
 import { QueryProcessor } from "./query";
+import { buildQueryTools } from "./query-tools";
 import {
   ArrowCapabilityMemo,
   type ArrowDeliveryOut,
@@ -123,6 +133,7 @@ export class AnalyticsPlugin extends Plugin implements ToolProvider {
   // analytics services
   private SQLClient: SQLWarehouseConnector;
   private queryProcessor: QueryProcessor;
+  private queryTools: ToolRegistry = {};
 
   /**
    * In-process memo of which arrow delivery mode each warehouse supports
@@ -318,28 +329,6 @@ export class AnalyticsPlugin extends Plugin implements ToolProvider {
     const executor = isAsUser ? this._asUserScoped(req) : this;
     const executorKey = isAsUser ? this.resolveUserId(req) : "global";
 
-    const hashedQuery = this.queryProcessor.hashQuery(query);
-
-    const cacheConfig = {
-      ...queryDefaults.cache,
-      cacheKey: [
-        "analytics:query",
-        query_key,
-        JSON.stringify(parameters),
-        format,
-        hashedQuery,
-        executorKey,
-      ],
-    };
-
-    // Cache/retry/timeout are scoped to the SQL execution itself (inner
-    // `execute`) so the warehouse-readiness phase isn't subject to retries
-    // and the generator value never leaks into the cache.
-    const sqlConfig: PluginExecuteConfig = {
-      ...queryDefaults,
-      cache: cacheConfig,
-    };
-
     // Outer stream: no cache/retry — `executeStream` would otherwise wrap the
     // generator factory and cache the generator object itself. Telemetry +
     // user-scoped trace context still apply.
@@ -389,71 +378,115 @@ export class AnalyticsPlugin extends Plugin implements ToolProvider {
           };
         }
 
-        // `execute()` reduces a thrown error to `{ status, message }`,
-        // dropping the rich fields (`errorCode`, `clientMessage`) the
-        // fallback's `ExecutionError`s carry. Capture the original here so
-        // we can re-throw it intact — the SSE error path
-        // (`StreamManager`) reads `errorCode`/`clientMessage` off it.
-        let originalError: unknown;
-        const sqlResult = await executor.execute(
-          async (sig) => {
-            try {
-              const processedParams =
-                await self.queryProcessor.processQueryParams(query, parameters);
-              // JSON_ARRAY path: tries INLINE + JSON_ARRAY and, if the
-              // warehouse only accepts ARROW_STREAM for INLINE, retries as
-              // ARROW_STREAM and decodes server-side — returning the SSE
-              // `result` message with plain rows. (ARROW_STREAM requests are
-              // handled earlier via `_handleArrowStreamQuery`.) Numeric and
-              // BOOLEAN cells are coerced to match the generated query types.
-              return await self._executeJsonArrayPath(
-                executor,
-                query,
-                processedParams,
-                sig,
-                { coerceScalars: true },
-              );
-            } catch (err) {
-              originalError = err;
-              throw err;
-            }
-          },
-          { default: sqlConfig },
+        yield await self._executeNamedQueryJson(
+          executor,
+          query_key,
+          query,
+          parameters,
           executorKey,
+          format,
         );
-
-        if (!sqlResult.ok) {
-          const msg = sqlResult.message;
-          const lower = msg.toLowerCase();
-          if (
-            lower.includes("operation was aborted") ||
-            lower.includes("the request was aborted") ||
-            lower.includes("statement was canceled")
-          ) {
-            const err = new DOMException(
-              lower.includes("canceled") ? msg : "The operation was aborted.",
-              "AbortError",
-            );
-            throw err;
-          }
-          // Re-throw the original error so its structured `errorCode` (e.g.
-          // RESULT_TOO_LARGE_FOR_JSON_FALLBACK) and sanitized `clientMessage`
-          // survive to the SSE error payload. Fall back to a generic
-          // statement failure only if the original wasn't an AppKitError.
-          if (originalError instanceof AppKitError) {
-            throw originalError;
-          }
-          const inner = msg.startsWith("Statement failed: ")
-            ? msg.slice("Statement failed: ".length)
-            : msg;
-          throw ExecutionError.statementFailed(inner);
-        }
-
-        yield sqlResult.data as AnalyticsStreamMessage;
       },
       streamExecutionSettings,
       executorKey,
     );
+  }
+
+  private async _executeNamedQueryJson(
+    executor: AnalyticsPlugin,
+    queryKey: string,
+    query: string,
+    parameters: Record<string, SQLTypeMarker | null | undefined> | undefined,
+    executorKey: string,
+    format: string,
+    signal?: AbortSignal,
+  ): Promise<AnalyticsResultMessage> {
+    const hashedQuery = this.queryProcessor.hashQuery(query);
+
+    const cacheConfig = {
+      ...queryDefaults.cache,
+      cacheKey: [
+        "analytics:query",
+        queryKey,
+        JSON.stringify(parameters),
+        format,
+        hashedQuery,
+        executorKey,
+      ],
+    };
+
+    // Cache/retry/timeout are scoped to the SQL execution itself (inner
+    // `execute`) so the warehouse-readiness phase isn't subject to retries
+    // and the generator value never leaks into the cache.
+    const sqlConfig: PluginExecuteConfig = {
+      ...queryDefaults,
+      cache: cacheConfig,
+    };
+
+    // `execute()` reduces a thrown error to `{ status, message }`,
+    // dropping the rich fields (`errorCode`, `clientMessage`) the
+    // fallback's `ExecutionError`s carry. Capture the original here so
+    // we can re-throw it intact — the SSE error path
+    // (`StreamManager`) reads `errorCode`/`clientMessage` off it.
+    let originalError: unknown;
+    const sqlResult = await executor.execute(
+      async (sig) => {
+        try {
+          const processedParams = await this.queryProcessor.processQueryParams(
+            query,
+            parameters,
+          );
+          // JSON_ARRAY path: tries INLINE + JSON_ARRAY and, if the
+          // warehouse only accepts ARROW_STREAM for INLINE, retries as
+          // ARROW_STREAM and decodes server-side — returning the SSE
+          // `result` message with plain rows. (ARROW_STREAM requests are
+          // handled earlier via `_handleArrowStreamQuery`.) Numeric and
+          // BOOLEAN cells are coerced to match the generated query types.
+          // shortcut: a caller abort can cancel shared cache work; pass caller signals into Plugin.execute when supported.
+          return await this._executeJsonArrayPath(
+            executor,
+            query,
+            processedParams,
+            signal && sig ? AbortSignal.any([signal, sig]) : (signal ?? sig),
+            { coerceScalars: true },
+          );
+        } catch (err) {
+          originalError = err;
+          throw err;
+        }
+      },
+      { default: sqlConfig },
+      executorKey,
+    );
+
+    if (!sqlResult.ok) {
+      const msg = sqlResult.message;
+      const lower = msg.toLowerCase();
+      if (
+        lower.includes("operation was aborted") ||
+        lower.includes("the request was aborted") ||
+        lower.includes("statement was canceled")
+      ) {
+        const err = new DOMException(
+          lower.includes("canceled") ? msg : "The operation was aborted.",
+          "AbortError",
+        );
+        throw err;
+      }
+      // Re-throw the original error so its structured `errorCode` (e.g.
+      // RESULT_TOO_LARGE_FOR_JSON_FALLBACK) and sanitized `clientMessage`
+      // survive to the SSE error payload. Fall back to a generic
+      // statement failure only if the original wasn't an AppKitError.
+      if (originalError instanceof AppKitError) {
+        throw originalError;
+      }
+      const inner = msg.startsWith("Statement failed: ")
+        ? msg.slice("Statement failed: ".length)
+        : msg;
+      throw ExecutionError.statementFailed(inner);
+    }
+
+    return sqlResult.data as AnalyticsResultMessage;
   }
 
   /**
@@ -1081,6 +1114,82 @@ export class AnalyticsPlugin extends Plugin implements ToolProvider {
     return response.result;
   }
 
+  /** Run a named analytics query as the app or, for .obo.sql, the caller. */
+  async runQuery(
+    queryKey: string,
+    parameters?: Record<string, SQLTypeMarker | null | undefined>,
+    signal?: AbortSignal,
+  ): Promise<Record<string, unknown>[]> {
+    return this._runQuery(queryKey, parameters, signal);
+  }
+
+  private async _runQuery(
+    queryKey: string,
+    parameters: Record<string, SQLTypeMarker | null | undefined> | undefined,
+    signal: AbortSignal | undefined,
+    expected?: { query: string; isAsUser: boolean },
+  ): Promise<Record<string, unknown>[]> {
+    signal?.throwIfAborted();
+    const result = await this.app.getAppQuery(queryKey);
+    if (!result) throw new Error(`Query not found: ${queryKey}`);
+    if (expected) {
+      if (
+        result.query !== expected.query ||
+        result.isAsUser !== expected.isAsUser
+      ) {
+        throw new Error(
+          `Query ${queryKey} changed after tools were built; restart the app`,
+        );
+      }
+      assertReadOnlySql(result.query);
+    }
+    const execute = async () => {
+      if (result.isAsUser && !getCallerContext() && !isDevOboFallback()) {
+        throw AuthenticationError.missingToken("user token");
+      }
+      const executorKey = result.isAsUser ? getCurrentPrincipalKey() : "global";
+      await this.SQLClient.ensureWarehouseRunning(
+        getWorkspaceClient(),
+        await getWarehouseId(),
+        {
+          signal,
+          timeoutMs:
+            this.config.warehouseStartupTimeoutMs ??
+            DEFAULT_WAREHOUSE_STARTUP_TIMEOUT_MS,
+          autoStart: this.config.autoStartWarehouse ?? true,
+          onStatus: () => {},
+        },
+      );
+      signal?.throwIfAborted();
+      const message = await this._executeNamedQueryJson(
+        this,
+        queryKey,
+        result.query,
+        parameters,
+        executorKey,
+        "JSON_ARRAY",
+        signal,
+      );
+      return message.data ?? [];
+    };
+    return result.isAsUser ? execute() : runOutsideCallerScope(execute);
+  }
+
+  /** Expose selected read-only named queries as agent tools. */
+  queries(opts?: import("../../core/agent/types").QueryToolsOptions) {
+    const registry = buildQueryTools(
+      this.app.queriesDir,
+      opts,
+      (name, params, signal, expected) =>
+        this._runQuery(name, params, signal, expected),
+    );
+    for (const [name, entry] of Object.entries(registry)) {
+      registry[name] = this.queryTools[name] ?? entry;
+      this.queryTools[name] = registry[name];
+    }
+    return buildToolkitEntries(this.name, registry, { prefix: "" });
+  }
+
   async shutdown(): Promise<void> {
     this.streamManager.abortAll();
   }
@@ -1117,7 +1226,12 @@ export class AnalyticsPlugin extends Plugin implements ToolProvider {
     args: unknown,
     signal?: AbortSignal,
   ): Promise<unknown> {
-    return executeFromRegistry(this.tools, name, args, signal);
+    return executeFromRegistry(
+      name.startsWith("query.") ? this.queryTools : this.tools,
+      name,
+      args,
+      signal,
+    );
   }
 
   /**
@@ -1141,6 +1255,7 @@ export class AnalyticsPlugin extends Plugin implements ToolProvider {
        * Execute a SQL query using service principal credentials.
        */
       query: this.query,
+      runQuery: this.runQuery,
     };
   }
 }

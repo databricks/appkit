@@ -48,6 +48,7 @@ export {
   type Plugins,
   type PluginToolkitProvider,
   type PromptContext,
+  type QueryToolsOptions,
   type RegisteredAgent,
   type ResolvedToolEntry,
   type ToolkitEntry,

@@ -176,6 +176,18 @@ Some examples further down still pass agents inline via this map for snippet bre
 | `prefix` | `{ prefix: "" }` | Drop the `${pluginName}.` prefix |
 | `rename` | `{ rename: { query: "q" } }` | Remap specific local names |
 
+Named analytics SQL files can also be exposed as individual tools, separately
+from the raw SQL toolkit:
+
+```ts
+tools: (plugins) => ({
+  ...plugins.analytics.queries({ only: ["top_customers"] }),
+}),
+```
+
+See [Named queries as tools](./analytics.md#named-queries-as-tools) for identity,
+parameter, and read-only rules.
+
 For plugins that don't expose a `.toolkit()` method (e.g., third-party `ToolProvider` plugins authored with plain `toPlugin`), the runtime falls back to walking `getAgentTools()` and synthesizing namespaced keys (`${pluginName}.${localName}`). The fallback respects `only` / `except` / `rename` / `prefix` the same way.
 
 If a referenced plugin is not registered in `createApp({ plugins })`, the agents plugin throws at setup with an `Available: …` listing so you can fix the wiring before the first request.
