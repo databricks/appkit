@@ -172,6 +172,9 @@ jobs:
       # The generated database registry must reach appkit-ui's built declarations.
       - name: Typecheck database components
         run: pnpm --filter=dev-playground typecheck:database
+      # The playground server and Playwright specs against the built appkit declarations.
+      - name: Typecheck playground
+        run: pnpm --filter=dev-playground check
       - name: Run a built database server without sources
         run: pnpm exec tsx tools/verify-database-bundle.ts
       - name: Run Integration Tests
@@ -336,11 +339,10 @@ jobs:
           name: appkit-template-${{ steps.version.outputs.version }}
           path: appkit-template-${{ steps.version.outputs.version }}.zip
 
-      # Build the PR-bot comment: a link to the evals-monitor app, plus a
-      # self-contained, run-anywhere command that downloads this run's artifact
-      # and scaffolds an app from it. Every value (run id, repo, artifact name,
-      # output dir) is baked in so the reader can paste it into any folder — no
-      # repo checkout or specific cwd required.
+      # Build the PR-bot comment: a self-contained, run-anywhere command that
+      # downloads this run's artifact and scaffolds an app from it. Every value
+      # (run id, repo, artifact name, output dir) is baked in so the reader can
+      # paste it into any folder — no repo checkout or specific cwd required.
       - name: Build PR-bot comment
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -350,14 +352,9 @@ jobs:
         run: |
           ARTIFACT="appkit-template-${VERSION}"
           OUT="appkit-pr-${PR_NUMBER}"
-          EVALS_URL="https://evals-monitor-6051921418418893.staging.aws.databricksapps.com/prs/appkit/${PR_NUMBER}"
           {
             echo "<!-- pr-bot -->"
             echo "## 🤖 AppKit PR bot"
-            echo ""
-            echo "### 🔬 Run evals"
-            echo ""
-            echo "Start an eval for this PR from the evals-monitor app: [**Go to Evals Monitor →**](${EVALS_URL})"
             echo ""
             echo "### 📦 Try this PR's app template"
             echo ""
