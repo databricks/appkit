@@ -2,6 +2,14 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
 import {
+  Int32,
+  RecordBatchReader,
+  Table,
+  tableFromIPC,
+  tableToIPC,
+  vectorFromArray,
+} from "apache-arrow";
+import {
   afterEach,
   beforeEach,
   describe,
@@ -26,6 +34,13 @@ function streamOf(...pieces: Uint8Array[]): ReadableStream<Uint8Array> {
     },
   });
 }
+
+/** One Cloud Fetch chunk: a complete Arrow IPC stream of an Int32 column `n`. */
+const ipc = (...values: (number | null)[]) =>
+  tableToIPC(new Table({ n: vectorFromArray(values, new Int32()) }), "stream");
+
+const rows = (bytes: number[]) =>
+  Array.from(tableFromIPC(Uint8Array.from(bytes)).getChild("n") ?? []);
 
 function mockChunks(count: number) {
   return Array.from({ length: count }, (_, i) => ({
@@ -52,7 +67,6 @@ describe("ArrowStreamProcessor.streamChunks", () => {
   beforeEach(() => {
     processor = new ArrowStreamProcessor({ timeout: 5000, retries: 3 });
     originalFetch = globalThis.fetch;
-    // Default: each chunk's body is a single piece [100 + index].
     globalThis.fetch = vi.fn(async (input: string | URL | Request) => {
       const match = String(input).match(/chunk-(\d+)/);
       const index = match ? Number.parseInt(match[1], 10) : 0;
@@ -60,7 +74,7 @@ describe("ArrowStreamProcessor.streamChunks", () => {
         ok: true,
         status: 200,
         statusText: "OK",
-        body: streamOf(new Uint8Array([100 + index])),
+        body: streamOf(ipc(100 + index)),
       } as unknown as Response;
     });
     vi.clearAllMocks();
@@ -77,7 +91,23 @@ describe("ArrowStreamProcessor.streamChunks", () => {
 
   test("streams chunks in array order", async () => {
     const bytes = await drain(processor.streamChunks(mockChunks(3)));
-    expect(bytes).toEqual([100, 101, 102]);
+    expect(rows(bytes)).toEqual([100, 101, 102]);
+  });
+
+  test("reframes chunks whose reads split the IPC framing anywhere", async () => {
+    const bodies = [ipc(1, 2), ipc(3, null), ipc(), ipc(4)];
+    globalThis.fetch = vi.fn(async (input: string | URL | Request) => {
+      const body = bodies[Number(String(input).match(/chunk-(\d+)/)?.[1])];
+      const pieces = Array.from(
+        { length: Math.ceil(body.byteLength / 3) },
+        (_, i) => body.subarray(i * 3, i * 3 + 3),
+      );
+      return new Response(streamOf(...pieces));
+    });
+
+    const bytes = await drain(processor.streamChunks(mockChunks(4)));
+
+    expect(rows(bytes)).toEqual([1, 2, 3, null, 4]);
   });
 
   test("pipes a chunk body piece-by-piece (no whole-chunk buffering)", async () => {
@@ -412,13 +442,13 @@ describe("ArrowStreamProcessor — refused downloads", () => {
   test("Node's connect timeout on a later chunk is retried", async () => {
     const fetchMock = vi
       .fn()
-      .mockResolvedValueOnce(okResponse(1))
+      .mockResolvedValueOnce(new Response(ipc(1)))
       .mockRejectedValueOnce(connectTimeout())
-      .mockResolvedValueOnce(okResponse(2));
+      .mockResolvedValueOnce(new Response(ipc(2)));
     globalThis.fetch = fetchMock;
 
     const p = new ArrowStreamProcessor({ timeout: 5000, retries: 3 });
-    expect(await drain(p.streamChunks(mockChunks(2)))).toEqual([1, 2]);
+    expect(rows(await drain(p.streamChunks(mockChunks(2))))).toEqual([1, 2]);
     expect(fetchMock).toHaveBeenCalledTimes(3);
   }, 10000);
 
@@ -565,10 +595,7 @@ describe("ArrowStreamProcessor — storage that stalls", () => {
   test("only the first chunk gets the short header wait", async () => {
     handler = (req, res) => {
       const delayMs = req.url === "/first" ? 0 : 800;
-      setTimeout(
-        () => res.end(Buffer.from([req.url === "/first" ? 1 : 2])),
-        delayMs,
-      );
+      setTimeout(() => res.end(ipc(req.url === "/first" ? 1 : 2)), delayMs);
     };
     const p = new ArrowStreamProcessor({
       timeout: 3000,
@@ -582,7 +609,7 @@ describe("ArrowStreamProcessor — storage that stalls", () => {
         { chunkIndex: 1, externalLink: link("second") },
       ]),
     );
-    expect(bytes).toEqual([1, 2]);
+    expect(rows(bytes)).toEqual([1, 2]);
 
     const error = await failureOf(
       p.streamChunks([{ chunkIndex: 0, externalLink: link("second") }]),
@@ -604,5 +631,66 @@ describe("ArrowStreamProcessor — storage that stalls", () => {
     const error = await failed;
     expect(error.errorCode).toBeUndefined();
     expect(error.message).toMatch(/canceled/);
+  });
+});
+
+describe("ArrowStreamProcessor — multi-chunk results", () => {
+  let server: Server;
+  let bodies: Uint8Array[];
+
+  const chunks = () =>
+    bodies.map((_, i) => ({
+      chunkIndex: i,
+      externalLink: `http://127.0.0.1:${(server.address() as AddressInfo).port}/${i}`,
+    }));
+
+  beforeEach(async () => {
+    // 3 bytes per write; fetch may still coalesce them into larger reads.
+    server = createServer(async (req, res) => {
+      const body = bodies[Number(req.url?.slice(1))];
+      res.writeHead(200);
+      for (let i = 0; i < body.byteLength; i += 3) {
+        res.write(body.subarray(i, i + 3));
+        await new Promise((r) => setImmediate(r));
+      }
+      res.end();
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  });
+
+  afterEach(async () => {
+    server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+  });
+
+  test("every chunk's rows arrive, in order, as one Arrow IPC stream", async () => {
+    bodies = [ipc(1, 2, 3), ipc(4, null, 6), ipc(), ipc(7, 8)];
+
+    const bytes = await drain(
+      new ArrowStreamProcessor().streamChunks(chunks()),
+    );
+
+    expect(rows(bytes)).toEqual([1, 2, 3, 4, null, 6, 7, 8]);
+    let streams = 0;
+    for (const reader of RecordBatchReader.readAll(Uint8Array.from(bytes))) {
+      reader.readAll();
+      streams++;
+    }
+    expect(streams).toBe(1);
+  });
+
+  test.each([
+    ["text", new TextEncoder().encode("not an arrow stream")],
+    ["empty", new Uint8Array()],
+    ["cut inside its schema message", ipc(4).subarray(0, 20)],
+    ["only an end-of-stream marker", ipc().subarray(-8)],
+  ])("a later chunk that is %s fails the result", async (_, later) => {
+    bodies = [ipc(1, 2), later];
+
+    const error = await failureOf(
+      new ArrowStreamProcessor().streamChunks(chunks()),
+    );
+
+    expect(error.message).toMatch(/Chunk 1 is not an Arrow IPC stream/);
   });
 });

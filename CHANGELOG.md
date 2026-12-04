@@ -242,6 +242,24 @@ All notable changes to this project will be documented in this file.
 
 # Changelog
 
+# Changelog
+
+# Changelog
+
+## [0.107.1](https://github.com/databricks/appkit/compare/v0.107.0...v0.107.1) (2026-12-04)
+
+### appkit
+
+* **appkit:** stream a multi-chunk arrow result as one ipc stream ([#768](https://github.com/databricks/appkit/issues/768)) ([d63858f](https://github.com/databricks/appkit/commit/d63858ff82ac94f550c54b21c50a32dd7f7302b6))
+
+
+## [0.107.0](https://github.com/databricks/appkit/compare/v0.106.1...v0.107.0) (2026-12-04)
+
+### appkit-ui
+
+* **appkit-ui:** add KpiCard component ([#759](https://github.com/databricks/appkit/issues/759)) ([9088ad8](https://github.com/databricks/appkit/commit/9088ad8fff0371aa69383119bf4e7f04fe485f88))
+
+
 ## [0.106.1](https://github.com/databricks/appkit/compare/v0.106.0...v0.106.1) (2026-12-04)
 
 ### appkit
