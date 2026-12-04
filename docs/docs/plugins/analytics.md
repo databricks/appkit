@@ -116,8 +116,9 @@ WHERE workspace_id = :workspaceId
 
 ## Named queries as tools
 
-Expose named queries explicitly in an agent. `queries()` returns keys such as
-`query.top_customers`; it does not include the raw SQL tool from `toolkit()`.
+Expose named queries explicitly in an agent or on an [MCP server](./mcp.md).
+`queries()` returns keys such as `query.top_customers`; it does not include the
+raw SQL tool from `toolkit()`.
 
 ```ts
 const agent = createAgent({

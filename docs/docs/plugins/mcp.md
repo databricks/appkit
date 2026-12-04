@@ -59,6 +59,15 @@ tools use the object key. Toolkit options `only`, `except`, `prefix` and
 write, update, destructive, and tools without an `effect` are omitted unless
 named explicitly in `only`. Developer tools are included explicitly by key.
 
+Named analytics queries are served the same way, with `queries()`:
+
+```ts
+...plugins.analytics.queries({ only: ["top_customers"] }),
+```
+
+A query's identity comes from its file: `.sql` runs as the App and `.obo.sql`
+runs as the caller. `runAs` does not apply to it.
+
 ## Identity and scopes
 
 `runAs: "user"` is the default and uses the caller's forwarded token.
