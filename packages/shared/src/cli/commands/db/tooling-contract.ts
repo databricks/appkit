@@ -41,6 +41,72 @@ export interface IntrospectReport {
   readonly operationsTypesFile: string;
 }
 
+export type BranchMode = "dev" | "session";
+export type SchemaStart = "migrate" | "introspect" | "clean" | "none";
+
+export interface InitOptions {
+  readonly mode?: BranchMode;
+  readonly schema?: SchemaStart;
+  readonly ttl?: string;
+  readonly interactive?: boolean;
+  readonly onStep?: (message: string) => void;
+  readonly onWarning?: (message: string) => void;
+  readonly confirmClean?: (target: {
+    readonly branch: string;
+    readonly schemaName: string;
+  }) => Promise<boolean>;
+}
+
+export interface CleanReport {
+  readonly branch: string;
+  readonly schemaName: string;
+  readonly dependents: readonly string[];
+  readonly keptOwnedByOthers: readonly string[];
+}
+
+export interface Rebuild {
+  readonly clean: CleanReport;
+  readonly migrate: MigrateReport;
+  readonly reason: "fork-copy" | "requested";
+}
+
+export type KeptCopy =
+  | { readonly reason: "requested"; readonly from: string | null }
+  | { readonly reason: "public"; readonly objects: readonly string[] };
+
+export type InitStart =
+  | { readonly kind: "none" }
+  | { readonly kind: "cancelled"; readonly schemaName: string }
+  | { readonly kind: "migrate"; readonly migrate: MigrateReport }
+  | {
+      readonly kind: "introspect";
+      readonly introspect: IntrospectReport;
+      readonly rebuilt: Rebuild | null;
+    }
+  | ({ readonly kind: "clean" } & Rebuild);
+
+export interface InitReport {
+  readonly mode: BranchMode;
+  readonly branch: string;
+  readonly created: boolean;
+  readonly sourceBranch?: string;
+  readonly expireTime: string | null;
+  readonly endpoint: string;
+  readonly endpointCreated: boolean;
+  readonly host: string;
+  readonly database: string;
+  readonly user: string;
+  readonly role: {
+    readonly name: string;
+    readonly action: "kept" | "created" | "updated";
+  };
+  readonly handedOff: string | null;
+  readonly keptCopy: KeptCopy | null;
+  readonly envFile: string;
+  readonly installed: string | null;
+  readonly start: InitStart;
+}
+
 export interface UnappliedMigrationError {
   readonly generated: GeneratedMigration;
   readonly breaking: readonly string[];
@@ -64,4 +130,13 @@ export interface DatabaseTooling<Ctx extends DbContext = DbContext> {
     ctx: Ctx,
     options: { interactive: boolean; schemaName?: string },
   ) => Promise<IntrospectReport>;
+  readonly runInit: (ctx: Ctx, options?: InitOptions) => Promise<InitReport>;
+  readonly previewClean: (ctx: Ctx) => Promise<CleanReport>;
+  readonly runClean: (ctx: Ctx) => Promise<CleanReport>;
+  readonly deleteSessionBranch: (
+    ctx: Ctx,
+  ) => Promise<{ readonly branch: string }>;
+  readonly runSeed: (
+    ctx: Ctx,
+  ) => Promise<{ readonly branch: string; readonly file: string }>;
 }

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 
 import {
   DEV_PREFIX,
@@ -11,6 +11,7 @@ import {
 // Branch IDs: 1-63 chars, start with a lowercase letter, lowercase letters,
 // digits and hyphens only.
 
+export const SESSION_BRANCH_TTL = "604800s";
 const SESSION_ID = new RegExp(`^[a-z0-9]{1,${SESSION_ID_LENGTH}}$`);
 
 function slug(value: string): string {
@@ -47,11 +48,51 @@ export function isValidSessionId(sessionId: string): boolean {
   return SESSION_ID.test(sessionId);
 }
 
-export function sessionBranchId(userName: string, sessionId: string): string {
+export function parseSessionId(sessionId: string): string {
   if (!isValidSessionId(sessionId)) {
     throw new Error(
       `Invalid APPKIT_DB_SESSION ${JSON.stringify(sessionId)}: use 1-${SESSION_ID_LENGTH} lowercase letters or digits.`,
     );
   }
-  return `${SESSION_PREFIX}${userHash(userName)}-${sessionId}`;
+  return sessionId;
+}
+
+export function sessionBranchId(userName: string, sessionId: string): string {
+  return `${SESSION_PREFIX}${userHash(userName)}-${parseSessionId(sessionId)}`;
+}
+
+export function isUsersSessionBranchId(
+  userName: string,
+  branchId: string,
+): boolean {
+  return branchId.startsWith(`${SESSION_PREFIX}${userHash(userName)}-`);
+}
+
+export function isUsersBranchId(userName: string, branchId: string): boolean {
+  return (
+    branchId === devBranchId(userName) ||
+    isUsersSessionBranchId(userName, branchId)
+  );
+}
+
+const BASE36 = "0123456789abcdefghijklmnopqrstuvwxyz";
+
+export function newSessionId(): string {
+  let id = "";
+  for (let i = 0; i < 8; i++) id += BASE36[randomInt(BASE36.length)];
+  return id;
+}
+
+const TTL = /^(\d+)([smhd])$/;
+const SECONDS = { s: 1, m: 60, h: 3_600, d: 86_400 } as const;
+
+export function parseTtl(value: string): string {
+  const match = TTL.exec(value.trim());
+  const amount = Number(match?.[1]);
+  if (!match || amount <= 0) {
+    throw new Error(
+      `Invalid --ttl ${JSON.stringify(value)}: use a positive number of seconds, minutes, hours or days, e.g. 30m, 1h or 7d.`,
+    );
+  }
+  return `${amount * SECONDS[match[2] as keyof typeof SECONDS]}s`;
 }

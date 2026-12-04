@@ -23,6 +23,7 @@ export interface ToolingWorkspaceClient {
   readonly currentUser: {
     me(request: { attributes?: string }): Promise<{ userName?: string }>;
   };
+  getHost(): Promise<string>;
 }
 
 export interface DbContext {
@@ -100,7 +101,7 @@ const UNVERIFIED_SSL_MODES: ReadonlySet<string> = new Set([
   "allow",
 ]);
 
-const CERT_VERIFYING_SSL_MODE = "require";
+export const CERT_VERIFYING_SSL_MODE = "require";
 
 function verifyingSslMode(
   mode: string | undefined,

@@ -30,15 +30,24 @@ import {
   type GeneratedMigration,
   generateMigrationFiles,
 } from "./migrations";
+import { forkCopyRefusal, readSchemaState } from "./schema-state";
 
-function hasSchemaFile(root: string): boolean {
+export function hasSchemaFile(root: string): boolean {
   return fs.existsSync(path.join(root, DEFAULT_SCHEMA_FILE));
 }
 
-function requireSchemaFile(root: string): void {
+const WITHOUT_SCHEMA = {
+  migrate: "there is nothing to migrate",
+  clean: "clean cannot tell which schema to drop",
+} as const;
+
+export function requireSchemaFile(
+  root: string,
+  command: keyof typeof WITHOUT_SCHEMA,
+): void {
   if (hasSchemaFile(root)) return;
   throw new Error(
-    `No ${DEFAULT_SCHEMA_FILE} yet, so there is nothing to migrate. Run \`appkit db introspect\` to write it from the branch's tables, or create it.`,
+    `No ${DEFAULT_SCHEMA_FILE} yet, so ${WITHOUT_SCHEMA[command]}. Run \`appkit db introspect\` to write it from the branch's tables, or create it.`,
   );
 }
 
@@ -88,6 +97,7 @@ export interface MigrateReport {
 
 export interface MigrateOptions {
   readonly interactive: boolean;
+  readonly generate?: boolean;
 }
 
 type ApplyOutcome = Pick<MigrateReport, "applied" | "adopted" | "notApplied">;
@@ -155,24 +165,35 @@ class TablesLeftInPublicError extends Error {
   }
 }
 
-/** Why migrations must not be applied to the `.env` branch; undefined when they may. */
-async function applyBlocker(ctx: DbContext): Promise<string | undefined> {
-  const env = await resolveEnvBranch(ctx);
-  if (!env) return NO_ENV_BRANCH;
-  if (takesWrites(env.kind)) return undefined;
-  return `${notYourBranch(env)}. Migrations are applied only to branches \`appkit db init\` created for you; the deployed app applies committed migrations to its own branch. The check for tables left in public was skipped too; the deployed app runs it before it migrates`;
-}
-
 async function applyToEnvBranch(
   ctx: DbContext,
   folder: string,
   schema: Schema,
 ): Promise<ApplyOutcome> {
-  const blocker = readJournal(folder)
-    ? await applyBlocker(ctx)
-    : "no migrations to apply — schema.ts declares no tables yet";
-  if (blocker) return { applied: [], notApplied: blocker };
+  const notApplied = (reason: string): ApplyOutcome => ({
+    applied: [],
+    notApplied: reason,
+  });
+  if (!readJournal(folder)) {
+    return notApplied(
+      "no migrations to apply — schema.ts declares no tables yet",
+    );
+  }
+  const env = await resolveEnvBranch(ctx);
+  if (!env) return notApplied(NO_ENV_BRANCH);
+  if (!takesWrites(env.kind)) {
+    return notApplied(
+      `${notYourBranch(env)}. Migrations are applied only to branches \`appkit db init\` created for you; the deployed app applies committed migrations to its own branch. The check for tables left in public was skipped too; the deployed app runs it before it migrates`,
+    );
+  }
   return withBranchPool(ctx, async (pool) => {
+    const refusal = forkCopyRefusal(
+      env.branch.name,
+      schema.$schemaName,
+      await readSchemaState(pool, schema.$schemaName),
+      "migrate",
+    );
+    if (refusal) throw new Error(`Did not apply: ${refusal}`);
     const leftInPublic = await detectTablesLeftInPublic(
       catalogSqlOf(pool),
       schema,
@@ -190,7 +211,7 @@ export async function runMigrate(
   ctx: DbContext,
   options: MigrateOptions,
 ): Promise<MigrateReport> {
-  requireSchemaFile(ctx.root);
+  requireSchemaFile(ctx.root, "migrate");
   return withHistoryLock(ctx.root, "migrate", (lock) =>
     migrateHolding(ctx, lock, options),
   );
@@ -209,7 +230,7 @@ function shouldDiscardGenerated(
   );
 }
 
-async function migrateHolding(
+export async function migrateHolding(
   ctx: DbContext,
   lock: HistoryLock,
   options: MigrateOptions,
@@ -223,10 +244,13 @@ async function migrateHolding(
     schema,
   );
 
-  const generated = await generateMigrationFiles(lock, {
-    schema,
-    interactive: options.interactive,
-  });
+  const generated =
+    options.generate === false
+      ? null
+      : await generateMigrationFiles(lock, {
+          schema,
+          interactive: options.interactive,
+        });
   const warnings = migrationWarnings(generated);
 
   let outcome: ApplyOutcome;
