@@ -3,25 +3,25 @@
     {
       "name": "@databricks/appkit",
       "tarball": {
-        "packed": 1395963,
-        "unpacked": 4826515
+        "packed": 1434214,
+        "unpacked": 4953026
       },
       "dist": {
         "total": {
-          "raw": 4811082,
-          "gzip": 1635513
+          "raw": 4937593,
+          "gzip": 1677360
         },
         "js": {
-          "raw": 1454933,
-          "gzip": 515438
+          "raw": 1499519,
+          "gzip": 531109
         },
         "types": {
-          "raw": 496466,
-          "gzip": 177310
+          "raw": 496525,
+          "gzip": 177335
         },
         "maps": {
-          "raw": 2848888,
-          "gzip": 938947
+          "raw": 2930754,
+          "gzip": 965098
         },
         "css": {
           "raw": 0,
@@ -31,22 +31,22 @@
           "raw": 10795,
           "gzip": 3818
         },
-        "fileCount": 931
+        "fileCount": 947
       },
       "entries": [
         {
           "id": ".",
-          "gzip": 124365,
+          "gzip": 124380,
           "composition": {
-            "initialGzip": 121874,
+            "initialGzip": 121889,
             "lazyGzip": 2491,
-            "totalGzip": 124365,
-            "own": 389358,
+            "totalGzip": 124380,
+            "own": 389429,
             "nodeModules": null,
             "chunks": [
               {
                 "label": "index.js",
-                "gzip": 117202,
+                "gzip": 117217,
                 "kind": "initial"
               },
               {
@@ -64,17 +64,17 @@
         },
         {
           "id": "./beta",
-          "gzip": 127723,
+          "gzip": 136930,
           "composition": {
-            "initialGzip": 121829,
-            "lazyGzip": 5894,
-            "totalGzip": 127723,
-            "own": 370357,
+            "initialGzip": 131040,
+            "lazyGzip": 5890,
+            "totalGzip": 136930,
+            "own": 396924,
             "nodeModules": null,
             "chunks": [
               {
                 "label": "beta.js",
-                "gzip": 94523,
+                "gzip": 103676,
                 "kind": "initial"
               },
               {
@@ -84,7 +84,7 @@
               },
               {
                 "label": "define-schema.js",
-                "gzip": 5956,
+                "gzip": 6014,
                 "kind": "initial"
               },
               {
@@ -119,7 +119,7 @@
               },
               {
                 "label": "index.js",
-                "gzip": 5215,
+                "gzip": 5211,
                 "kind": "lazy"
               },
               {
@@ -142,12 +142,12 @@
         },
         {
           "id": "./testing",
-          "gzip": 87365,
+          "gzip": 87383,
           "composition": {
-            "initialGzip": 47965,
-            "lazyGzip": 39400,
-            "totalGzip": 87365,
-            "own": 252634,
+            "initialGzip": 47966,
+            "lazyGzip": 39417,
+            "totalGzip": 87383,
+            "own": 252705,
             "nodeModules": null,
             "chunks": [
               {
@@ -157,7 +157,7 @@
               },
               {
                 "label": "index.js",
-                "gzip": 10418,
+                "gzip": 10419,
                 "kind": "initial"
               },
               {
@@ -167,7 +167,7 @@
               },
               {
                 "label": "index.js",
-                "gzip": 35051,
+                "gzip": 35068,
                 "kind": "lazy"
               },
               {
@@ -203,17 +203,17 @@
         },
         {
           "id": "./type-generator",
-          "gzip": 31775,
+          "gzip": 31795,
           "composition": {
-            "initialGzip": 31775,
+            "initialGzip": 31795,
             "lazyGzip": 0,
-            "totalGzip": 31775,
-            "own": 91536,
+            "totalGzip": 31795,
+            "own": 91607,
             "nodeModules": null,
             "chunks": [
               {
                 "label": "index.js",
-                "gzip": 31775,
+                "gzip": 31795,
                 "kind": "initial"
               }
             ]
