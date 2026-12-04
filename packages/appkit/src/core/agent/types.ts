@@ -46,6 +46,8 @@ export type AgentTool =
   | import("../../agents/supervisor-api").HostedSupervisorTool;
 
 export interface ToolkitOptions {
+  /** Honoured by mcp() only; agents use their own identity. */
+  runAs?: "user" | "app";
   /** Key prefix to prepend to each tool's local name. Defaults to `${pluginName}.`. */
   prefix?: string;
   /** Only include tools whose local name matches one of these. */

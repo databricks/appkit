@@ -94,6 +94,7 @@ surface with `@databricks/appkit/beta`. Not meant for application imports.
 | [LakebasePoolManager](Interface.LakebasePoolManager.md) | Manages multiple Lakebase connection pools keyed by an identifier (e.g. userId). |
 | [MatchResult](Interface.MatchResult.md) | Result of a deterministic matcher run against a value. |
 | [McpConnectAllResult](Interface.McpConnectAllResult.md) | Per-endpoint outcome of [AppKitMcpClient.connectAll](Class.AppKitMcpClient.md#connectall). Callers (the agents plugin in particular) use the split to warn at startup when some MCP servers are unreachable without aborting boot for the rest. |
+| [McpPluginConfig](Interface.McpPluginConfig.md) | Configuration for the beta [mcp](Function.mcp.md) plugin. |
 | [Message](Interface.Message.md) | - |
 | [OperationContext](Interface.OperationContext.md) | What `allow` and `execute` receive: the policy context and the loaded resource. |
 | [OperationDefinition](Interface.OperationDefinition.md) | One immutable operation descriptor. Nothing in it runs until a request does. |
@@ -275,6 +276,7 @@ surface with `@databricks/appkit/beta`. Not meant for application imports.
 | [loadAgentsFromDir](Function.loadAgentsFromDir.md) | Scans a directory for one subdirectory per agent, each containing `agent.md` (frontmatter + body). Produces an `AgentDefinition` record keyed by agent id (folder name). Throws on frontmatter errors or unresolved references. Returns an empty map if the directory does not exist. |
 | [loadRootEvalConfig](Function.loadRootEvalConfig.md) | Load the root `evals.config.ts` under `rootDir` (the project root), or return `undefined` when there is none. This is the run-wide config carrying `baseUrl`/`webServer`; the CLI reads it to resolve options and manage the app-under-test lifecycle before calling [runEvalsInDir](Function.runEvalsInDir.md). |
 | [matches](Function.matches.md) | Passes when the value matches `pattern`. |
+| [mcp](Function.mcp.md) | Serve the tools returned by `config.tools(plugins)` as one MCP server at `POST /mcp` (stateless streamable HTTP), for registration as a Unity Catalog MCP Service. |
 | [mcpServer](Function.mcpServer.md) | Factory for declaring a custom MCP server tool. |
 | [normalizeHost](Function.normalizeHost.md) | Ensure the host has a scheme (Databricks env often lacks `https://`). |
 | [parseTextToolCalls](Function.parseTextToolCalls.md) | Parses text-based tool calls from model output. |

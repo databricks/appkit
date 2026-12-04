@@ -83,8 +83,28 @@ outside any keyed-record context — otherwise the record key wins.
 
 ***
 
+### runAs?
+
+```ts
+optional runAs: "user" | "app";
+```
+
+Honoured by mcp() only; agents use their own identity.
+
+***
+
 ### schema
 
 ```ts
 schema: S;
 ```
+
+***
+
+### scopes?
+
+```ts
+optional scopes: string[];
+```
+
+User API scopes required when served by mcp(); ignored by agents.

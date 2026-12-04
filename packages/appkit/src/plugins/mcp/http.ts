@@ -1,0 +1,66 @@
+import type { ErrorRequestHandler, RequestHandler } from "express";
+
+import { AppKitError } from "../../errors/base";
+import { createLogger } from "../../logging/logger";
+
+const logger = createLogger("mcp");
+
+export function originGuard(allowedOrigins: string[] = []): RequestHandler {
+  return (req, res, next) => {
+    const origin = req.header("origin");
+    if (origin === undefined) return next();
+    let valid = false;
+    try {
+      const parsed = new URL(origin);
+      valid =
+        (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+        parsed.origin === origin &&
+        (parsed.host ===
+          (req.header("x-forwarded-host") ?? req.header("host")) ||
+          allowedOrigins.includes(origin));
+    } catch {
+      /* invalid Origin */
+    }
+    if (valid) return next();
+    res.status(403).json({
+      jsonrpc: "2.0",
+      id: null,
+      error: { code: -32600, message: "Forbidden origin" },
+    });
+  };
+}
+
+export const mcpErrorHandler: ErrorRequestHandler = (
+  error,
+  _req,
+  res,
+  next,
+) => {
+  if (res.headersSent) return next(error);
+  const status =
+    error instanceof AppKitError
+      ? error.statusCode
+      : (error.status ?? error.statusCode ?? 500);
+  const code =
+    status === 400 && error.type === "entity.parse.failed"
+      ? -32700
+      : status === 401
+        ? -32000
+        : status < 500
+          ? -32600
+          : -32603;
+  const message =
+    status >= 500
+      ? "Internal error"
+      : status === 401 && error instanceof AppKitError
+        ? error.clientMessage
+        : status === 400 && code === -32700
+          ? "Parse error"
+          : status === 413
+            ? "Request too large"
+            : "Invalid request";
+  if (status >= 500) logger.error("MCP request failed: %O", error);
+  res
+    .status(status)
+    .json({ jsonrpc: "2.0", id: null, error: { code, message } });
+};

@@ -1,0 +1,8 @@
+{
+  "$schema": "https://databricks.github.io/appkit/schemas/plugin-manifest.schema.json",
+  "name": "mcp",
+  "displayName": "MCP Server Plugin",
+  "stability": "beta",
+  "description": "Serve AppKit tools over MCP",
+  "resources": { "required": [], "optional": [] }
+}

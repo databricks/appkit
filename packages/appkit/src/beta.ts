@@ -146,3 +146,5 @@ export {
   type PolicyDecision,
   type PolicyDenial,
 } from "./plugins/database/operations";
+
+export type { McpPluginConfig } from "./plugins/mcp";
