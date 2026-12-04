@@ -149,9 +149,8 @@ export function asDownloadFailure(
  * Streams Arrow IPC bytes for a completed statement's EXTERNAL_LINKS chunks
  * without ever buffering a whole chunk — each chunk's response body is piped
  * through as it arrives, so peak memory is a single network read rather than
- * a full chunk (let alone the full result). No Arrow decoding on the server:
- * it only reframes the chunk boundaries so the body is one IPC stream, which
- * the client parses.
+ * a full chunk (let alone the full result). No Arrow decoding on the server;
+ * the client parses the IPC stream.
  */
 export class ArrowStreamProcessor {
   static readonly DEFAULT_TIMEOUT = 30000;
