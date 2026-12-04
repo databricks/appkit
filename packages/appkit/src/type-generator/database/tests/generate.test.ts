@@ -396,7 +396,6 @@ async function compileConsumer(
         ...(isolated
           ? { types: [] }
           : { lib: ["ES2022"], types: ["node"], typeRoots: [nodeTypes] }),
-        baseUrl: options.root,
         paths: {
           "@databricks/appkit": [
             isolated
