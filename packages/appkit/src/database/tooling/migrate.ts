@@ -39,6 +39,8 @@ export function hasSchemaFile(root: string): boolean {
 const WITHOUT_SCHEMA = {
   migrate: "there is nothing to migrate",
   clean: "clean cannot tell which schema to drop",
+  verify: "there is nothing to verify",
+  check: "there is nothing to check",
 } as const;
 
 export function requireSchemaFile(
@@ -183,7 +185,10 @@ async function applyToEnvBranch(
   if (!env) return notApplied(NO_ENV_BRANCH);
   if (!takesWrites(env.kind)) {
     return notApplied(
-      `${notYourBranch(env)}. Migrations are applied only to branches \`appkit db init\` created for you; the deployed app applies committed migrations to its own branch. The check for tables left in public was skipped too; the deployed app runs it before it migrates`,
+      `${notYourBranch(
+        env,
+        "Migrations are applied only to branches `appkit db init` created for you; the deployed app applies committed migrations to its own branch",
+      )}. The check for tables left in public was skipped too; the deployed app runs it before it migrates`,
     );
   }
   return withBranchPool(ctx, async (pool) => {

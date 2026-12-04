@@ -3,10 +3,15 @@ import process from "node:process";
 
 import pc from "picocolors";
 
+import { MIGRATION_HISTORY_REWRITE } from "../../../database";
 import type {
+  CheckReport,
   CleanReport,
+  DeployVerifyReport,
   IntrospectReport,
+  LocalVerifyReport,
   MigrateReport,
+  VerifyReport,
 } from "./tooling-contract";
 
 export function isInteractive(): boolean {
@@ -108,6 +113,109 @@ export function printCleanReport(report: CleanReport): void {
       `Kept in schema public, with their rows, because other roles own them: ${report.keptOwnedByOthers.join(", ")}`,
     );
   }
+}
+
+const REBUILD =
+  "`appkit db clean` and then `appkit db migrate` rebuild the branch from this checkout's migrations, in order";
+
+function localVerifyHint(report: LocalVerifyReport): string {
+  if (report.tablesInPublicAdvice) return report.tablesInPublicAdvice;
+  if (report.editedMigrations.length > 0) {
+    return "Restore the edited migrations from version control, and put the change in a new migration.";
+  }
+  if (report.unknownMigrations > 0) {
+    return `${REBUILD}. If the branch ran migrations you have not pulled yet, pull them instead.`;
+  }
+  if (report.strandedMigrations.length > 0) return MIGRATION_HISTORY_REWRITE;
+  return report.pendingMigrations.length > 0
+    ? "Run `appkit db migrate` to apply the pending migrations."
+    : "If you changed schema.ts, run `appkit db migrate`; if the branch was changed by hand, `appkit db clean` and then `appkit db migrate` rebuild it from the migrations.";
+}
+
+function printLocalVerifyReport(report: LocalVerifyReport): void {
+  const branch = resourceId(report.branch);
+  if (report.notYours) {
+    warn(
+      report.refusesEveryBranch
+        ? `${branch} takes no writes (${report.notYours}). ${report.refusesEveryBranch}.`
+        : `.env points at ${branch}, not a branch \`appkit db init\` set up for you: ${report.notYours}. \`npx appkit db init\` points it at a branch of your own.`,
+    );
+  }
+  if (report.ok) {
+    ok(
+      `${branch} has every table and column config/database/schema.ts declares, and every committed migration`,
+    );
+    return;
+  }
+  for (const problem of report.schemaProblems) warn(`Schema: ${problem}`);
+  if (report.pendingMigrations.length > 0) {
+    warn(`Pending migrations: ${report.pendingMigrations.join(", ")}`);
+  }
+  for (const tag of report.strandedMigrations) {
+    warn(
+      `Never runs: ${tag}: it is older than a migration the branch already ran (merged out of order), and the deployed app refuses to start on that history`,
+    );
+  }
+  for (const tag of report.editedMigrations) {
+    warn(
+      `Never runs: ${tag}: it changed after the branch ran it, and a branch that ran it keeps the old version`,
+    );
+  }
+  if (report.unknownMigrations > 0) {
+    const one = report.unknownMigrations === 1;
+    warn(
+      `Not committed: the branch ran ${report.unknownMigrations} migration${one ? "" : "s"} this checkout does not have, for example from another git branch`,
+    );
+  }
+  if (report.forkCopy) {
+    console.error(`${pc.red("✖")} ${report.forkCopy}`);
+    return;
+  }
+  console.error(
+    `${pc.red("✖")} ${branch} does not match config/database/schema.ts and the committed migrations. ${localVerifyHint(report)}`,
+  );
+}
+
+function printDeployVerifyReport(report: DeployVerifyReport): void {
+  const where = `target ${report.target}${report.host ? ` on ${report.host}` : ""}`;
+  const app = report.app ? `app ${report.app}` : "The deployed app";
+  const branch = resourceId(report.branch);
+  if (report.ok) {
+    ok(
+      `${app} (${where}) is running, bound to ${branch} with CAN_CONNECT_AND_CREATE, and its service principal has a role there`,
+    );
+    if (report.migrations?.evidence === "verified") {
+      ok(
+        "Its deployed source has every committed migration, with the same journal entry and SQL",
+      );
+    }
+    return;
+  }
+  for (const problem of report.problems) warn(problem);
+  console.error(
+    `${pc.red("✖")} ${app} (${where}) cannot use ${branch} yet. Fix the above, then run \`appkit db verify --deployed -t ${report.target}\` again.`,
+  );
+}
+
+export function printVerifyReport(report: VerifyReport): void {
+  if (report.kind === "local") printLocalVerifyReport(report);
+  else printDeployVerifyReport(report);
+}
+
+export function printCheckReport(report: CheckReport): void {
+  if (report.ok) {
+    const count = report.migrations.length;
+    ok(
+      count === 0
+        ? "config/database/schema.ts declares nothing a migration would create, and no migration is committed"
+        : `The ${count} committed migration${count === 1 ? " is" : "s are"} in order with every file, and config/database/schema.ts has no change without a migration`,
+    );
+    return;
+  }
+  for (const problem of report.problems) warn(problem);
+  console.error(
+    `${pc.red("✖")} The committed migrations are not ready to deploy. Fix the above, then run \`appkit db check\` again.`,
+  );
 }
 
 export function printIntrospectReport(

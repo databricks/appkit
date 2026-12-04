@@ -61,6 +61,13 @@ export function createDbContext(
   return ctx;
 }
 
+export function profileHost(profile: string): Promise<string> {
+  return createWorkspaceClient({
+    profile,
+    clientOptions: getClientOptions(),
+  }).getHost();
+}
+
 async function assertHostServesEndpoint(
   ctx: DbContext,
   endpoint: string,
