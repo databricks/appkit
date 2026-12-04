@@ -244,6 +244,15 @@ All notable changes to this project will be documented in this file.
 
 # Changelog
 
+# Changelog
+
+## [0.107.1](https://github.com/databricks/appkit/compare/v0.107.0...v0.107.1) (2026-12-04)
+
+### appkit
+
+* **appkit:** stream a multi-chunk arrow result as one ipc stream ([#768](https://github.com/databricks/appkit/issues/768)) ([d63858f](https://github.com/databricks/appkit/commit/d63858ff82ac94f550c54b21c50a32dd7f7302b6))
+
+
 ## [0.107.0](https://github.com/databricks/appkit/compare/v0.106.1...v0.107.0) (2026-12-04)
 
 ### appkit-ui
