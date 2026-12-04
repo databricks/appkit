@@ -3,17 +3,17 @@
     {
       "name": "@databricks/appkit",
       "tarball": {
-        "packed": 1587534,
-        "unpacked": 5497402
+        "packed": 1587538,
+        "unpacked": 5497429
       },
       "dist": {
         "total": {
-          "raw": 5481588,
-          "gzip": 1849957
+          "raw": 5481615,
+          "gzip": 1849966
         },
         "js": {
-          "raw": 1681981,
-          "gzip": 591508
+          "raw": 1682008,
+          "gzip": 591517
         },
         "types": {
           "raw": 509168,
@@ -64,17 +64,17 @@
         },
         {
           "id": "./beta",
-          "gzip": 137210,
+          "gzip": 137216,
           "composition": {
-            "initialGzip": 131239,
+            "initialGzip": 131245,
             "lazyGzip": 5971,
-            "totalGzip": 137210,
-            "own": 397610,
+            "totalGzip": 137216,
+            "own": 397626,
             "nodeModules": null,
             "chunks": [
               {
                 "label": "beta.js",
-                "gzip": 103861,
+                "gzip": 103867,
                 "kind": "initial"
               },
               {
