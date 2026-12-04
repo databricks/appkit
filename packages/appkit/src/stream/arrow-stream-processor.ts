@@ -89,7 +89,6 @@ function downloadFailed(
 const CONTINUATION = 0xffffffff;
 const END_OF_STREAM = Buffer.from([0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0]);
 
-/** Drops a later chunk's schema message and an earlier chunk's end-of-stream marker. */
 async function* streamPart(
   pieces: AsyncIterable<Uint8Array>,
   index: number,
@@ -105,8 +104,9 @@ async function* streamPart(
     if (head) {
       head = Buffer.concat([head, piece]);
       if (head.byteLength < 8) continue;
-      if (head.readUInt32LE(0) !== CONTINUATION) throw notIpc();
-      skip = 8 + head.readUInt32LE(4);
+      const length = head.readUInt32LE(4);
+      if (head.readUInt32LE(0) !== CONTINUATION || length === 0) throw notIpc();
+      skip = 8 + length;
       piece = head;
       head = undefined;
     }
@@ -178,7 +178,7 @@ export class ArrowStreamProcessor {
    * a complete Arrow IPC stream, so the extra schema messages and end-of-stream
    * markers between chunks are dropped: everything yielded is one IPC stream
    * holding every chunk's record batches, under chunk 0's schema. A later chunk
-   * that is not an IPC stream throws, so a result is all rows or an error.
+   * that does not start with a framed IPC message throws.
    *
    * Only the first chunk waits `responseTimeoutMs` for headers and stops on a
    * timeout, because only a failure before the first byte can still fall back.

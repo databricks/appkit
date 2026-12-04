@@ -39,7 +39,6 @@ function streamOf(...pieces: Uint8Array[]): ReadableStream<Uint8Array> {
 const ipc = (...values: (number | null)[]) =>
   tableToIPC(new Table({ n: vectorFromArray(values, new Int32()) }), "stream");
 
-/** The `n` values an Arrow reader decodes from streamed bytes. */
 const rows = (bytes: number[]) =>
   Array.from(tableFromIPC(Uint8Array.from(bytes)).getChild("n") ?? []);
 
@@ -68,7 +67,6 @@ describe("ArrowStreamProcessor.streamChunks", () => {
   beforeEach(() => {
     processor = new ArrowStreamProcessor({ timeout: 5000, retries: 3 });
     originalFetch = globalThis.fetch;
-    // Default: each chunk's body is one piece, an IPC stream of [100 + index].
     globalThis.fetch = vi.fn(async (input: string | URL | Request) => {
       const match = String(input).match(/chunk-(\d+)/);
       const index = match ? Number.parseInt(match[1], 10) : 0;
@@ -94,6 +92,22 @@ describe("ArrowStreamProcessor.streamChunks", () => {
   test("streams chunks in array order", async () => {
     const bytes = await drain(processor.streamChunks(mockChunks(3)));
     expect(rows(bytes)).toEqual([100, 101, 102]);
+  });
+
+  test("reframes chunks whose reads split the IPC framing anywhere", async () => {
+    const bodies = [ipc(1, 2), ipc(3, null), ipc(), ipc(4)];
+    globalThis.fetch = vi.fn(async (input: string | URL | Request) => {
+      const body = bodies[Number(String(input).match(/chunk-(\d+)/)?.[1])];
+      const pieces = Array.from(
+        { length: Math.ceil(body.byteLength / 3) },
+        (_, i) => body.subarray(i * 3, i * 3 + 3),
+      );
+      return new Response(streamOf(...pieces));
+    });
+
+    const bytes = await drain(processor.streamChunks(mockChunks(4)));
+
+    expect(rows(bytes)).toEqual([1, 2, 3, null, 4]);
   });
 
   test("pipes a chunk body piece-by-piece (no whole-chunk buffering)", async () => {
@@ -631,7 +645,7 @@ describe("ArrowStreamProcessor — multi-chunk results", () => {
     }));
 
   beforeEach(async () => {
-    // 3 bytes per write, so reads split the IPC framing.
+    // 3 bytes per write; fetch may still coalesce them into larger reads.
     server = createServer(async (req, res) => {
       const body = bodies[Number(req.url?.slice(1))];
       res.writeHead(200);
@@ -669,6 +683,7 @@ describe("ArrowStreamProcessor — multi-chunk results", () => {
     ["text", new TextEncoder().encode("not an arrow stream")],
     ["empty", new Uint8Array()],
     ["cut inside its schema message", ipc(4).subarray(0, 20)],
+    ["only an end-of-stream marker", ipc().subarray(-8)],
   ])("a later chunk that is %s fails the result", async (_, later) => {
     bodies = [ipc(1, 2), later];
 
