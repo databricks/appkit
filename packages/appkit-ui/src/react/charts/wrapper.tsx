@@ -76,7 +76,7 @@ interface ChartWrapperQueryProps {
   parameters?: Record<string, unknown>;
   /** Data format preference */
   format?: DataFormat;
-  /** Reshape fetched rows, including Arrow results. The generic LegacyChartTransformer signature is deprecated. */
+  /** Transform the raw result; with v3, Arrow results are converted to rows. LegacyChartTransformer is deprecated. */
   transformer?: ChartTransformer | LegacyChartTransformer;
   /** Direct data - not used in query mode */
   data?: never;
@@ -136,6 +136,7 @@ function QueryModeContent({
     parameters,
     format,
     transformer,
+    defaults,
   });
 
   if (isWarehouseWaiting(loading, data, warehouseStatus)) {

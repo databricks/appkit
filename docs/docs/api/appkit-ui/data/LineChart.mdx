@@ -68,7 +68,7 @@ the UI is built first; add `loading` and `error` so the chart shows those states
 | `queryKey` | `string` |  | - | Analytics query key registered with analytics plugin |
 | `parameters` | `Record<string, unknown>` |  | - | Query parameters passed to the analytics endpoint |
 | `format` | `"auto" \| "json_array" \| "arrow_stream" \| "json" \| "arrow"` |  | `"auto"` | Data format to use - "json_array": Use JSON format (smaller payloads, simpler) - "arrow_stream": Use Arrow format (faster for large datasets) - "auto": Automatically select based on expected data size |
-| `transformer` | `ChartTransformer \| LegacyChartTransformer` |  | - | Reshape fetched rows before rendering. Arrow results arrive as rows too (DECIMAL scaled, DATE as YYYY-MM-DD, TIMESTAMP as an ISO string). The generic LegacyChartTransformer signature is deprecated; use ChartTransformer. |
+| `transformer` | `ChartTransformer \| LegacyChartTransformer` |  | - | Transform the raw result before rendering. With v3 defaults, Arrow results arrive as rows (DECIMAL scaled, DATE as YYYY-MM-DD, TIMESTAMP as an ISO string); otherwise, they arrive as an Arrow Table. LegacyChartTransformer is deprecated. |
 | `data` | `ChartDataInput` |  | - | Arrow Table or an array of row objects (interfaces and `as const` arrays too). |
 | `title` | `string` |  | - | Chart title |
 | `showLegend` | `boolean` |  | `true` | Show the legend. Series charts draw it only when there are two or more series; pie and donut always; on a heatmap it is the color scale. |

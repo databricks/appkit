@@ -103,6 +103,33 @@ describe("chart-specific props", () => {
     ).toBe(false);
   });
 
+  test("query chart forwards v3 defaults for Arrow transformers", async () => {
+    const { tableFromArrays } = await import("apache-arrow");
+    const table = tableFromArrays({
+      month: ["Jan", "Feb"],
+      revenue: [100, 120],
+    });
+    vi.mocked(useAnalyticsQuery).mockReturnValue({
+      data: table,
+      loading: false,
+      error: null,
+      errorCode: null,
+      warehouseStatus: null,
+    });
+    const transformer = vi.fn((input: Record<string, unknown>[]) => input);
+    const { container } = render(
+      <LineChart
+        queryKey="revenue"
+        xKey="month"
+        yKey="revenue"
+        defaults="v3"
+        transformer={transformer}
+      />,
+    );
+    await waitFor(() => expect(chartOption(container)).toBeDefined());
+    expect(transformer).toHaveBeenCalledWith(rows);
+  });
+
   test("line charts apply numeric sorting unless category type is explicit", async () => {
     const data = [
       { code: "10", value: 1 },

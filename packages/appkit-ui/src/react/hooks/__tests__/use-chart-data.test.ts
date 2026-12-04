@@ -445,7 +445,7 @@ describe("useChartData", () => {
       consoleSpy.mockRestore();
     });
 
-    test("passes Arrow results as rows to the legacy transformer", async () => {
+    test("passes the original Arrow Table to the legacy transformer", async () => {
       const { tableFromArrays } = await import("apache-arrow");
       const table = tableFromArrays({ value: [10, 20] });
       mockUseAnalyticsQuery.mockReturnValue({
@@ -457,9 +457,54 @@ describe("useChartData", () => {
       const { result } = renderHook(() =>
         useChartData({ queryKey: "test", transformer }),
       );
-      expect(transformer).toHaveBeenCalledWith([{ value: 10 }, { value: 20 }]);
-      expect(result.current.data).toEqual([{ value: 10 }, { value: 20 }]);
+      expect(transformer).toHaveBeenCalledWith(table);
+      expect(result.current.data).toBe(table);
+      expect(result.current.isArrow).toBe(true);
+    });
+
+    test("allows legacy transformers to read Arrow columns", async () => {
+      const { Table, tableFromArrays } = await import("apache-arrow");
+      const table = tableFromArrays({ revenue: [10, 20] });
+      mockUseAnalyticsQuery.mockReturnValue({
+        data: table,
+        loading: false,
+        error: null,
+      });
+      let revenue: unknown;
+      const transformer = <T>(data: T): T => {
+        if (data instanceof Table) revenue = data.getChild("revenue")?.get(0);
+        return data;
+      };
+      const { result } = renderHook(() =>
+        useChartData({ queryKey: "test", transformer }),
+      );
+      expect(revenue).toBe(10);
+      expect(result.current.data).toBe(table);
+      expect(result.current.isArrow).toBe(true);
+    });
+
+    test("switches transformer input when defaults change", async () => {
+      const { tableFromArrays } = await import("apache-arrow");
+      const table = tableFromArrays({ value: [10] });
+      mockUseAnalyticsQuery.mockReturnValue({
+        data: table,
+        loading: false,
+        error: null,
+      });
+      const transformer = vi.fn(<T>(data: T): T => data);
+      const initialProps: { defaults?: "v3" } = {};
+      const { result, rerender } = renderHook(
+        ({ defaults }: { defaults?: "v3" }) =>
+          useChartData({ queryKey: "test", defaults, transformer }),
+        { initialProps },
+      );
+      expect(result.current.data).toBe(table);
+      rerender({ defaults: "v3" });
+      expect(result.current.data).toEqual([{ value: 10 }]);
       expect(result.current.isArrow).toBe(false);
+      rerender({ defaults: undefined });
+      expect(result.current.data).toBe(table);
+      expect(result.current.isArrow).toBe(true);
     });
 
     test("does not apply transformer when data is null", () => {
@@ -518,7 +563,7 @@ describe("useChartData", () => {
         rows.filter((row) => row.region === "west"),
       );
       const { result } = renderHook(() =>
-        useChartData({ queryKey: "test", transformer }),
+        useChartData({ queryKey: "test", defaults: "v3", transformer }),
       );
       expect(transformer).toHaveBeenCalledWith([
         { region: "east", revenue: 1 },
@@ -539,6 +584,7 @@ describe("useChartData", () => {
       const { rerender } = renderHook(() =>
         useChartData({
           queryKey: "test",
+          defaults: "v3",
           transformer: (rows: Record<string, unknown>[]) => {
             seen.push(rows);
             return rows;
@@ -562,7 +608,7 @@ describe("useChartData", () => {
       });
       const transformer = vi.fn((rows: Record<string, unknown>[]) => rows);
       const { result } = renderHook(() =>
-        useChartData({ queryKey: "test", transformer }),
+        useChartData({ queryKey: "test", defaults: "v3", transformer }),
       );
       expect(transformer).not.toHaveBeenCalled();
       expect(result.current.data).toBe(broken);

@@ -50,10 +50,10 @@ export type ChartData = Table | Record<string, unknown>[];
 /** One row of chart data (indexable, to type plain data modules). */
 export type ChartRow = Record<string, unknown>;
 
-/** Reshapes query rows before the chart reads them. Arrow results are passed as rows. */
+/** Reshapes query rows before the chart reads them. With v3 defaults, Arrow results are passed as rows. */
 export type ChartTransformer = (rows: ChartRow[]) => ChartRow[];
 
-/** @deprecated Use ChartTransformer. Transformers receive rows, including for Arrow results. */
+/** @deprecated Use ChartTransformer with v3 defaults for Arrow results. */
 export type LegacyChartTransformer = <T>(data: T) => T;
 
 /** A chart's `data`: an Arrow Table, or rows (interfaces and `as const` arrays too). */
@@ -257,9 +257,9 @@ export interface QueryProps extends ChartBaseProps {
    */
   format?: DataFormat;
   /**
-   * Reshape fetched rows before rendering. Arrow results arrive as rows too
-   * (DECIMAL scaled, DATE as YYYY-MM-DD, TIMESTAMP as an ISO string).
-   * The generic LegacyChartTransformer signature is deprecated; use ChartTransformer.
+   * Transform the raw result before rendering. With v3 defaults, Arrow results
+   * arrive as rows (DECIMAL scaled, DATE as YYYY-MM-DD, TIMESTAMP as an ISO string);
+   * otherwise, they arrive as an Arrow Table. LegacyChartTransformer is deprecated.
    */
   transformer?: ChartTransformer | LegacyChartTransformer;
   // Discriminator: cannot use direct data with query
