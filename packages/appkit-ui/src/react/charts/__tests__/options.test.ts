@@ -1460,19 +1460,33 @@ describe("mergeChartOptions", () => {
     grid: { left: "10%" },
   };
 
+  test("legacy options replace built series rather than merging", () => {
+    const custom = [{ type: "line", data: [7] }];
+    const out = mergeChartOptions(built, { series: custom });
+    expect(out.series).toBe(custom);
+  });
+
   test("an axisLabel tweak keeps the category axis and its data", () => {
-    const out = mergeChartOptions(built, {
-      xAxis: { axisLabel: { rotate: 45 } },
-    }) as typeof built & { xAxis: { axisLabel: { rotate: number } } };
+    const out = mergeChartOptions(
+      built,
+      {
+        xAxis: { axisLabel: { rotate: 45 } },
+      },
+      true,
+    ) as typeof built & { xAxis: { axisLabel: { rotate: number } } };
     expect(out.xAxis.type).toBe("category");
     expect(out.xAxis.data).toEqual(["a", "b"]);
     expect(out.xAxis.axisLabel).toEqual({ color: "#111", rotate: 45 });
   });
 
   test("a series entry merges into the first series and keeps the rest", () => {
-    const out = mergeChartOptions(built, {
-      series: [{ markLine: { data: [{ yAxis: 2 }] } }],
-    }) as { series: Record<string, unknown>[] };
+    const out = mergeChartOptions(
+      built,
+      {
+        series: [{ markLine: { data: [{ yAxis: 2 }] } }],
+      },
+      true,
+    ) as { series: Record<string, unknown>[] };
     expect(out.series).toHaveLength(2);
     expect(out.series[0].data).toEqual([1, 2]);
     expect(out.series[0].markLine).toEqual({ data: [{ yAxis: 2 }] });
@@ -1480,17 +1494,25 @@ describe("mergeChartOptions", () => {
   });
 
   test("a series object applies to every series", () => {
-    const out = mergeChartOptions(built, {
-      series: { barMaxWidth: 20 },
-    }) as { series: Record<string, unknown>[] };
+    const out = mergeChartOptions(
+      built,
+      {
+        series: { barMaxWidth: 20 },
+      },
+      true,
+    ) as { series: Record<string, unknown>[] };
     expect(out.series.map((x) => x.barMaxWidth)).toEqual([20, 20]);
     expect(out.series[1].name).toBe("Cost");
   });
 
   test("an axis array patches the built axis by index", () => {
-    const out = mergeChartOptions(built, {
-      yAxis: [{ min: 0 }],
-    }) as { yAxis: Record<string, unknown> };
+    const out = mergeChartOptions(
+      built,
+      {
+        yAxis: [{ min: 0 }],
+      },
+      true,
+    ) as { yAxis: Record<string, unknown> };
     expect(out.yAxis).toEqual({ type: "value", min: 0 });
   });
 

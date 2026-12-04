@@ -12,6 +12,7 @@ import type {
   ChartDefaults,
   ChartTransformer,
   DataFormat,
+  LegacyChartTransformer,
 } from "./types";
 import { isArrowTable } from "./types";
 
@@ -75,13 +76,8 @@ interface ChartWrapperQueryProps {
   parameters?: Record<string, unknown>;
   /** Data format preference */
   format?: DataFormat;
-  /**
-   * Transform the raw Arrow Table or rows after fetching.
-   * @deprecated Use `transformRows`. When both are provided, `transformRows` takes precedence.
-   */
-  transformer?: <T>(data: T) => T;
-  /** Reshape fetched rows, including Arrow results. Takes precedence over `transformer`. */
-  transformRows?: ChartTransformer;
+  /** Reshape fetched rows, including Arrow results. The generic LegacyChartTransformer signature is deprecated. */
+  transformer?: ChartTransformer | LegacyChartTransformer;
   /** Direct data - not used in query mode */
   data?: never;
 }
@@ -127,7 +123,6 @@ function QueryModeContent({
   parameters,
   format,
   transformer,
-  transformRows,
   height,
   className,
   ariaLabel,
@@ -141,7 +136,6 @@ function QueryModeContent({
     parameters,
     format,
     transformer,
-    transformRows,
   });
 
   if (isWarehouseWaiting(loading, data, warehouseStatus)) {
@@ -312,7 +306,6 @@ export function ChartWrapper(props: ChartWrapperProps) {
         parameters={props.parameters}
         format={props.format}
         transformer={props.transformer}
-        transformRows={props.transformRows}
         height={height}
         className={className}
         ariaLabel={ariaLabel}

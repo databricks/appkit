@@ -72,7 +72,7 @@ describe("chart-specific props", () => {
     },
   );
 
-  test("query chart forwards transformRows to the data hook", async () => {
+  test("query chart forwards transformer to the data hook", async () => {
     vi.mocked(useAnalyticsQuery).mockReturnValue({
       data: rows,
       loading: false,
@@ -81,7 +81,7 @@ describe("chart-specific props", () => {
       warehouseStatus: null,
     });
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const transformRows = vi.fn((input: Record<string, unknown>[]) =>
+    const transformer = vi.fn((input: Record<string, unknown>[]) =>
       input.slice(1),
     );
     const { container } = render(
@@ -89,18 +89,59 @@ describe("chart-specific props", () => {
         queryKey="revenue"
         xKey="month"
         yKey="revenue"
-        transformRows={transformRows}
+        transformer={transformer}
       />,
     );
     await waitFor(() => expect(chartOption(container)).toBeDefined());
-    expect(transformRows).toHaveBeenCalledWith(rows);
+    expect(transformer).toHaveBeenCalledWith(rows);
     const option = chartOption<{ xAxis: { data: string[] }[] }>(container);
     expect(option?.xAxis[0].data).toEqual(["Feb"]);
     expect(
       warn.mock.calls.some((c) =>
-        String(c[0]).includes("ignores `transformRows`"),
+        String(c[0]).includes("ignores `transformer`"),
       ),
     ).toBe(false);
+  });
+
+  test("series and axis ids remain stable when data updates", async () => {
+    const { container, rerender } = render(
+      <LineChart
+        data={rows}
+        xKey="month"
+        yKey="revenue"
+        defaults="v3"
+        options={{ series: [{ lineStyle: { width: 4 } }] }}
+      />,
+    );
+    type Option = {
+      series: { id: string; data: unknown[]; lineStyle: { width: number } }[];
+      xAxis: { id: string }[];
+      yAxis: { id: string }[];
+    };
+    await waitFor(() =>
+      expect(chartOption<Option>(container)?.series[0].data).toHaveLength(2),
+    );
+    const before = chartOption<Option>(container);
+    expect(before?.series[0].id).toMatch(/^appkit-series-/);
+    expect(before?.xAxis[0].id).toMatch(/^appkit-xAxis-/);
+    expect(before?.yAxis[0].id).toMatch(/^appkit-yAxis-/);
+    expect(before?.series[0].lineStyle.width).toBe(4);
+    rerender(
+      <LineChart
+        data={[...rows, { month: "Mar", revenue: 150 }]}
+        xKey="month"
+        yKey="revenue"
+        defaults="v3"
+        options={{ series: [{ lineStyle: { width: 4 } }] }}
+      />,
+    );
+    await waitFor(() =>
+      expect(chartOption<Option>(container)?.series[0].data).toHaveLength(3),
+    );
+    const after = chartOption<Option>(container);
+    expect(after?.series[0].id).toBe(before?.series[0].id);
+    expect(after?.xAxis[0].id).toBe(before?.xAxis[0].id);
+    expect(after?.yAxis[0].id).toBe(before?.yAxis[0].id);
   });
 
   test("a prop the chart type ignores warns in development", () => {

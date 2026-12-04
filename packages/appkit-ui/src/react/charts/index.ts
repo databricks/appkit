@@ -125,6 +125,7 @@ export type {
   DonutChartProps,
   HeatmapChartProps,
   HeatmapChartSpecificProps,
+  LegacyChartTransformer,
   LineChartProps,
   LineChartSpecificProps,
   NormalizedChartData,

@@ -1122,9 +1122,13 @@ describe("bar rounding", () => {
 
   test("a series radius from options removes the per-item radii", () => {
     const built = cartesian({ yFields: ["a"], yDataMap: { a: [4, -4] } });
-    const merged = mergeChartOptions(built, {
-      series: [{ itemStyle: { borderRadius: 0 } }],
-    }) as unknown as Option;
+    const merged = mergeChartOptions(
+      built,
+      {
+        series: [{ itemStyle: { borderRadius: 0 } }],
+      },
+      true,
+    ) as unknown as Option;
     expect(radius(merged.series[0], 1)).toBeUndefined();
     expect(seriesRadius(merged.series[0])).toBe(0 as unknown as number[]);
   });
@@ -1134,16 +1138,24 @@ describe("options patches replace component lists", () => {
   test("an empty series list removes every built series", () => {
     const built = cartesian();
     expect(built.series).toHaveLength(2);
-    const merged = mergeChartOptions(built, {
-      series: [],
-    }) as unknown as Option;
+    const merged = mergeChartOptions(
+      built,
+      {
+        series: [],
+      },
+      true,
+    ) as unknown as Option;
     expect(merged.series).toEqual([]);
   });
 
   test("a patch with fewer entries keeps the rest of the built list", () => {
-    const merged = mergeChartOptions(cartesian(), {
-      series: [{ name: "first" }],
-    }) as unknown as Option;
+    const merged = mergeChartOptions(
+      cartesian(),
+      {
+        series: [{ name: "first" }],
+      },
+      true,
+    ) as unknown as Option;
     expect(merged.series).toHaveLength(2);
     expect(merged.series[0].name).toBe("first");
   });
@@ -1157,6 +1169,7 @@ describe("bars clipped by the axis max", () => {
     mergeChartOptions(
       cartesian({ yFields: ["a"], yDataMap: { a: [40, 64, 88] } }),
       patch,
+      true,
     ) as unknown as Option;
   const radius = (o: Option, i: number) => {
     const item = (o.series[0].data as Item[])[i];
@@ -1182,9 +1195,13 @@ describe("bars clipped by the axis max", () => {
       xData: ["A"],
       yDataMap: { a: [40], b: [40] },
     });
-    const option = mergeChartOptions(built, {
-      yAxis: { max: 60 },
-    }) as unknown as Option;
+    const option = mergeChartOptions(
+      built,
+      {
+        yAxis: { max: 60 },
+      },
+      true,
+    ) as unknown as Option;
     const top = (option.series[1].data as Item[])[0];
     expect(typeof top === "object" && top.itemStyle?.borderRadius).toEqual([
       0, 0, 0, 0,
@@ -1202,9 +1219,13 @@ describe("bars clipped by the axis max", () => {
       },
       false,
     );
-    const option = mergeChartOptions(built, {
-      xAxis: { max: 60 },
-    }) as unknown as Option;
+    const option = mergeChartOptions(
+      built,
+      {
+        xAxis: { max: 60 },
+      },
+      true,
+    ) as unknown as Option;
     const item = (option.series[0].data as Item[])[0];
     expect(typeof item === "object" && item.itemStyle?.borderRadius).toEqual([
       0, 0, 0, 0,

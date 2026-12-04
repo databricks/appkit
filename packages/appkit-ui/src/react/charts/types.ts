@@ -53,6 +53,9 @@ export type ChartRow = Record<string, unknown>;
 /** Reshapes query rows before the chart reads them. Arrow results are passed as rows. */
 export type ChartTransformer = (rows: ChartRow[]) => ChartRow[];
 
+/** @deprecated Use ChartTransformer. Transformers receive rows, including for Arrow results. */
+export type LegacyChartTransformer = <T>(data: T) => T;
+
 /** A chart's `data`: an Arrow Table, or rows (interfaces and `as const` arrays too). */
 export type ChartDataInput = Table | readonly object[];
 
@@ -153,10 +156,9 @@ export interface ChartBaseProps {
   testId?: string;
 
   /**
-   * Additional ECharts options. An object is deep-merged into the built option
-   * (`series`, `xAxis`, `yAxis` and `grid` entry by entry, so a patch for the
-   * first series keeps its data). A function receives the built option and
-   * returns the option to render.
+   * Additional ECharts options. Objects are shallow-merged by default; with
+   * `defaults="v3"` they are deep-merged (`series`, axes and grid by index).
+   * A function receives the built option and returns the option to render.
    */
   options?:
     | Record<string, unknown>
@@ -253,16 +255,11 @@ export interface QueryProps extends ChartBaseProps {
    */
   format?: DataFormat;
   /**
-   * Transform the raw Arrow Table or rows before rendering.
-   * @deprecated Use `transformRows`. When both are provided, `transformRows` takes precedence.
-   */
-  transformer?: <T>(data: T) => T;
-  /**
    * Reshape fetched rows before rendering. Arrow results arrive as rows too
    * (DECIMAL scaled, DATE as YYYY-MM-DD, TIMESTAMP as an ISO string).
-   * Takes precedence over `transformer` when both are provided.
+   * The generic LegacyChartTransformer signature is deprecated; use ChartTransformer.
    */
-  transformRows?: ChartTransformer;
+  transformer?: ChartTransformer | LegacyChartTransformer;
   // Discriminator: cannot use direct data with query
   data?: never;
 }

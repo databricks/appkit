@@ -1,5 +1,6 @@
 import {
   type Column,
+  type ColumnDef,
   type ColumnFiltersState,
   getCoreRowModel,
   getFilteredRowModel,
@@ -92,24 +93,13 @@ function RowsTable<TRaw, TProcessed>(
   );
 }
 
-/** Orders two number cells by value; empty cells sort after the numbers. */
+/** Orders number cells by numeric value. Undefined cells are handled by TanStack. */
 function compareNumericCells<T>(
   rowA: Row<T>,
   rowB: Row<T>,
   columnId: string,
 ): number {
-  const value = (row: Row<T>) => {
-    const cell = row.getValue(columnId);
-    return cell === null || cell === undefined || cell === ""
-      ? Number.NaN
-      : Number(cell);
-  };
-  const a = value(rowA);
-  const b = value(rowB);
-  if (Number.isNaN(a) || Number.isNaN(b)) {
-    return Number(Number.isNaN(a)) - Number(Number.isNaN(b));
-  }
-  return a - b;
+  return Number(rowA.getValue(columnId)) - Number(rowB.getValue(columnId));
 }
 
 function toRows<T>(data: ChartDataInput): T[] {
@@ -224,7 +214,7 @@ function TableCore<TRaw, TProcessed>(props: TableCoreProps<TRaw, TProcessed>) {
       }
     }
 
-    const dataColumns = configs.map((config) => {
+    const dataColumns = configs.map<ColumnDef<TProcessed>>((config) => {
       const key = config.key;
       const formattedLabel =
         config.label ??
@@ -237,13 +227,22 @@ function TableCore<TRaw, TProcessed>(props: TableCoreProps<TRaw, TProcessed>) {
               processedData.map((row) => (row as Record<string, unknown>)[key]),
             );
       const align = config.align ?? (kind === "number" ? "right" : "left");
+      const rawValue = (row: TProcessed): unknown =>
+        Reflect.get(Object(row), key);
       return {
         id: key,
         // accessorFn, not accessorKey: a key with dots or brackets is read as written.
-        accessorFn: (row: TProcessed) => (row as Record<string, unknown>)[key],
+        accessorFn: (row: TProcessed) => {
+          const value = rawValue(row);
+          return kind === "number" && (value === null || value === "")
+            ? undefined
+            : value;
+        },
         meta: { label: formattedLabel, align, width: config.width },
         // Numbers sort by value even as text (DECIMAL arrives as "12.50").
-        ...(kind === "number" ? { sortingFn: compareNumericCells } : {}),
+        ...(kind === "number"
+          ? { sortingFn: compareNumericCells, sortUndefined: "last" }
+          : {}),
         ...(config.width !== undefined ? { size: config.width } : {}),
         header: ({ column }: { column: Column<TProcessed> }) => {
           return (
@@ -262,7 +261,7 @@ function TableCore<TRaw, TProcessed>(props: TableCoreProps<TRaw, TProcessed>) {
           );
         },
         cell: ({ row }: { row: Row<TProcessed> }) => {
-          const value = row.getValue(key);
+          const value = rawValue(row.original);
           const content = config.cell
             ? config.cell(value, row.original)
             : typeof format === "function"
@@ -367,18 +366,22 @@ function TableCore<TRaw, TProcessed>(props: TableCoreProps<TRaw, TProcessed>) {
   useEffect(() => {
     if (selectedDataRef.current === processedData) return;
     selectedDataRef.current = processedData;
-    setRowSelection({});
+    setRowSelection((previous) =>
+      Object.keys(previous).length ? {} : previous,
+    );
   }, [processedData]);
 
   // Report the selected rows themselves, not only TanStack's index map.
+  const onSelectionChangeRef = useRef(onSelectionChange);
+  onSelectionChangeRef.current = onSelectionChange;
   useEffect(() => {
-    if (onSelectionChange && enableRowSelection) {
-      onSelectionChange(
+    if (onSelectionChangeRef.current && enableRowSelection) {
+      onSelectionChangeRef.current(
         table.getSelectedRowModel().rows.map((row) => row.original),
       );
     }
     // `table` is stable; the selection state drives this effect.
-  }, [rowSelection, onSelectionChange, enableRowSelection]);
+  }, [rowSelection, enableRowSelection]);
 
   if (loading) return <LoadingSkeleton />;
   if (error)

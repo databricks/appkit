@@ -51,7 +51,6 @@ const SHARED_PROPS = [
   "parameters",
   "format",
   "transformer",
-  "transformRows",
   "data",
   "loading",
   "error",
@@ -205,7 +204,6 @@ export function createChart<TProps extends UnifiedChartProps>(
       parameters,
       format,
       transformer,
-      transformRows,
       // Data props
       data,
       loading,
@@ -223,7 +221,6 @@ export function createChart<TProps extends UnifiedChartProps>(
       parameters?: Record<string, unknown>;
       format?: string;
       transformer?: unknown;
-      transformRows?: unknown;
       data?: unknown;
       loading?: boolean;
       error?: string | Error | null;
@@ -267,7 +264,6 @@ export function createChart<TProps extends UnifiedChartProps>(
             parameters,
             format,
             transformer,
-            transformRows,
             height,
             className,
             ariaLabel: label,

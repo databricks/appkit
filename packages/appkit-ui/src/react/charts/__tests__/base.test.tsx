@@ -439,6 +439,7 @@ describe("radar options", () => {
         chartType="radar"
         xKey="metric"
         yKey="a"
+        defaults="v3"
         options={{ radar: { splitNumber: 4 } }}
       />,
     );

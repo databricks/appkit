@@ -145,8 +145,6 @@ interface DataTableOptions {
    * An inline function is fine: when it returns the same rows the table keeps its page and columns.
    */
   transform?: (data: any[]) => any[];
-  /** Same as `transform`, under the name charts use. */
-  transformer?: (data: any[]) => any[];
   /** Optional labels for the DataTable component */
   labels?: DataTableLabels;
   /** Optional accessibility label for the DataTable component */

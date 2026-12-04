@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { tableFromArrays } from "apache-arrow";
+import { useState } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 const mockUseAnalyticsQuery = vi.fn();
@@ -134,6 +135,39 @@ describe("DataTable sorting", () => {
     { region: "C", orders: 2 },
   ];
 
+  test.each([
+    [true, ["9", "5", "1", "—", "—"]],
+    [false, ["1", "5", "9", "—", "—"]],
+  ])("empty numeric cells sort last with descending=%s", (desc, expected) => {
+    render(
+      <DataTable
+        data={[
+          { amount: 5 },
+          { amount: null },
+          { amount: 9 },
+          { amount: "" },
+          { amount: 1 },
+        ]}
+        columns={[{ key: "amount", format: "number" }]}
+        defaultSort={{ key: "amount", desc }}
+      />,
+    );
+    expect(screen.getAllByRole("cell").map((cell) => cell.textContent)).toEqual(
+      expected,
+    );
+  });
+
+  test("custom numeric cells receive original empty values", () => {
+    const cell = vi.fn((value: unknown) => String(value));
+    render(
+      <DataTable
+        data={[{ amount: null }, { amount: "" }, { amount: 3 }]}
+        columns={[{ key: "amount", format: "number", cell }]}
+      />,
+    );
+    expect(cell.mock.calls.map(([value]) => value)).toEqual([null, "", 3]);
+  });
+
   test("defaultSort sorts and headers expose aria-sort", () => {
     render(
       <DataTable data={rows} defaultSort={{ key: "orders", desc: true }} />,
@@ -251,6 +285,54 @@ describe("DataTable row events", () => {
     fireEvent.click(screen.getAllByLabelText("Select row")[0]);
     expect(onSelectionChange).toHaveBeenLastCalledWith([rows[0]]);
     expect(onRowClick).not.toHaveBeenCalled();
+  });
+
+  test("inline data and transform do not report another empty selection on rerender", () => {
+    const onSelectionChange = vi.fn();
+    function Example() {
+      const [version, setVersion] = useState(0);
+      return (
+        <>
+          <button onClick={() => setVersion(version + 1)}>Refresh</button>
+          <DataTable
+            data={[{ region: `region-${version}` }]}
+            transform={(input) => input.map((row) => ({ ...row }))}
+            enableRowSelection
+            onSelectionChange={onSelectionChange}
+          />
+        </>
+      );
+    }
+    render(<Example />);
+    expect(onSelectionChange).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByText("Refresh"));
+    expect(screen.getByText("region-1")).toBeTruthy();
+    expect(onSelectionChange).toHaveBeenCalledTimes(1);
+  });
+
+  test("inline selection callback may update parent state without a loop", () => {
+    const onChange = vi.fn();
+    function Example() {
+      const [selected, setSelected] = useState<unknown[]>([]);
+      return (
+        <>
+          <div>Selected: {selected.length}</div>
+          <DataTable
+            data={rows}
+            enableRowSelection
+            onSelectionChange={(value) => {
+              onChange(value);
+              if (onChange.mock.calls.length < 5) setSelected(value);
+            }}
+          />
+        </>
+      );
+    }
+    render(<Example />);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getAllByLabelText("Select row")[0]);
+    expect(screen.getByText("Selected: 1")).toBeTruthy();
+    expect(onChange).toHaveBeenCalledTimes(2);
   });
 
   test("replacing the data clears the selection instead of keeping its positions", () => {

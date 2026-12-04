@@ -48,6 +48,7 @@ import {
   buildPieOption,
   buildRadarOption,
   type ChartOptionsInput,
+  identifyChartComponents,
   mergeChartOptions,
   type OptionBuilderContext,
 } from "./options";
@@ -957,7 +958,11 @@ export function BaseChart({
 
     // Apply selection after custom options; empty selection is a no-op.
     if (sparkline) opt = toSparkline(opt);
-    const merged = mergeChartOptions(opt, customOptions);
+    const merged = mergeChartOptions(
+      identifyChartComponents(opt),
+      customOptions,
+      v3,
+    );
     return applySelectionEmphasis(merged, selected);
   }, [
     normalized,

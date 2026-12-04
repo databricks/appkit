@@ -142,28 +142,23 @@ describe("chart data input types", () => {
       data: { value: number }[];
     }>().toMatchTypeOf<DataTableInputProps>();
     expectTypeOf<{ queryKey: string }>().toMatchTypeOf<DataTableInputProps>();
+    expectTypeOf<"transform">().toMatchTypeOf<keyof DataTableInputProps>();
+    expectTypeOf<"transformer">().not.toMatchTypeOf<
+      keyof DataTableInputProps
+    >();
   });
 
   test("old and new query transformers and line/area orientation remain available", () => {
     type LegacyTransformer = <T>(data: T) => T;
     expectTypeOf<QueryProps["transformer"]>().toEqualTypeOf<
-      LegacyTransformer | undefined
-    >();
-    expectTypeOf<QueryProps["transformRows"]>().toEqualTypeOf<
-      ChartTransformer | undefined
+      ChartTransformer | LegacyTransformer | undefined
     >();
     expectTypeOf<UseChartDataOptions["transformer"]>().toEqualTypeOf<
-      LegacyTransformer | undefined
-    >();
-    expectTypeOf<UseChartDataOptions["transformRows"]>().toEqualTypeOf<
-      ChartTransformer | undefined
+      ChartTransformer | LegacyTransformer | undefined
     >();
     type WrapperQuery = Extract<ChartWrapperProps, { queryKey: string }>;
     expectTypeOf<WrapperQuery["transformer"]>().toEqualTypeOf<
-      LegacyTransformer | undefined
-    >();
-    expectTypeOf<WrapperQuery["transformRows"]>().toEqualTypeOf<
-      ChartTransformer | undefined
+      ChartTransformer | LegacyTransformer | undefined
     >();
     expectTypeOf<LineChartSpecificProps["orientation"]>().toEqualTypeOf<
       "horizontal" | "vertical" | undefined

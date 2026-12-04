@@ -1981,7 +1981,26 @@ export function buildCartesianOption(
 // Custom Options Merge
 // ============================================================================
 
-/** Custom ECharts options: an object to deep-merge, or a function of the built option. */
+/** Adds stable identities so replaceMerge can update existing ECharts components. */
+export function identifyChartComponents(
+  option: Record<string, unknown>,
+): Record<string, unknown> {
+  const identified = { ...option };
+  for (const key of ["series", "xAxis", "yAxis"]) {
+    const component = option[key];
+    const identify = (item: unknown, index: number) => {
+      if (!isPlainObject(item)) return item;
+      const name =
+        key === "series" && typeof item.name === "string" ? item.name : "";
+      return { ...item, id: item.id ?? `appkit-${key}-${index}-${name}` };
+    };
+    if (Array.isArray(component)) identified[key] = component.map(identify);
+    else if (component !== undefined) identified[key] = identify(component, 0);
+  }
+  return identified;
+}
+
+/** Custom ECharts options: an object or a function of the built option. */
 export type ChartOptionsInput =
   | Record<string, unknown>
   | ((built: Record<string, unknown>) => Record<string, unknown>);
@@ -2053,16 +2072,18 @@ function mergeIndexed(prev: unknown, value: unknown): unknown {
 }
 
 /**
- * Applies custom `options` to a built ECharts option. Objects are deep-merged
- * (series and axes by index); a function receives the built option and
- * returns the next one.
+ * Applies custom `options` to a built ECharts option. Objects are shallow-merged
+ * by default and deep-merged in v3 (series and axes by index); a function
+ * receives the built option and returns the next one.
  */
 export function mergeChartOptions(
   built: Record<string, unknown>,
   custom: ChartOptionsInput | undefined,
+  v3 = false,
 ): Record<string, unknown> {
   if (!custom) return built;
   if (typeof custom === "function") return squareClippedBars(custom(built));
+  if (!v3) return { ...built, ...custom };
   return squareClippedBars(
     dropOverriddenItemRadius(deepMerge(built, custom), custom),
   );

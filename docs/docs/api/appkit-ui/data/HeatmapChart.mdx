@@ -73,8 +73,7 @@ Data should be in "long format" with three fields:
 | `queryKey` | `string` |  | - | Analytics query key registered with analytics plugin |
 | `parameters` | `Record<string, unknown>` |  | - | Query parameters passed to the analytics endpoint |
 | `format` | `"auto" \| "json_array" \| "arrow_stream" \| "json" \| "arrow"` |  | `"auto"` | Data format to use - "json_array": Use JSON format (smaller payloads, simpler) - "arrow_stream": Use Arrow format (faster for large datasets) - "auto": Automatically select based on expected data size |
-| `transformer` | `(<T>(data: T) => T)` |  | - | Transform the raw Arrow Table or rows before rendering. @deprecated Use `transformRows`. When both are provided, `transformRows` takes precedence. |
-| `transformRows` | `ChartTransformer` |  | - | Reshape fetched rows before rendering. Arrow results arrive as rows too (DECIMAL scaled, DATE as YYYY-MM-DD, TIMESTAMP as an ISO string). Takes precedence over `transformer` when both are provided. |
+| `transformer` | `ChartTransformer \| LegacyChartTransformer` |  | - | Reshape fetched rows before rendering. Arrow results arrive as rows too (DECIMAL scaled, DATE as YYYY-MM-DD, TIMESTAMP as an ISO string). The generic LegacyChartTransformer signature is deprecated; use ChartTransformer. |
 | `data` | `ChartDataInput` |  | - | Arrow Table or an array of row objects (interfaces and `as const` arrays too). |
 | `title` | `string` |  | - | Chart title |
 | `showLegend` | `boolean` |  | `true` | Show the legend. Series charts draw it only when there are two or more series; pie and donut always; on a heatmap it is the color scale. |
@@ -89,7 +88,7 @@ Data should be in "long format" with three fields:
 | `defaults` | `"v3"` |  | - | Opt into the v3 defaults. See ChartDefaults. Bug fixes apply with or without it; only defaults that change the look of a correct chart are gated. |
 | `ariaLabel` | `string` |  | - | Accessibility label for screen readers |
 | `testId` | `string` |  | - | Test ID for automated testing |
-| `options` | `Record<string, unknown> \| ((built: Record<string, unknown>) => Record<string, unknown>)` |  | - | Additional ECharts options. An object is deep-merged into the built option (`series`, `xAxis`, `yAxis` and `grid` entry by entry, so a patch for the first series keeps its data). A function receives the built option and returns the option to render. |
+| `options` | `Record<string, unknown> \| ((built: Record<string, unknown>) => Record<string, unknown>)` |  | - | Additional ECharts options. Objects are shallow-merged by default; with `defaults="v3"` they are deep-merged (`series`, axes and grid by index). A function receives the built option and returns the option to render. |
 | `valueFormatter` | `ChartValueFormatter` |  | - | `(value: string \| number, field: string) =&gt; string`. Formats measure values in the chart's built-in value axes, tooltips, and value labels. `field` is the corresponding `yKey`, so one formatter can select a different format for each series. |
 | `onDataClick` | `((datum: ChartClickDatum) => void)` |  | - | Pointer-only: charts render to &lt;canvas&gt;, so this does not fire for keyboard users. Provide a keyboard-accessible equivalent (e.g. a table row action) for the same action. |
 | `selected` | `string \| string[]` |  | - | Controlled selection by category name. Matching data element(s) render at full prominence while the rest are dimmed. Drive it from your own state to reflect a cross-filter or selection. Categorical charts (bar, pie/donut) show emphasis; other chart types ignore it. |
