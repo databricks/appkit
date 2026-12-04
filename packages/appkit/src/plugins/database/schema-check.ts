@@ -55,7 +55,7 @@ async function assertSchemaUsable(
 function migrationAdvice(migration: MigrateOnStartDecision): string {
   switch (migration.kind) {
     case "off":
-      return "Create them, or commit migrations under config/database/migrations and set APPKIT_DB_MIGRATE_ON_START=true in app.yaml so the deployed app applies them on start.";
+      return "Run `npx appkit db migrate` locally, or commit migrations under config/database/migrations and set APPKIT_DB_MIGRATE_ON_START=true in app.yaml so the deployed app applies them on start.";
     case "skipped":
       return "APPKIT_DB_MIGRATE_ON_START is true, but this process did not migrate on start. The warning logged before this error says why.";
     case "migrate":
