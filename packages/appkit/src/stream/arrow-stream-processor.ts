@@ -86,6 +86,48 @@ function downloadFailed(
   });
 }
 
+const CONTINUATION = 0xffffffff;
+const END_OF_STREAM = Buffer.from([0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0]);
+
+/**
+ * One chunk's bytes as its part of a single Arrow IPC stream. Every chunk is a
+ * complete stream (schema message, record batches, end-of-stream marker), and a
+ * reader stops at the first marker. So every chunk but the first drops its
+ * schema message (`ffffffff`, an int32 LE metadata length L, L bytes), and
+ * every chunk but the last drops its end-of-stream marker. A single chunk
+ * passes through byte for byte. Pieces may split the framing anywhere.
+ */
+async function* streamPart(
+  pieces: AsyncIterable<Uint8Array>,
+  index: number,
+  count: number,
+): AsyncGenerator<Uint8Array, void, unknown> {
+  const notIpc = () =>
+    ExecutionError.statementFailed(`Chunk ${index} is not an Arrow IPC stream`);
+  const keep = index < count - 1 ? END_OF_STREAM.byteLength : 0;
+  let head = index > 0 ? Buffer.alloc(0) : undefined;
+  let skip = 0;
+  let tail: Uint8Array = Buffer.alloc(0);
+  for await (let piece of pieces) {
+    if (head) {
+      head = Buffer.concat([head, piece]);
+      if (head.byteLength < 8) continue;
+      if (head.readUInt32LE(0) !== CONTINUATION) throw notIpc();
+      skip = 8 + head.readUInt32LE(4);
+      piece = head;
+      head = undefined;
+    }
+    const rest = piece.subarray(skip);
+    skip = Math.max(0, skip - piece.byteLength);
+    const all = tail.byteLength > 0 ? Buffer.concat([tail, rest]) : rest;
+    const cut = all.byteLength - keep;
+    if (cut > 0) yield all.subarray(0, cut);
+    tail = all.subarray(Math.max(0, cut));
+  }
+  if (head || skip > 0) throw notIpc();
+  if (tail.byteLength > 0 && !END_OF_STREAM.equals(tail)) yield tail;
+}
+
 /**
  * `err` as a chunk download failure: storage refused it (400/403), never
  * answered, or it failed some other way. `undefined` for any other error.
@@ -114,8 +156,9 @@ export function asDownloadFailure(
  * Streams Arrow IPC bytes for a completed statement's EXTERNAL_LINKS chunks
  * without ever buffering a whole chunk — each chunk's response body is piped
  * through as it arrives, so peak memory is a single network read rather than
- * a full chunk (let alone the full result). No Arrow parsing on the server;
- * the client parses the concatenated IPC bytes.
+ * a full chunk (let alone the full result). No Arrow decoding on the server:
+ * it only reframes the chunk boundaries so the body is one IPC stream, which
+ * the client parses.
  */
 export class ArrowStreamProcessor {
   static readonly DEFAULT_TIMEOUT = 30000;
@@ -138,9 +181,11 @@ export class ArrowStreamProcessor {
    * Stream Arrow chunks in array order, piping each chunk's response body.
    *
    * Yields network-sized pieces as they arrive (not whole chunks), so peak
-   * memory is one read buffer. Chunks are fetched sequentially; the
-   * concatenation of everything yielded is byte-identical to the raw Arrow
-   * result, so the client parses it exactly as a buffered response.
+   * memory is one read buffer. Chunks are fetched sequentially. Each chunk is
+   * a complete Arrow IPC stream, so the extra schema messages and end-of-stream
+   * markers between chunks are dropped: everything yielded is one IPC stream
+   * holding every chunk's record batches, under chunk 0's schema. A later chunk
+   * that is not an IPC stream throws, so a result is all rows or an error.
    *
    * Only the first chunk waits `responseTimeoutMs` for headers and stops on a
    * timeout, because only a failure before the first byte can still fall back.
@@ -160,14 +205,18 @@ export class ArrowStreamProcessor {
     const { timeout, responseTimeoutMs } = this.options;
     for (const [index, chunk] of chunks.entries()) {
       const first = index === 0;
-      yield* this.streamChunkBody(
-        chunk,
-        signal,
-        refresh,
-        first && !fullHeaderWait
-          ? Math.min(responseTimeoutMs, timeout)
-          : timeout,
-        first,
+      yield* streamPart(
+        this.streamChunkBody(
+          chunk,
+          signal,
+          refresh,
+          first && !fullHeaderWait
+            ? Math.min(responseTimeoutMs, timeout)
+            : timeout,
+          first,
+        ),
+        index,
+        chunks.length,
       );
     }
   }
@@ -259,7 +308,7 @@ export class ArrowStreamProcessor {
     const body = response.body;
     let idleTimer: ReturnType<typeof setTimeout> | undefined;
     try {
-      if (!body) return; // empty chunk (0 rows)
+      if (!body) return; // a later chunk's missing body fails in streamPart
       const reader = body.getReader();
       try {
         while (true) {
