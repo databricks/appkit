@@ -18,11 +18,11 @@ importers:
   .:
     dependencies:
       '@databricks/appkit':
-        specifier: 0.106.0
-        version: 0.106.0(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(@types/node@22.20.5)(@types/pg@8.15.6)(esbuild@0.25.12)(tsx@4.20.6)(vitest@4.1.9(@opentelemetry/api@1.9.0)(@types/node@22.20.5)(rolldown-vite@7.1.14(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(@types/node@22.20.5)(esbuild@0.25.12)(jiti@2.6.1)(tsx@4.20.6)(yaml@2.9.1)))
+        specifier: 0.107.1
+        version: 0.107.1(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(@types/node@22.20.5)(@types/pg@8.15.6)(esbuild@0.25.12)(tsx@4.20.6)(vitest@4.1.9(@opentelemetry/api@1.9.0)(@types/node@22.20.5)(rolldown-vite@7.1.14(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(@types/node@22.20.5)(esbuild@0.25.12)(jiti@2.6.1)(tsx@4.20.6)(yaml@2.9.1)))
       '@databricks/appkit-ui':
-        specifier: 0.106.0
-        version: 0.106.0(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
+        specifier: 0.107.1
+        version: 0.107.1(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       clsx:
         specifier: 2.1.1
         version: 2.1.1
@@ -285,8 +285,8 @@ packages:
   '@clack/prompts@1.0.1':
     resolution: {integrity: sha512-/42G73JkuYdyWZ6m8d/CJtBrGl1Hegyc7Fy78m5Ob+jF85TOUmLR5XLce/U3LxYAw0kJ8CT5aI99RIvPHcGp/Q==}
 
-  '@databricks/appkit-ui@0.106.0':
-    resolution: {integrity: sha512-w3n052i7o5yozVzGzMXhiB9gywgOyLTVm+9r3eCtvPMxyEnyTYIGxHSY9/QaTtZwsEVTm8v3K/Mqgw2meme0rw==}
+  '@databricks/appkit-ui@0.107.1':
+    resolution: {integrity: sha512-zsOIrCFeQOG5Q3eB6QZEfBIpfF/ztIZIO0tO+jRPbpuyPB7OIRZlF3vPEvGfcn/9vRNAQQqEp2idjgzXn3xQoA==}
     hasBin: true
     peerDependencies:
       react: ^18.0.0 || ^19.0.0
@@ -296,8 +296,8 @@ packages:
       - '@databricks/sdk-statementexecution'
       - '@databricks/sdk-vectorsearch'
 
-  '@databricks/appkit@0.106.0':
-    resolution: {integrity: sha512-WO9uMazVGxzQ5PjdFrwXhHOLgMQeP5G26+eIoJxrUazlzTaTGGzG1iab89xRb3M+gHQBzWlfiZffgOrkg6C1uw==}
+  '@databricks/appkit@0.107.1':
+    resolution: {integrity: sha512-ACQwGd3qOvXHArnzR9kKypnxyE+M1F52smtw/5mk+PyhzFqrJeFgfznJ2pzK6HsxbSBIi0C+pksOxaYG+d1Opg==}
     hasBin: true
     peerDependencies:
       '@mlflow/core': 0.4.0
@@ -315,8 +315,8 @@ packages:
       - '@databricks/sdk-statementexecution'
       - '@databricks/sdk-vectorsearch'
 
-  '@databricks/lakebase@0.7.0':
-    resolution: {integrity: sha512-yARF56RIFmF7EzYDVYe01F5lkkvKMPvaOCF+r4e4BOqt8NgDqA0s/q3eNVlvm+ogaIukOBTCUyrUV21eeM+MUA==}
+  '@databricks/lakebase@0.7.1':
+    resolution: {integrity: sha512-Jj64J65v+KZaHPCT4z9lGF7yP4SLbE4IBzfAxHgJLQQKEhL/+Nw8+DkDc0MpRgIP5u3depYW9I4ZlZzZKcxyTg==}
 
   '@databricks/sdk-apps@0.54.0':
     resolution: {integrity: sha512-7cz5Smp/OXfwLn7jGKs0yQjOy1dMbOuPz6l6WoiTnVakw5RClagnLp56hePo2D6HlXMcFRMzTNe5BbW89dgveg==}
@@ -4681,7 +4681,7 @@ snapshots:
       picocolors: 1.1.1
       sisteransi: 1.0.5
 
-  '@databricks/appkit-ui@0.106.0(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)':
+  '@databricks/appkit-ui@0.107.1(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)':
     dependencies:
       '@ast-grep/napi': 0.37.0
       '@clack/prompts': 1.0.1
@@ -4763,11 +4763,11 @@ snapshots:
       - '@types/react'
       - '@types/react-dom'
 
-  '@databricks/appkit@0.106.0(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(@types/node@22.20.5)(@types/pg@8.15.6)(esbuild@0.25.12)(tsx@4.20.6)(vitest@4.1.9(@opentelemetry/api@1.9.0)(@types/node@22.20.5)(rolldown-vite@7.1.14(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(@types/node@22.20.5)(esbuild@0.25.12)(jiti@2.6.1)(tsx@4.20.6)(yaml@2.9.1)))':
+  '@databricks/appkit@0.107.1(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(@types/node@22.20.5)(@types/pg@8.15.6)(esbuild@0.25.12)(tsx@4.20.6)(vitest@4.1.9(@opentelemetry/api@1.9.0)(@types/node@22.20.5)(rolldown-vite@7.1.14(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(@types/node@22.20.5)(esbuild@0.25.12)(jiti@2.6.1)(tsx@4.20.6)(yaml@2.9.1)))':
     dependencies:
       '@ast-grep/napi': 0.37.0
       '@clack/prompts': 1.0.1
-      '@databricks/lakebase': 0.7.0
+      '@databricks/lakebase': 0.7.1
       '@databricks/sdk-apps': 0.54.0
       '@databricks/sdk-auth': 0.51.0
       '@databricks/sdk-core': 0.51.0
@@ -4868,7 +4868,7 @@ snapshots:
       - tsx
       - utf-8-validate
 
-  '@databricks/lakebase@0.7.0':
+  '@databricks/lakebase@0.7.1':
     dependencies:
       '@databricks/sdk-auth': 0.51.0
       '@databricks/sdk-core': 0.51.0

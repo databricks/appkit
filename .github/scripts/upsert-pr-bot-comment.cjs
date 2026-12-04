@@ -1,7 +1,6 @@
 /**
  * Upserts the sticky "PR bot" comment built by the pr-template-artifact job:
- * the evals-monitor link plus the run-anywhere command to scaffold an app from
- * this PR's template artifact.
+ * the run-anywhere command to scaffold an app from this PR's template artifact.
  *
  * Invoked via `actions/github-script`. The comment body is read from the file
  * at COMMENT_PATH (built by the workflow step so the run id, artifact name, and
