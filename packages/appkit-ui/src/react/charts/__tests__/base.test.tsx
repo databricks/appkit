@@ -295,6 +295,44 @@ describe("BaseChart ECharts registration", () => {
   });
 });
 
+describe("BaseChart category labels", () => {
+  test("bar chart shows number-like string categories as given, in data order", async () => {
+    const { container } = render(
+      <BaseChart
+        data={[
+          { code: "10", value: 1 },
+          { code: "9", value: 2 },
+          { code: "02", value: 3 },
+        ]}
+        chartType="bar"
+        xKey="code"
+        yKey="value"
+      />,
+    );
+
+    const chartElement = await waitFor(() => {
+      const element =
+        container.querySelector<HTMLElement>(".echarts-for-react");
+      expect(element).not.toBeNull();
+      return element as HTMLElement;
+    });
+    const instance = await waitFor(() => {
+      const current = echarts.getInstanceByDom(chartElement);
+      expect(current).toBeDefined();
+      return current as NonNullable<typeof current>;
+    });
+    const option = instance.getOption() as {
+      xAxis: { type: string; data?: unknown[] }[];
+      yAxis: { type: string; data?: unknown[] }[];
+    };
+    const categoryAxis = [...option.xAxis, ...option.yAxis].find(
+      (axis) => axis.type === "category",
+    );
+
+    expect(categoryAxis?.data).toEqual(["10", "9", "02"]);
+  });
+});
+
 describe("BaseChart sizing", () => {
   test("fills its parent's height by default, with a minimum height", async () => {
     const { container } = render(
