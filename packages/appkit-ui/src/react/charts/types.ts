@@ -141,6 +141,8 @@ export interface ChartBaseProps {
   /**
    * X axis type (cartesian charts). Inferred from the `xKey` values only, never
    * from column names: all dates gives `"time"`, otherwise `"category"`.
+   * By default, numeric bar values and numeric-looking line, area and scatter
+   * values sort ascending. Pass `"category"` to keep their text and row order.
    */
   xType?: XAxisType;
 

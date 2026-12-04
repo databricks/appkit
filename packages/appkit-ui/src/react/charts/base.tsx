@@ -671,6 +671,7 @@ export function BaseChart({
       });
     }
     const result = normalizeChartData(data, xKey, yKey, orientation, {
+      chartType,
       // Pie slices and radar spokes are names: never turn them into
       // timestamps or numbers.
       xType:

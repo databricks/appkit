@@ -424,6 +424,78 @@ describe("appKitTypesPlugin — single-flight generate", () => {
   });
 
   test.each(["add", "change", "unlink"])(
+    "%s of a SQL query regenerates types and arms the warehouse watch",
+    async (event) => {
+      mocks.generateFromEntryPoint.mockResolvedValue(undefined);
+      const plugin = makeConfiguredPlugin();
+      const { server, watcher } = makeFakeServer();
+      getHook<ConfigureServerHook>(plugin, "configureServer")(server);
+
+      watcher.emit(
+        event,
+        path.join(process.cwd(), "config", "queries", "q.sql"),
+      );
+      await flush();
+
+      expect(mocks.generateFromEntryPoint).toHaveBeenCalledTimes(1);
+      expect(mocks.generateFromEntryPoint).toHaveBeenCalledWith(
+        expect.objectContaining({ mode: "non-blocking" }),
+      );
+      expect(mocks.getWarehouseState).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  test.each(["add", "change", "unlink"])(
+    "%s of the metric-view definitions regenerates types and arms the warehouse watch",
+    async (event) => {
+      mocks.generateFromEntryPoint.mockResolvedValue(undefined);
+      const plugin = makeConfiguredPlugin();
+      const { server, watcher } = makeFakeServer();
+      getHook<ConfigureServerHook>(plugin, "configureServer")(server);
+
+      watcher.emit(
+        event,
+        path.join(process.cwd(), "config", "metric-views", "definitions.json"),
+      );
+      await flush();
+
+      expect(mocks.generateFromEntryPoint).toHaveBeenCalledTimes(1);
+      expect(mocks.generateFromEntryPoint).toHaveBeenCalledWith(
+        expect.objectContaining({ mode: "non-blocking" }),
+      );
+      expect(mocks.getWarehouseState).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  test.each(["add", "change", "unlink"])(
+    "%s of unrelated files in watched folders does not regenerate types",
+    async (event) => {
+      const plugin = makeConfiguredPlugin();
+      const { server, watcher } = makeFakeServer();
+      getHook<ConfigureServerHook>(plugin, "configureServer")(server);
+
+      for (const file of [
+        path.join(process.cwd(), "config", "queries", "notes.txt"),
+        path.join(process.cwd(), "config", "queries", "definitions.json"),
+        path.join(process.cwd(), "config", "queries-old", "q.sql"),
+        path.join(
+          process.cwd(),
+          "config",
+          "metric-views",
+          "nested",
+          "definitions.json",
+        ),
+      ]) {
+        watcher.emit(event, file);
+      }
+      await flush();
+
+      expect(mocks.generateFromEntryPoint).not.toHaveBeenCalled();
+      expect(mocks.getWarehouseState).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each(["add", "change", "unlink"])(
     "%s on the exact database schema regenerates without arming the warehouse",
     async (event) => {
       mocks.generateFromEntryPoint.mockResolvedValue(undefined);
@@ -843,5 +915,29 @@ describe("appKitTypesPlugin — background warehouse watch", () => {
     wait.resolve();
     await flush();
     expect(mocks.generateFromEntryPoint).toHaveBeenCalledTimes(1);
+  });
+
+  test("does not start a stopped warehouse when the dev server closed during the status check", async () => {
+    process.env.NODE_ENV = "development";
+    const status = deferred();
+    mocks.getWarehouseState.mockReturnValue(
+      status.promise.then(() => "STOPPED" as WarehouseState),
+    );
+
+    const plugin = makeConfiguredPlugin();
+    const { server, watcher, httpServer } = makeFakeServer();
+    getHook<ConfigureServerHook>(plugin, "configureServer")(server);
+
+    watcher.emit("add", path.join(process.cwd(), "config", "queries", "q.sql"));
+    await flush();
+    expect(mocks.getWarehouseState).toHaveBeenCalledTimes(1);
+
+    // Starting a warehouse costs money; nobody is waiting for types anymore.
+    httpServer.emit("close");
+    status.resolve();
+    await flush();
+
+    expect(mocks.startWarehouse).not.toHaveBeenCalled();
+    expect(mocks.waitUntilRunning).not.toHaveBeenCalled();
   });
 });

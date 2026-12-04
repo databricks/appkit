@@ -103,6 +103,36 @@ describe("chart-specific props", () => {
     ).toBe(false);
   });
 
+  test("line charts apply numeric sorting unless category type is explicit", async () => {
+    const data = [
+      { code: "10", value: 1 },
+      { code: "9", value: 2 },
+      { code: "02", value: 3 },
+    ];
+    const { container, rerender } = render(
+      <LineChart data={data} xKey="code" yKey="value" />,
+    );
+    type Option = {
+      xAxis: { data: unknown[] }[];
+      series: { data: unknown[] }[];
+    };
+    await waitFor(() =>
+      expect(chartOption<Option>(container)?.xAxis[0].data).toEqual([2, 9, 10]),
+    );
+    expect(chartOption<Option>(container)?.series[0].data).toEqual([3, 2, 1]);
+    rerender(
+      <LineChart data={data} xKey="code" yKey="value" xType="category" />,
+    );
+    await waitFor(() =>
+      expect(chartOption<Option>(container)?.xAxis[0].data).toEqual([
+        "10",
+        "9",
+        "02",
+      ]),
+    );
+    expect(chartOption<Option>(container)?.series[0].data).toEqual([1, 2, 3]);
+  });
+
   test("series and axis ids remain stable when data updates", async () => {
     const { container, rerender } = render(
       <LineChart

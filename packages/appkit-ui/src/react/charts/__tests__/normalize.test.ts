@@ -1,4 +1,7 @@
+import { tableFromArrays } from "apache-arrow";
 import { describe, expect, test, vi } from "vitest";
+
+import { initializeTypeIdSets } from "@/js/arrow";
 
 import { normalizeChartData, normalizeHeatmapData } from "../normalize";
 
@@ -333,6 +336,127 @@ describe("normalizeChartData", () => {
 
       expect(result.chartType).toBe("categorical");
       expect(result.xField).toBe("name");
+    });
+  });
+
+  describe("number-like x values by chart type", () => {
+    const codes = [
+      { code: "10", value: 1 },
+      { code: "9", value: 2 },
+      { code: "02", value: 3 },
+    ];
+
+    test.each(["bar", "pie", "donut", "radar"] as const)(
+      "%s keeps string categories as strings, in data order",
+      (chartType) => {
+        const result = normalizeChartData(
+          codes,
+          "code",
+          "value",
+          undefined,
+          chartType,
+        );
+
+        expect(result.xData).toEqual(["10", "9", "02"]);
+        expect(result.yDataMap.value).toEqual([1, 2, 3]);
+      },
+    );
+
+    test("horizontal bar keeps string categories as strings, in data order", () => {
+      const result = normalizeChartData(
+        codes,
+        "code",
+        "value",
+        "horizontal",
+        "bar",
+      );
+
+      expect(result.xData).toEqual(["10", "9", "02"]);
+      expect(result.yDataMap.value).toEqual([1, 2, 3]);
+    });
+
+    test("bar with mixed numbers and strings keeps data order", () => {
+      const data = [
+        { code: 10, value: 1 },
+        { code: "9", value: 2 },
+        { code: "02", value: 3 },
+      ];
+
+      const result = normalizeChartData(
+        data,
+        "code",
+        "value",
+        undefined,
+        "bar",
+      );
+
+      expect(result.xData).toEqual([10, "9", "02"]);
+      expect(result.yDataMap.value).toEqual([1, 2, 3]);
+    });
+
+    test("bar with real numbers on x still sorts ascending", () => {
+      const data = [
+        { code: 10, value: 1 },
+        { code: 9, value: 2 },
+        { code: 2, value: 3 },
+      ];
+
+      const result = normalizeChartData(
+        data,
+        "code",
+        "value",
+        undefined,
+        "bar",
+      );
+
+      expect(result.xData).toEqual([2, 9, 10]);
+      expect(result.yDataMap.value).toEqual([3, 2, 1]);
+    });
+
+    test.each(["line", "area", "scatter"] as const)(
+      "%s still sorts number-like strings numerically",
+      (chartType) => {
+        const result = normalizeChartData(
+          codes,
+          "code",
+          "value",
+          undefined,
+          chartType,
+        );
+
+        expect(result.xData).toEqual([2, 9, 10]);
+        expect(result.yDataMap.value).toEqual([3, 2, 1]);
+        expect(result.rowIndex).toEqual([2, 1, 0]);
+      },
+    );
+
+    test("an explicit category axis keeps numeric-looking labels and source order", () => {
+      const result = normalizeChartData(codes, "code", "value", undefined, {
+        chartType: "line",
+        xType: "category",
+      });
+      expect(result.xData).toEqual(["10", "9", "02"]);
+      expect(result.yDataMap.value).toEqual([1, 2, 3]);
+      expect(result.rowIndex).toEqual([0, 1, 2]);
+    });
+
+    test("bar with an Arrow string column keeps string categories, in data order", async () => {
+      await initializeTypeIdSets();
+      const table = tableFromArrays({
+        code: ["10", "9", "02"],
+        value: Float64Array.from([1, 2, 3]),
+      });
+
+      const result = normalizeChartData(
+        table,
+        "code",
+        "value",
+        undefined,
+        "bar",
+      );
+
+      expect(result.xData).toEqual(["10", "9", "02"]);
+      expect(result.yDataMap.value).toEqual([1, 2, 3]);
     });
   });
 });
@@ -708,7 +832,7 @@ describe("heatmap non-numeric values", () => {
   });
 });
 
-describe("category values are never rewritten or re-sorted", () => {
+describe("category values without a chart type override", () => {
   test("numeric-looking strings keep their text and row order", () => {
     const n = normalizeChartData(
       [

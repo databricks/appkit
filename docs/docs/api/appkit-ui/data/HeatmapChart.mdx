@@ -84,7 +84,7 @@ Data should be in "long format" with three fields:
 | `xKey` | `string` |  | - | X-axis field key. Auto-detected from schema if not provided. |
 | `yKey` | `string \| string[]` |  | - | Y-axis field key(s). Auto-detected from schema if not provided. |
 | `seriesKey` | `string` |  | - | Column that names the series in long rows (one row per x, series and value, as SQL returns them). With it, `yKey` is the single value column and each distinct value of `seriesKey` becomes a series. |
-| `xType` | `"time" \| "value" \| "category"` |  | - | X axis type (cartesian charts). Inferred from the `xKey` values only, never from column names: all dates gives `"time"`, otherwise `"category"`. |
+| `xType` | `"time" \| "value" \| "category"` |  | - | X axis type (cartesian charts). Inferred from the `xKey` values only, never from column names: all dates gives `"time"`, otherwise `"category"`. By default, numeric bar values and numeric-looking line, area and scatter values sort ascending. Pass `"category"` to keep their text and row order. |
 | `defaults` | `"v3"` |  | - | Opt into the v3 defaults. See ChartDefaults. Bug fixes apply with or without it; only defaults that change the look of a correct chart are gated. |
 | `ariaLabel` | `string` |  | - | Accessibility label for screen readers |
 | `testId` | `string` |  | - | Test ID for automated testing |

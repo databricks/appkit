@@ -6,6 +6,7 @@ import { ARROW_TYPE_IDS, getTypeIdSets } from "@/js/arrow/lazy-arrow";
 import { METADATA_DATE_PATTERNS, NAME_FIELD_PATTERNS } from "./constants";
 import type {
   ChartData,
+  ChartType,
   ChartValue,
   NormalizedChartData,
   NormalizedChartDataBase,
@@ -47,6 +48,25 @@ function isNumericValue(value: unknown): boolean {
     return !Number.isNaN(parsed) && Number.isFinite(parsed);
   }
   return false;
+}
+
+// SQL JSON results send numbers as strings, so these still sort number-like x.
+const SORTS_NUMBER_LIKE_STRINGS = new Set<ChartType>([
+  "line",
+  "area",
+  "scatter",
+]);
+
+/** Category charts sort x only when it holds real numbers, so "02" keeps its text. */
+function isNumericXAxis(
+  xData: (string | number)[],
+  chartType?: ChartType,
+): boolean {
+  if (xData.length === 0) return false;
+  if (chartType === undefined || SORTS_NUMBER_LIKE_STRINGS.has(chartType)) {
+    return xData.every(isNumericValue);
+  }
+  return xData.every((v) => typeof v === "number");
 }
 
 /**
@@ -393,6 +413,8 @@ export function unknownKeysMessage(
 
 /** Extra normalization options. */
 export interface NormalizeOptions {
+  /** Chart type, used to sort numeric x values according to chart semantics. */
+  chartType?: ChartType;
   /** Overrides the x axis type inferred from the `xKey` values. */
   xType?: XAxisType;
   /** Include missing measures as gaps in `yDataMapWithNulls`. v3 default. */
@@ -573,9 +595,9 @@ export function pivotRadarEntities(
 const ROW_INDEX_KEY = "\u0000row";
 
 /**
- * Sorts a time axis chronologically and a numeric axis ascending; category
- * values keep their row order and their text ("007" stays "007"). Also
- * returns, for each x position, the index of its source row.
+ * Sorts time axes chronologically and numeric axes according to the chart type.
+ * An explicit category axis keeps row order and text ("007" stays "007").
+ * Also returns, for each x position, the index of its source row.
  */
 function sortByXAxis(
   xData: (string | number)[],
@@ -583,6 +605,7 @@ function sortByXAxis(
   yFields: string[],
   chartType: "timeseries" | "categorical",
   xAxisType: XAxisType,
+  opts: NormalizeOptions,
 ): {
   xData: (string | number)[];
   yDataMap: Record<string, ChartValue[]>;
@@ -617,9 +640,12 @@ function sortByXAxis(
       sorted = sortTimeSeriesAscending(xData, tracked, fields);
     }
   } else if (
-    xAxisType === "value" &&
-    xData.length > 0 &&
-    xData.every(isNumericValue)
+    (xAxisType === "value" &&
+      xData.length > 0 &&
+      xData.every(isNumericValue)) ||
+    (opts.xType === undefined &&
+      opts.chartType !== undefined &&
+      isNumericXAxis(xData, opts.chartType))
   ) {
     sorted = sortNumericAscending(xData, tracked, fields);
   }
@@ -673,8 +699,9 @@ export function normalizeChartData(
   xKey?: string,
   yKey?: string | string[],
   orientation?: Orientation,
-  opts: NormalizeOptions = {},
+  options: NormalizeOptions | ChartType = {},
 ): NormalizedChartData {
+  const opts = typeof options === "string" ? { chartType: options } : options;
   if (opts.seriesKey) {
     const seriesKey = opts.seriesKey;
     const rows = (
@@ -754,6 +781,7 @@ export function normalizeChartData(
       resolvedYKeys,
       chartType,
       xAxisType,
+      opts,
     ));
 
     return {
@@ -807,6 +835,7 @@ export function normalizeChartData(
     resolvedYKeys,
     chartType,
     xAxisType,
+    opts,
   ));
 
   return {
