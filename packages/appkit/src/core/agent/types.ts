@@ -69,10 +69,18 @@ export interface PluginToolkitProvider {
   toolkit(opts?: ToolkitOptions): Record<string, ToolkitEntry>;
 }
 
+/** Options for `plugins.analytics.queries()`. */
+export interface QueryToolsOptions {
+  /** Query names to expose; defaults to all named queries. */
+  only?: string[];
+}
+
 /**
  * Plugin map passed to the function form of {@link AgentDefinition.tools}.
  * Each entry exposes a `.toolkit(opts?)` method that returns a record of
  * {@link ToolkitEntry} markers ready to be spread into a tool record.
+ * `analytics` also exposes `.queries(opts?)`, one `query.<name>` tool per
+ * named SQL file in `config/queries/`.
  *
  * AppKit does not statically know which plugins the surrounding
  * `createApp` will register, so this is a plain string-keyed record.
@@ -88,12 +96,17 @@ export interface PluginToolkitProvider {
  *       get_weather: tool({ ... }),
  *       ...plugins.analytics.toolkit(),
  *       ...plugins.files.toolkit({ only: ["uploads.read"] }),
+ *       ...plugins.analytics.queries({ only: ["top_customers"] }),
  *     };
  *   },
  * });
  * ```
  */
-export type Plugins = Record<string, PluginToolkitProvider>;
+export type Plugins = Record<string, PluginToolkitProvider> & {
+  analytics: PluginToolkitProvider & {
+    queries(opts?: QueryToolsOptions): Record<string, ToolkitEntry>;
+  };
+};
 
 /**
  * Context passed to `baseSystemPrompt` callbacks.

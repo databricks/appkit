@@ -16,6 +16,7 @@ import {
   type AgentTools,
   type PluginToolkitProvider,
   type Plugins,
+  type QueryToolsOptions,
   type ToolkitEntry,
 } from "../../core/agent/types";
 import type { PluginContext } from "../../core/plugin-context";
@@ -87,6 +88,12 @@ function pluginScopes(provider: ToolProvider): string[] {
   return [...new Set([...(manifest?.scopes ?? []), ...resourceScopes])];
 }
 
+function hasQueries(provider: ToolProvider): provider is ToolProvider & {
+  queries(opts?: QueryToolsOptions): Record<string, ToolkitEntry>;
+} {
+  return "queries" in provider && typeof provider.queries === "function";
+}
+
 function toolkitIdentity(name: string, requested?: Identity): Identity {
   // Stopgap: remove after a workspace test confirms Apps-forwarded user tokens can mint Lakebase credentials.
   if (name === "lakebase") {
@@ -121,6 +128,23 @@ export function resolveTools(
         }
         return entries;
       },
+      // A query's identity comes from its file (.obo.sql = caller), so runAs does not apply.
+      ...(hasQueries(provider)
+        ? {
+            queries: (options: QueryToolsOptions = {}) => {
+              const entries = provider.queries(options);
+              for (const entry of Object.values(entries))
+                identities.set(
+                  entry,
+                  (entry.annotations ?? entry.def.annotations)
+                    ?.requiresUserContext
+                    ? "user"
+                    : "app",
+                );
+              return entries;
+            },
+          }
+        : {}),
     };
   }
   const nonProviders = new Set(

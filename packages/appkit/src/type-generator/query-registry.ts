@@ -477,7 +477,13 @@ export function inferParameterTypes(
 
   for (const pattern of NUMERIC_PATTERNS) {
     for (const match of sql.matchAll(pattern)) {
-      if (!isInsideProtectedRange(match.index, protectedRanges)) {
+      if (
+        !isInsideProtectedRange(match.index, protectedRanges) &&
+        !isInsideProtectedRange(
+          match.index + match[0].length - 1,
+          protectedRanges,
+        )
+      ) {
         inferred[match[1]] = "NUMERIC";
       }
     }
@@ -538,7 +544,18 @@ export async function generateQueriesFromDescribe(
       : loadCache(),
   ]);
 
-  const queryFiles = allFiles.filter((file) => file.endsWith(".sql"));
+  const files = new Set(allFiles);
+  const queryFiles = allFiles.filter((file) => {
+    if (!file.endsWith(".sql")) return false;
+    const oboFile = `${file.slice(0, -4)}.obo.sql`;
+    if (!file.endsWith(".obo.sql") && files.has(oboFile)) {
+      logger.warn(
+        `Both ${oboFile} and ${file} found for query ${file.slice(0, -4)}. Using ${oboFile}.`,
+      );
+      return false;
+    }
+    return true;
+  });
   logger.debug("Found %d SQL queries", queryFiles.length);
 
   const client = createTypegenWorkspaceClient();

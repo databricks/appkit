@@ -515,6 +515,9 @@ function buildStandalonePluginsMap(
     if (!provider) continue; // initStandalonePlugins should have set this
     out[data.name] = {
       toolkit: (opts) => resolveToolkitFromProvider(data.name, provider, opts),
+      ...("queries" in provider && typeof provider.queries === "function"
+        ? { queries: provider.queries.bind(provider) }
+        : {}),
     };
   }
   return createPluginsProxy(out, "runAgent: tools(plugins)");

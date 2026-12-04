@@ -15,7 +15,12 @@ export function generateQueryTypeDeclarations(
         .split("\n")
         .map((line, i) => (i === 0 ? line : `    ${line}`))
         .join("\n");
-      return `    ${name}: ${indentedType}`;
+      const key = /^[$_\p{ID_Start}][$\p{ID_Continue}\p{Join_Control}]*$/u.test(
+        name,
+      )
+        ? name
+        : JSON.stringify(name);
+      return `    ${key}: ${indentedType}`;
     })
     .join(";\n");
 
