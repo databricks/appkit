@@ -3,6 +3,9 @@ import { describe, expect, test } from "vitest";
 import {
   createTimeSeriesData,
   escapeHtml,
+  formatCompactNumber,
+  formatFullNumber,
+  formatLabelNumber,
   formatLabel,
   mapToDatum,
   sortTimeSeriesAscending,
@@ -603,5 +606,53 @@ describe("mapToDatum", () => {
       expect(none.name).toBe(NONE);
       expect(regular.name).toBe("EMEA");
     });
+  });
+});
+
+describe("compact ticks keep small values", () => {
+  test("a value under 0.05 is not rounded to 0", () => {
+    expect(formatCompactNumber(0.012)).toBe("0.012");
+    expect(formatCompactNumber(0.04)).toBe("0.04");
+    expect(formatCompactNumber(-0.003)).toBe("-0.003");
+  });
+
+  test("zero and larger numbers keep the compact format", () => {
+    expect(formatCompactNumber(0)).toBe("0");
+    expect(formatCompactNumber(18234567)).toBe("18.2M");
+    expect(formatCompactNumber(2500)).toBe("2.5K");
+    expect(formatCompactNumber(1)).toBe("1");
+  });
+
+  test("a non-number is returned as it is", () => {
+    expect(formatCompactNumber("n/a")).toBe("n/a");
+  });
+});
+
+describe("full tooltip values keep their digits", () => {
+  test("small values keep three significant digits", () => {
+    expect(formatFullNumber(0.012)).toBe("0.012");
+    expect(formatFullNumber(0.018)).toBe("0.018");
+    expect(formatFullNumber(0.123456)).toBe("0.123");
+  });
+
+  test("grouped values keep their decimals", () => {
+    expect(formatFullNumber(15234567.89)).toBe("15,234,567.89");
+    expect(formatFullNumber(0)).toBe("0");
+    expect(formatFullNumber("n/a")).toBe("n/a");
+  });
+});
+
+describe("value labels keep three significant digits", () => {
+  test("neighbouring values read differently", () => {
+    expect(formatLabelNumber(1249000)).toBe("1.25M");
+    expect(formatLabelNumber(1250000)).toBe("1.25M");
+    expect(formatLabelNumber(1349999)).toBe("1.35M");
+    expect(formatLabelNumber(82812)).toBe("82.8K");
+  });
+
+  test("quarters and small values are not rounded to one decimal", () => {
+    expect(formatLabelNumber(0.25)).toBe("0.25");
+    expect(formatLabelNumber(0.012)).toBe("0.012");
+    expect(formatLabelNumber(-999999)).toBe("-1M");
   });
 });

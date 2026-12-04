@@ -15,6 +15,7 @@ import {
   resetThemeCache,
   useAllThemeColors,
   useChartUITokens,
+  useResolvedColors,
   useThemeColors,
 } from "../theme";
 import type { ChartColorPalette } from "../types";
@@ -825,5 +826,35 @@ describe("shared theme-change subscription", () => {
     c.unmount();
     expect(removeEventListenerSpy).toHaveBeenCalledTimes(1);
     expect(disconnectSpy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("useResolvedColors", () => {
+  const originalMatchMedia = window.matchMedia;
+  beforeEach(() => {
+    resetThemeCache();
+    window.matchMedia = createMockMatchMedia() as typeof window.matchMedia;
+  });
+  afterEach(() => {
+    resetThemeCache();
+    window.matchMedia = originalMatchMedia;
+  });
+
+  test("resolves var() tokens against the root element", () => {
+    document.documentElement.style.setProperty("--chart-cat-1", "#123456");
+    const { result } = renderHook(() =>
+      useResolvedColors([
+        "var(--chart-cat-1)",
+        "#abcdef",
+        "var(--missing, #00ff00)",
+      ]),
+    );
+    expect(result.current).toEqual(["#123456", "#abcdef", "#00ff00"]);
+    document.documentElement.style.removeProperty("--chart-cat-1");
+  });
+
+  test("undefined stays undefined", () => {
+    const { result } = renderHook(() => useResolvedColors(undefined));
+    expect(result.current).toBeUndefined();
   });
 });

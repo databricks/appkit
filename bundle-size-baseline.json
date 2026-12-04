@@ -224,7 +224,7 @@
     {
       "name": "@databricks/appkit-ui",
       "tarball": {
-        "packed": 405346,
+        "packed": 511622,
         "unpacked": 1581518
       },
       "dist": {
@@ -307,7 +307,7 @@
           "composition": {
             "initialGzip": 452636,
             "lazyGzip": 49772,
-            "totalGzip": 502408,
+            "totalGzip": 534461,
             "own": 186243,
             "nodeModules": 1417309,
             "chunks": [

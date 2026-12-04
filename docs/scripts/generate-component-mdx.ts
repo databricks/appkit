@@ -56,7 +56,8 @@ const OUTPUT_SUBDIRS = {
 } as const;
 
 const PACKAGE_NAMES = {
-  APPKIT_UI: "@databricks/appkit-ui",
+  // The package has no root export; React components and hooks live here.
+  APPKIT_UI_REACT: "@databricks/appkit-ui/react",
   TSCONFIG: "packages/appkit-ui/tsconfig.json",
   DOC_EXAMPLE_PATH: "docs/src/components/DocExample",
   DOC_EXAMPLE_IMPORT: "@site/src/components/DocExample",
@@ -223,7 +224,7 @@ function buildUsageSection(actualName: string, headingLevel = 2): string {
 ${headingPrefix} Usage
 
 \`\`\`tsx
-import { ${actualName} } from '${PACKAGE_NAMES.APPKIT_UI}';
+import { ${actualName} } from '${PACKAGE_NAMES.APPKIT_UI_REACT}';
 
 function MyComponent() {
   const ${actualName.slice(3).charAt(0).toLowerCase()}${actualName.slice(4)} = ${actualName}();
@@ -236,7 +237,7 @@ function MyComponent() {
 ${headingPrefix} Usage
 
 \`\`\`tsx
-import { ${actualName} } from '${PACKAGE_NAMES.APPKIT_UI}';
+import { ${actualName} } from '${PACKAGE_NAMES.APPKIT_UI_REACT}';
 
 <${actualName} /* props */ />
 \`\`\`
