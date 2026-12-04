@@ -277,7 +277,7 @@ export function BaseChart({
     () =>
       chartType === "heatmap"
         ? normalizeHeatmapData(data, xKey, yAxisKey, yKey)
-        : normalizeChartData(data, xKey, yKey, orientation),
+        : normalizeChartData(data, xKey, yKey, orientation, chartType),
     [data, xKey, yKey, yAxisKey, orientation, chartType],
   );
 

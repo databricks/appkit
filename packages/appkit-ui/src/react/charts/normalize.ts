@@ -5,6 +5,7 @@ import { ArrowClient } from "@/js";
 import { DATE_FIELD_PATTERNS, NAME_FIELD_PATTERNS } from "./constants";
 import type {
   ChartData,
+  ChartType,
   NormalizedChartData,
   NormalizedChartDataBase,
   Orientation,
@@ -42,6 +43,25 @@ function isNumericValue(value: unknown): boolean {
     return !Number.isNaN(parsed) && Number.isFinite(parsed);
   }
   return false;
+}
+
+// SQL JSON results send numbers as strings, so these still sort number-like x.
+const SORTS_NUMBER_LIKE_STRINGS = new Set<ChartType>([
+  "line",
+  "area",
+  "scatter",
+]);
+
+/** Category charts sort x only when it holds real numbers, so "02" keeps its text. */
+function isNumericXAxis(
+  xData: (string | number)[],
+  chartType?: ChartType,
+): boolean {
+  if (xData.length === 0) return false;
+  if (chartType === undefined || SORTS_NUMBER_LIKE_STRINGS.has(chartType)) {
+    return xData.every(isNumericValue);
+  }
+  return xData.every((v) => typeof v === "number");
 }
 
 /**
@@ -225,6 +245,7 @@ export function normalizeChartData(
   xKey?: string,
   yKey?: string | string[],
   orientation?: Orientation,
+  chartType?: ChartType,
 ): NormalizedChartData {
   if (isArrowTable(data)) {
     const table = data as Table;
@@ -251,7 +272,7 @@ export function normalizeChartData(
         yDataMap,
         resolvedYKeys,
       ));
-    } else if (xData.length > 0 && xData.every(isNumericValue)) {
+    } else if (isNumericXAxis(xData, chartType)) {
       ({ xData, yDataMap } = sortNumericAscending(
         xData,
         yDataMap,
@@ -296,7 +317,7 @@ export function normalizeChartData(
       yDataMap,
       resolvedYKeys,
     ));
-  } else if (xData.length > 0 && xData.every(isNumericValue)) {
+  } else if (isNumericXAxis(xData, chartType)) {
     ({ xData, yDataMap } = sortNumericAscending(
       xData,
       yDataMap,

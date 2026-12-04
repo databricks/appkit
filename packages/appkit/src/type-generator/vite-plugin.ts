@@ -298,6 +298,8 @@ export function appKitTypesPlugin(options?: AppKitTypesPluginOptions): Plugin {
       try {
         const client = createTypegenWorkspaceClient();
         const state = await getWarehouseState(client, warehouseId);
+        // Closed or superseded while the status request was in flight.
+        if (signal.aborted) return;
 
         // A deleted/deleting warehouse can't be started and blocking typegen
         // would treat it as fatal — leave the degraded types and stop. Every
@@ -462,6 +464,12 @@ export function appKitTypesPlugin(options?: AppKitTypesPluginOptions): Plugin {
       server.watcher.add(watchFolders);
       server.watcher.add([databaseFolder, serverDatabaseFolder]);
 
+      // A path-segment match, so `queries-old/` is not inside `queries/`.
+      const isInside = (folder: string, file: string): boolean => {
+        const relative = path.relative(folder, path.resolve(file));
+        return !relative.startsWith("..") && !path.isAbsolute(relative);
+      };
+
       // Shared schemas and policies commonly live beside routes/. Generated
       // outputs must not trigger their own generation again.
       const isDatabaseSource = (changedFile: string): boolean => {
@@ -469,21 +477,20 @@ export function appKitTypesPlugin(options?: AppKitTypesPluginOptions): Plugin {
         return (
           /\.(?:[cm]?ts|tsx)$/.test(normalizedFile) &&
           !/\.(?:gen|d)\.[cm]?tsx?$/.test(normalizedFile) &&
-          [databaseFolder, serverDatabaseFolder].some((folder) => {
-            const relative = path.relative(folder, normalizedFile);
-            return !relative.startsWith("..") && !path.isAbsolute(relative);
-          })
+          [databaseFolder, serverDatabaseFolder].some((folder) =>
+            isInside(folder, normalizedFile),
+          )
         );
       };
 
-      server.watcher.on("change", (changedFile) => {
+      const onSourceChange = (changedFile: string) => {
         if (isDatabaseSource(changedFile)) {
           void runGenerate("non-blocking");
           return;
         }
 
         const isWatchedFile = watchFolders.some((folder) =>
-          changedFile.startsWith(folder),
+          isInside(folder, changedFile),
         );
 
         // The metric config is `definitions.json` — a far more generic name
@@ -501,22 +508,17 @@ export function appKitTypesPlugin(options?: AppKitTypesPluginOptions): Plugin {
           // Route through the single-flight runner (was fire-and-forget
           // generate(), which could race the initial build / watch). This is a
           // dev-only hook, so degrade instantly (non-blocking), then re-arm the
-          // warehouse watch so the edited query or metric-view source is
+          // warehouse watch so the changed query or metric-view source is
           // re-described in the background against the running warehouse (or
           // once a still-starting one warms up), landing fresh
           // blocking-described types.
           void runGenerate("non-blocking");
           armWarehouseWatch();
         }
-      });
-      // Creation/deletion support is database-specific; query watchers retain
-      // their existing change-only behavior.
-      server.watcher.on("add", (file) => {
-        if (isDatabaseSource(file)) void runGenerate("non-blocking");
-      });
-      server.watcher.on("unlink", (file) => {
-        if (isDatabaseSource(file)) void runGenerate("non-blocking");
-      });
+      };
+      server.watcher.on("change", onSourceChange);
+      server.watcher.on("add", onSourceChange);
+      server.watcher.on("unlink", onSourceChange);
 
       // Tear down any pending warehouse watch when the dev server closes so a
       // long backoff can't keep the process alive after shutdown.
