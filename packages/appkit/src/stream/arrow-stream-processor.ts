@@ -89,14 +89,7 @@ function downloadFailed(
 const CONTINUATION = 0xffffffff;
 const END_OF_STREAM = Buffer.from([0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0]);
 
-/**
- * One chunk's bytes as its part of a single Arrow IPC stream. Every chunk is a
- * complete stream (schema message, record batches, end-of-stream marker), and a
- * reader stops at the first marker. So every chunk but the first drops its
- * schema message (`ffffffff`, an int32 LE metadata length L, L bytes), and
- * every chunk but the last drops its end-of-stream marker. A single chunk
- * passes through byte for byte. Pieces may split the framing anywhere.
- */
+/** Drops a later chunk's schema message and an earlier chunk's end-of-stream marker. */
 async function* streamPart(
   pieces: AsyncIterable<Uint8Array>,
   index: number,

@@ -631,8 +631,7 @@ describe("ArrowStreamProcessor — multi-chunk results", () => {
     }));
 
   beforeEach(async () => {
-    // 3 bytes per write, so reads split the continuation prefixes, the schema
-    // messages and the end-of-stream markers.
+    // 3 bytes per write, so reads split the IPC framing.
     server = createServer(async (req, res) => {
       const body = bodies[Number(req.url?.slice(1))];
       res.writeHead(200);
