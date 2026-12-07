@@ -53,7 +53,12 @@ test("the standard watcher reloads first, edited, shared, added, and deleted ope
     const routes = await loadDefaultDatabaseRoutes();
     await routes.schema();
     const modules = await Promise.all(routes.modules.map(module => module.load()));
-    const vite = await createServer({ configFile: false, root: ${JSON.stringify(path.join(root, "client"))}, plugins: [appKitTypesPlugin()], server: { middlewareMode: true, hmr: false } });
+    // Each tsx restart creates a fresh Vite watcher; signal BOOT only after it
+    // has finished scanning, so the next file write cannot race registration.
+    let watcherReady;
+    const ready = new Promise(resolve => { watcherReady = resolve; });
+    const vite = await createServer({ configFile: false, root: ${JSON.stringify(path.join(root, "client"))}, plugins: [{ name: "watcher-ready", configureServer(server) { server.watcher.once("ready", watcherReady); } }, appKitTypesPlugin()], server: { middlewareMode: true, hmr: false } });
+    await ready;
     console.log("BOOT " + JSON.stringify(modules.map(module => ({ name: module.operation.name, marker: module.marker, type: module.operation.output.shape.body.type }))));
     process.on("SIGTERM", async () => { await vite.close(); process.exit(0); });
     setInterval(() => {}, 1000);
