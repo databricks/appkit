@@ -72,6 +72,7 @@ function loadServer(mode: string, endpoint: string | undefined) {
   const output = execFileSync(
     process.execPath,
     [
+      "--conditions=development",
       "--import",
       tsx,
       "--input-type=module",
