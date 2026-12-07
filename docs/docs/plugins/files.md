@@ -175,7 +175,7 @@ Use OBO mode when the per-user UC grant is meaningful — e.g. enforcement of UC
 | Development (`NODE_ENV === "development"`), with `x-forwarded-user` | Runs as the end user. | `401 Unauthorized` — no SDK call is made. |
 | Development (`NODE_ENV === "development"`), no `x-forwarded-user` | Runs as the end user. | Logs a warning, falls back to the SP, and continues. |
 
-The dev-mode fallback exists so local testing without a Databricks Apps reverse proxy continues to work. A request with `x-forwarded-user` but no token comes from a proxy, such as the Apps Gateway, that authenticated the user and chose not to forward a token, so development fails as production does.
+The dev-mode fallback exists so local testing without a Databricks Apps reverse proxy continues to work. See [Development fallback](./execution-context.md#development-fallback) for why a request with `x-forwarded-user` does not fall back.
 
 #### Limitations
 
