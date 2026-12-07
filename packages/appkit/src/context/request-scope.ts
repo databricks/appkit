@@ -22,6 +22,18 @@ export function isDevOboFallback(): boolean {
   return otelContext.active().getValue(DEV_OBO_FALLBACK_KEY) === true;
 }
 
+/**
+ * Dev-only service-principal fallback for a user-lane request without a token.
+ * `x-forwarded-user` means a trusted proxy authenticated the user and chose not
+ * to forward a token, so the request fails as in production.
+ */
+export function devOboFallbackAllowed(req: Request): boolean {
+  return (
+    process.env.NODE_ENV === "development" &&
+    !req.header("x-forwarded-user")?.trim()
+  );
+}
+
 /** Build the caller once from the trusted Apps proxy headers. */
 export function createRequestScope(
   req: Request,
@@ -36,7 +48,7 @@ export function createRequestScope(
   const userEmail = req.header("x-forwarded-email");
   const isDev = process.env.NODE_ENV === "development";
 
-  if (!token && isDev) {
+  if (!token && devOboFallbackAllowed(req)) {
     logger.warn(
       "asUser() called without user token in development mode. Skipping user impersonation.",
     );

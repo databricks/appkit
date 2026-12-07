@@ -41,9 +41,10 @@ export interface VolumeConfig {
    *   direct volume permissions.
    *
    * In production, OBO requests with a missing `x-forwarded-access-token`
-   * return `401`. In development (`NODE_ENV === "development"`) they fall
-   * back to the SP with a single warning so local testing without a
-   * reverse proxy continues to work.
+   * return `401`. In development (`NODE_ENV === "development"`), requests
+   * that also have no `x-forwarded-user` fall back to the SP with a single
+   * warning so local testing without a reverse proxy continues to work.
+   * With `x-forwarded-user`, development returns `401` as production does.
    *
    * @example Service-principal volume (default)
    * ```ts
@@ -249,10 +250,12 @@ export interface FilePreview extends FileMetadata {
  *
  * In production `asUser` throws `AuthenticationError.missingToken` when the
  * `x-forwarded-user` header is missing. In development
- * (`NODE_ENV === "development"`) it logs a warning and falls back to the
- * service principal so local testing without a reverse proxy continues to
- * work — in that fallback no `runInUserContext` wrap is applied and SDK
- * calls execute as the SP, identical to pre-OBO behavior.
+ * (`NODE_ENV === "development"`), a request with no `x-forwarded-user` logs a
+ * warning and falls back to the service principal so local testing without a
+ * reverse proxy continues to work. In that fallback no `runInUserContext`
+ * wrap is applied and SDK calls execute as the SP, identical to pre-OBO
+ * behavior. A request with `x-forwarded-user` but no
+ * `x-forwarded-access-token` throws in development as in production.
  *
  * @remarks Behavior change: prior to OBO support, `asUser(req)` only
  * influenced the policy user passed to the volume policy — the underlying
