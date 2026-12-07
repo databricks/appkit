@@ -246,6 +246,15 @@ All notable changes to this project will be documented in this file.
 
 # Changelog
 
+# Changelog
+
+## [0.107.2](https://github.com/databricks/appkit/compare/v0.107.1...v0.107.2) (2026-12-07)
+
+### appkit-ui
+
+* **appkit-ui:** chart and DataTable correctness, layout and API fixes ([#754](https://github.com/databricks/appkit/issues/754)) ([d369c4a](https://github.com/databricks/appkit/commit/d369c4a2902ff4348db829bf05f9f7d9a0f0988b))
+
+
 ## [0.107.1](https://github.com/databricks/appkit/compare/v0.107.0...v0.107.1) (2026-12-04)
 
 ### appkit
