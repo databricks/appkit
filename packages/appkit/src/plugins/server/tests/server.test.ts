@@ -167,7 +167,7 @@ vi.mock("../remote-tunnel/remote-tunnel-controller", () => ({
 }));
 
 vi.mock("dotenv", () => ({
-  default: { config: vi.fn() },
+  default: { config: vi.fn().mockReturnValue({ parsed: {} }) },
 }));
 
 // Mock fs for findStaticPath and manifest loading

@@ -175,6 +175,14 @@ session branch. A session branch name includes a hash of the user who created
 it, so a `.env` copied from another developer does not make their session branch
 yours.
 
+With `NODE_ENV=development`, the server gives `.env` precedence for the database
+target only when its `LAKEBASE_ENDPOINT` has an AppKit dev or session branch
+name. The keys are `LAKEBASE_PROJECT`, `LAKEBASE_ENDPOINT`, `PGHOST`, `PGDATABASE`,
+`PGUSER`, `PGPORT`, `PGSSLMODE` and `APPKIT_DB_SESSION`. Auth selectors and all
+other settings keep normal shell-over-file precedence, as in the CLI. A missing,
+malformed or non-development endpoint does not enable this exception, and
+production processes always keep the platform's values.
+
 ### Branches `databricks.yml` deploys to
 
 `migrate` never applies migrations to a branch that `databricks.yml` deploys to.

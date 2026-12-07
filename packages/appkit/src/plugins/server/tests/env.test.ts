@@ -1,0 +1,115 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { afterEach, expect, test } from "vitest";
+
+const roots: string[] = [];
+const server = fileURLToPath(new URL("../index.ts", import.meta.url));
+const tsx = createRequire(import.meta.url).resolve("tsx");
+const sessionEndpoint =
+  "projects/p/branches/session-a1b2c3-abc123/endpoints/primary";
+const devEndpoint = "projects/p/branches/dev-alice-a1b2c3/endpoints/primary";
+const productionEndpoint = "projects/p/branches/production/endpoints/primary";
+const inherited = {
+  LAKEBASE_PROJECT: "projects/production",
+  LAKEBASE_ENDPOINT: productionEndpoint,
+  PGHOST: "production.example.com",
+  PGDATABASE: "production_db",
+  PGUSER: "app-sp",
+  PGPORT: "5432",
+  PGSSLMODE: "require",
+  APPKIT_DB_SESSION: "inherited",
+  DATABRICKS_CONFIG_PROFILE: "shell-profile",
+  DATABRICKS_HOST: "https://shell-workspace.example.com",
+  DATABRICKS_TOKEN: "shell-token",
+  DATABRICKS_CLIENT_ID: "shell-client",
+  DATABRICKS_CLIENT_SECRET: "shell-secret",
+  DATABRICKS_APP_PORT: "8000",
+  APPKIT_DEV_OBO: "false",
+};
+const localTarget = {
+  LAKEBASE_PROJECT: "projects/p",
+  PGHOST: "session.example.com",
+  PGDATABASE: "session_db",
+  PGUSER: "developer@example.com",
+  PGPORT: "5433",
+  PGSSLMODE: "prefer",
+  APPKIT_DB_SESSION: "abc123",
+};
+
+afterEach(() => {
+  for (const root of roots.splice(0)) {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+function loadServer(mode: string, endpoint: string | undefined) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "appkit-server-env-"));
+  roots.push(root);
+  const local = {
+    ...localTarget,
+    ...(endpoint === undefined ? {} : { LAKEBASE_ENDPOINT: endpoint }),
+    DATABRICKS_CONFIG_PROFILE: "file-profile",
+    DATABRICKS_HOST: "https://file-workspace.example.com",
+    DATABRICKS_TOKEN: "file-token",
+    DATABRICKS_CLIENT_ID: "file-client",
+    DATABRICKS_CLIENT_SECRET: "file-secret",
+    DATABRICKS_APP_PORT: "9000",
+    APPKIT_DEV_OBO: "true",
+    FILE_ONLY_SETTING: "from-file",
+  };
+  fs.writeFileSync(
+    path.join(root, ".env"),
+    Object.entries(local)
+      .map(([key, value]) => `${key}=${value}`)
+      .join("\n"),
+  );
+  const keys = [...Object.keys(inherited), "FILE_ONLY_SETTING"];
+  const output = execFileSync(
+    process.execPath,
+    [
+      "--import",
+      tsx,
+      "--input-type=module",
+      "-e",
+      `await import(${JSON.stringify(server)}); console.log(JSON.stringify(Object.fromEntries(${JSON.stringify(keys)}.map(key => [key, process.env[key]]))));`,
+    ],
+    {
+      cwd: root,
+      env: { ...process.env, ...inherited, NODE_ENV: mode },
+      encoding: "utf-8",
+    },
+  );
+  return JSON.parse(output.trim().split("\n").at(-1) ?? "");
+}
+
+test.each([sessionEndpoint, devEndpoint])(
+  "development overrides only the database target for %s",
+  (endpoint) => {
+    expect(loadServer("development", endpoint)).toEqual({
+      ...inherited,
+      ...localTarget,
+      LAKEBASE_ENDPOINT: endpoint,
+      FILE_ONLY_SETTING: "from-file",
+    });
+  },
+);
+
+test.each([
+  ["production", sessionEndpoint],
+  ["test", sessionEndpoint],
+  ["development", productionEndpoint],
+  ["development", "projects/p/branches/protected/endpoints/primary"],
+  ["development", "projects/p/branches/session/endpoints/primary"],
+  ["development", "projects/p/branches/session-a1b2c3-abc123"],
+  ["development", undefined],
+])("%s preserves inherited values for endpoint %s", (mode, endpoint) => {
+  expect(loadServer(mode, endpoint)).toEqual({
+    ...inherited,
+    FILE_ONLY_SETTING: "from-file",
+  });
+});
