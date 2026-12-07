@@ -1621,7 +1621,25 @@ describe("runInit — the start follows the branch's own state", () => {
 });
 
 describe("runInit — .env", () => {
-  test("a missing .env gets the host init authenticated with, and never .env.example's placeholders", async () => {
+  test("session init preserves implicit profile auth for the next command", async () => {
+    const root = tempApp();
+    const ctx = fakeContext({
+      root,
+      env: { LAKEBASE_PROJECT: P },
+      userName: USER,
+      api: project().api(),
+      host: "http://127.0.0.1:8004/user",
+    });
+
+    await init(ctx, { mode: "session", schema: "none" });
+
+    const written = envFile(root);
+    expect(written.APPKIT_DB_SESSION).toBeTruthy();
+    expect(written.DATABRICKS_HOST).toBeUndefined();
+    expect(written.DATABRICKS_CONFIG_PROFILE).toBeUndefined();
+  });
+
+  test("a missing .env keeps the explicit host, and never .env.example's placeholders", async () => {
     const lakebase = project();
     const root = tempApp({
       ".env.example":
@@ -1635,6 +1653,7 @@ describe("runInit — .env", () => {
       root,
       userName: USER,
       api: lakebase.api(),
+      env: { DATABRICKS_HOST: "https://real.cloud.databricks.com" },
       host: "https://real.cloud.databricks.com",
     });
 

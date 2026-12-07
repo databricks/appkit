@@ -539,14 +539,16 @@ async function introspectForInit(
   }
 }
 
-async function authValues(
+function authValues(
   ctx: DbContext,
   current: Record<string, string>,
-): Promise<Record<string, string>> {
+): Record<string, string> {
   if (current.DATABRICKS_CONFIG_PROFILE || current.DATABRICKS_HOST) return {};
   const profile = ctx.env.DATABRICKS_CONFIG_PROFILE;
   if (profile) return { DATABRICKS_CONFIG_PROFILE: profile };
-  const host = ctx.env.DATABRICKS_HOST || (await ctx.workspace().getHost());
+  // A resolved profile host is not explicit host auth. Persisting it changes
+  // the next command's credential chain and loses the profile's credentials.
+  const host = ctx.env.DATABRICKS_HOST;
   return host ? { DATABRICKS_HOST: host } : {};
 }
 
@@ -669,7 +671,7 @@ async function initHolding(
       ...(before.PGSSLMODE === CERT_VERIFYING_SSL_MODE
         ? {}
         : { PGSSLMODE: CERT_VERIFYING_SSL_MODE }),
-      ...(await authValues(ctx, before)),
+      ...authValues(ctx, before),
     };
     if (before.PGSSLMODE && before.PGSSLMODE !== CERT_VERIFYING_SSL_MODE) {
       onStep(
