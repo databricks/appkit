@@ -25,6 +25,7 @@ export function isDevOboFallback(): boolean {
 /**
  * Dev-only SP fallback for a tokenless user-lane request. `x-forwarded-user`
  * means a trusted proxy withheld the token, so that request fails as in prod.
+ * Checks only the environment and user header; callers check the token.
  */
 export function devOboFallbackAllowed(req: Request): boolean {
   return (

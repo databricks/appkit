@@ -3463,7 +3463,6 @@ describe("FilesPlugin", () => {
       expect(mockClient.files.listDirectoryContentsIter).not.toHaveBeenCalled();
     });
 
-    // SP-marked policy user keeps a `usersOnly` policy failing closed.
     test("asUser in development with no identity headers returns SP-marked policy user; SDK runs as SP", async () => {
       process.env.NODE_ENV = "development";
       const policySpy = vi.fn().mockReturnValue(true);
@@ -3788,7 +3787,6 @@ describe("FilesPlugin", () => {
       );
 
       const handler = getRouteHandler(plugin, "get", "/list");
-      // No identity headers, so `_extractOboUser` takes the dev fallback.
       await handler(mockReq("obo_vol", {}), mockRes());
 
       // Span must NOT be tagged on-behalf-of-user when no user context was
