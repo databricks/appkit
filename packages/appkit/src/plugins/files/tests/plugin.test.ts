@@ -2122,8 +2122,6 @@ describe("FilesPlugin", () => {
     });
 
     test("OBO volume + x-forwarded-user + missing token + NODE_ENV === 'development' → 401, no SDK call", async () => {
-      // A proxy that authenticated the user but forwarded no token (the App
-      // Builder preview behind the Apps Gateway) must not get SP access.
       process.env.NODE_ENV = "development";
       const policySpy = vi.fn().mockReturnValue(true);
       const plugin = new FilesPlugin({
@@ -3450,13 +3448,6 @@ describe("FilesPlugin", () => {
       }
     });
 
-    /**
-     * Dev mode with only `x-forwarded-user`: a trusted proxy (the App Builder
-     * preview behind the Apps Gateway) authenticated the user and chose not
-     * to forward a token. Falling back to the SP here would let the preview
-     * read data the published app cannot, so development throws as
-     * production does.
-     */
     test("asUser in development with x-forwarded-user but no x-forwarded-access-token throws AuthenticationError; no SDK call", () => {
       process.env.NODE_ENV = "development";
       const plugin = new FilesPlugin(VOLUMES_CONFIG);
@@ -3472,12 +3463,7 @@ describe("FilesPlugin", () => {
       expect(mockClient.files.listDirectoryContentsIter).not.toHaveBeenCalled();
     });
 
-    /**
-     * Dev mode with no identity headers (local dev without a proxy, `curl
-     * localhost`) keeps the SP fallback. The policy user is marked
-     * `isServicePrincipal: true` so a `usersOnly` policy that gates on
-     * `!user.isServicePrincipal` still fails closed.
-     */
+    // SP-marked policy user keeps a `usersOnly` policy failing closed.
     test("asUser in development with no identity headers returns SP-marked policy user; SDK runs as SP", async () => {
       process.env.NODE_ENV = "development";
       const policySpy = vi.fn().mockReturnValue(true);

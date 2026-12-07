@@ -167,8 +167,7 @@ export class FilesPlugin extends Plugin implements ToolProvider {
    * gates on `!user.isServicePrincipal` cannot be tricked. The matching SDK
    * execution path also falls through to the SP client (no
    * `runInCallerContext` wrap), so the policy user and the SDK identity stay
-   * aligned. With `x-forwarded-user` but no token, a proxy chose not to
-   * forward one, so development throws as production does.
+   * aligned. With `x-forwarded-user` and no token, development throws too.
    */
   private _extractUser(req: express.Request): FilePolicyUser {
     const userId = req.header("x-forwarded-user")?.trim();
@@ -201,8 +200,7 @@ export class FilesPlugin extends Plugin implements ToolProvider {
    * - In development (`NODE_ENV === "development"`), when the request also
    *   has no `x-forwarded-user`, we emit a single warning and fall back to the
    *   service principal identity so local testing without a reverse proxy
-   *   continues to work. With `x-forwarded-user`, a proxy chose not to forward
-   *   a token, so development throws as production does.
+   *   continues to work. With `x-forwarded-user`, development throws too.
    */
   private _extractOboUser(req: express.Request): FilePolicyUser {
     const token = req.header("x-forwarded-access-token")?.trim();

@@ -26,10 +26,6 @@ describe("createRequestScope in development", () => {
     manager.disable();
   });
 
-  // The App Builder preview runs in development behind the Apps Gateway, which
-  // sends x-forwarded-user and withholds the token when the app may not act as
-  // the user. Falling back to the service principal there would let the
-  // preview do what the published app cannot.
   test("x-forwarded-user without a token throws the production error", () => {
     const req = createMockRequest({
       headers: { "x-forwarded-user": "alice@example.com" },
