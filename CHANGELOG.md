@@ -248,6 +248,15 @@ All notable changes to this project will be documented in this file.
 
 # Changelog
 
+# Changelog
+
+## [0.107.3](https://github.com/databricks/appkit/compare/v0.107.2...v0.107.3) (2026-12-08)
+
+### appkit
+
+* **appkit:** skip dev sp fallback when a proxy forwarded a user ([#775](https://github.com/databricks/appkit/issues/775)) ([0ca42fe](https://github.com/databricks/appkit/commit/0ca42fee3920728f564a851f16025c7edf1d0169))
+
+
 ## [0.107.2](https://github.com/databricks/appkit/compare/v0.107.1...v0.107.2) (2026-12-07)
 
 ### appkit-ui
