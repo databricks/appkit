@@ -240,6 +240,55 @@ All notable changes to this project will be documented in this file.
 
 # Changelog
 
+# Changelog
+
+# Changelog
+
+# Changelog
+
+# Changelog
+
+# Changelog
+
+## [0.107.3](https://github.com/databricks/appkit/compare/v0.107.2...v0.107.3) (2026-12-08)
+
+### appkit
+
+* **appkit:** skip dev sp fallback when a proxy forwarded a user ([#775](https://github.com/databricks/appkit/issues/775)) ([0ca42fe](https://github.com/databricks/appkit/commit/0ca42fee3920728f564a851f16025c7edf1d0169))
+
+
+## [0.107.2](https://github.com/databricks/appkit/compare/v0.107.1...v0.107.2) (2026-12-07)
+
+### appkit-ui
+
+* **appkit-ui:** chart and DataTable correctness, layout and API fixes ([#754](https://github.com/databricks/appkit/issues/754)) ([d369c4a](https://github.com/databricks/appkit/commit/d369c4a2902ff4348db829bf05f9f7d9a0f0988b))
+
+
+## [0.107.1](https://github.com/databricks/appkit/compare/v0.107.0...v0.107.1) (2026-12-04)
+
+### appkit
+
+* **appkit:** stream a multi-chunk arrow result as one ipc stream ([#768](https://github.com/databricks/appkit/issues/768)) ([d63858f](https://github.com/databricks/appkit/commit/d63858ff82ac94f550c54b21c50a32dd7f7302b6))
+
+
+## [0.107.0](https://github.com/databricks/appkit/compare/v0.106.1...v0.107.0) (2026-12-04)
+
+### appkit-ui
+
+* **appkit-ui:** add KpiCard component ([#759](https://github.com/databricks/appkit/issues/759)) ([9088ad8](https://github.com/databricks/appkit/commit/9088ad8fff0371aa69383119bf4e7f04fe485f88))
+
+
+## [0.106.1](https://github.com/databricks/appkit/compare/v0.106.0...v0.106.1) (2026-12-04)
+
+### appkit
+
+* **appkit:** regenerate query types when a query file is added or deleted ([#765](https://github.com/databricks/appkit/issues/765)) ([7503207](https://github.com/databricks/appkit/commit/750320794a57a1b96e99add275cda32b1be018f1))
+
+### appkit-ui
+
+* **appkit-ui:** cover number-like string categories by chart type ([#766](https://github.com/databricks/appkit/issues/766)) ([6acf71f](https://github.com/databricks/appkit/commit/6acf71f4d18650e0fc48bf08957cd60c1496f258))
+
+
 ## [0.106.0](https://github.com/databricks/appkit/compare/v0.105.0...v0.106.0) (2026-11-26)
 
 ### appkit

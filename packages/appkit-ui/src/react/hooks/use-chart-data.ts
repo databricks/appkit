@@ -1,7 +1,17 @@
 import type { Table } from "apache-arrow";
 import { useMemo } from "react";
 
-import type { ChartData, DataFormat } from "../charts/types";
+import { arrowRowsToObjects } from "@/js";
+
+import type {
+  ChartData,
+  ChartDefaults,
+  ChartRow,
+  ChartTransformer,
+  DataFormat,
+  LegacyChartTransformer,
+} from "../charts/types";
+import { isArrowTable } from "../charts/types";
 import type { WarehouseStatus } from "./types";
 import { useAnalyticsQuery } from "./use-analytics-query";
 
@@ -25,8 +35,10 @@ export interface UseChartDataOptions {
    * @default "auto"
    */
   format?: DataFormat;
-  /** Transform data after fetching */
-  transformer?: <T>(data: T) => T;
+  /** Opt into v3 defaults, including rows as transformer input for Arrow results. */
+  defaults?: ChartDefaults;
+  /** Transform the raw result; with v3, Arrow results are converted to rows. LegacyChartTransformer is deprecated. */
+  transformer?: ChartTransformer | LegacyChartTransformer;
 }
 
 export interface UseChartDataResult {
@@ -112,7 +124,13 @@ function resolveFormat(
  * ```
  */
 export function useChartData(options: UseChartDataOptions): UseChartDataResult {
-  const { queryKey, parameters, format = "auto", transformer } = options;
+  const {
+    queryKey,
+    parameters,
+    format = "auto",
+    defaults,
+    transformer,
+  } = options;
 
   // Resolve the format to use
   const resolvedFormat = useMemo(
@@ -133,22 +151,39 @@ export function useChartData(options: UseChartDataOptions): UseChartDataResult {
     format: resolvedFormat,
   });
 
-  // Process and transform data
+  // Convert Arrow once per result even when an inline transformer changes.
+  const hasTransformer = transformer !== undefined;
+  const transformerRows = useMemo((): ChartRow[] | null => {
+    // useAnalyticsQuery types its result as unknown; it is rows or a Table.
+    const data = rawData as ChartData | null;
+    if (!data || !hasTransformer || defaults !== "v3") return null;
+    if (!isArrowTable(data)) return data;
+    try {
+      return arrowRowsToObjects(data);
+    } catch (err) {
+      console.error("[useChartData] Could not read Arrow rows:", err);
+      return null;
+    }
+  }, [rawData, hasTransformer, defaults]);
+
   const processedData = useMemo(() => {
     if (!rawData) return null;
 
-    // Apply transformer if provided
-    if (transformer) {
-      try {
-        return transformer(rawData);
-      } catch (err) {
-        console.error("[useChartData] Transformer error:", err);
-        return rawData;
+    try {
+      if (transformer) {
+        if (defaults === "v3") {
+          return transformerRows ? transformer(transformerRows) : rawData;
+        }
+        // The single prop accepts both callback signatures; legacy input may be a Table.
+        return Reflect.apply(transformer, undefined, [rawData]);
       }
+    } catch (err) {
+      console.error("[useChartData] Transformer error:", err);
+      return rawData;
     }
 
     return rawData;
-  }, [rawData, transformer]);
+  }, [rawData, transformer, transformerRows, defaults]);
 
   // Determine if data is empty
   const isEmpty = useMemo(() => {

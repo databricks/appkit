@@ -1,4 +1,4 @@
-import type { ChartClickDatum } from "./types";
+import type { ChartClickDatum, ChartValue } from "./types";
 
 // ============================================================================
 // Chart Utility Functions
@@ -12,6 +12,14 @@ import type { ChartClickDatum } from "./types";
 export function toChartValue(value: unknown): string | number {
   if (value === null || value === undefined) {
     return 0;
+  }
+  return toChartValueOrNull(value) ?? 0;
+}
+
+/** Like {@link toChartValue}, but keeps `null` and `undefined` as `null`. */
+function toChartValueOrNull(value: unknown): ChartValue {
+  if (value === null || value === undefined) {
+    return null;
   }
   if (typeof value === "bigint") {
     return Number(value);
@@ -28,9 +36,11 @@ export function toChartValue(value: unknown): string | number {
 /**
  * Converts an array of values to chart-compatible types.
  */
-export function toChartArray(data: unknown[]): (string | number)[] {
+export function toChartArray(data: unknown[], keepNulls: boolean): ChartValue[];
+export function toChartArray(data: unknown[]): (string | number)[];
+export function toChartArray(data: unknown[], keepNulls = false): ChartValue[] {
   if (data.length === 0) return [];
-  return data.map(toChartValue);
+  return data.map(keepNulls ? toChartValueOrNull : toChartValue);
 }
 
 export { formatLabel } from "@/js";
@@ -67,9 +77,22 @@ export function truncateLabel(value: string, maxLength = 15): string {
 export function createTimeSeriesData(
   xData: (string | number)[],
   yData: (string | number)[],
-): [string | number, string | number][] {
+): [string | number, string | number][];
+export function createTimeSeriesData<T extends ChartValue>(
+  xData: (string | number)[],
+  yData: T[],
+): [string | number, T][];
+// TypeScript's Parameters/ReturnType use the last overload.
+export function createTimeSeriesData(
+  xData: (string | number)[],
+  yData: (string | number)[],
+): [string | number, string | number][];
+export function createTimeSeriesData(
+  xData: (string | number)[],
+  yData: ChartValue[],
+): [string | number, ChartValue][] {
   const len = xData.length;
-  const result: [string | number, string | number][] = new Array(len);
+  const result: [string | number, ChartValue][] = new Array(len);
   for (let i = 0; i < len; i++) {
     result[i] = [xData[i], yData[i]];
   }
@@ -82,11 +105,11 @@ export function createTimeSeriesData(
  */
 export function sortNumericAscending(
   xData: (string | number)[],
-  yDataMap: Record<string, (string | number)[]>,
+  yDataMap: Record<string, ChartValue[]>,
   yFields: string[],
 ): {
   xData: (string | number)[];
-  yDataMap: Record<string, (string | number)[]>;
+  yDataMap: Record<string, ChartValue[]>;
 } {
   if (xData.length <= 1) {
     return { xData, yDataMap };
@@ -96,7 +119,7 @@ export function sortNumericAscending(
   indices.sort((a, b) => Number(xData[a]) - Number(xData[b]));
 
   const sortedXData = indices.map((i) => Number(xData[i]));
-  const sortedYDataMap: Record<string, (string | number)[]> = {};
+  const sortedYDataMap: Record<string, ChartValue[]> = {};
   for (const key of yFields) {
     const original = yDataMap[key];
     sortedYDataMap[key] = indices.map((i) => original[i]);
@@ -307,6 +330,45 @@ export function mapToDatum(
 }
 
 const DATE_STRING_PATTERN = /^\d{4}-\d{2}-\d{2}(?:$|[T\s])/;
+const DATE_ONLY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+/** A timestamp with no zone, e.g. Spark's default `2026-01-01 10:00:00.123456`. */
+const ZONELESS_TIMESTAMP_PATTERN =
+  /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?$/;
+
+/** True when every value is a DATE string (`YYYY-MM-DD`, no time). */
+export function isDateOnlyColumn(values: readonly unknown[]): boolean {
+  let present = 0;
+  for (const value of values) {
+    if (value === null || value === undefined || value === "") continue;
+    if (typeof value !== "string" || !DATE_ONLY_PATTERN.test(value)) {
+      return false;
+    }
+    present++;
+  }
+  return present > 0;
+}
+
+/**
+ * Formats a timestamp for a category-axis label: the date, plus `HH:mm` when
+ * the data has a time of day.
+ */
+export function formatTimeLabel(timestamp: number, dateOnly: boolean): string {
+  const day = formatLocalDate(timestamp);
+  if (dateOnly) return day;
+  const d = new Date(timestamp);
+  if (d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() === 0) {
+    return day;
+  }
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${day} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** Formats a timestamp as a local calendar date, `YYYY-MM-DD`. */
+export function formatLocalDate(timestamp: number): string {
+  const d = new Date(timestamp);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
 
 /**
  * Converts a value to a number that can be compared chronologically, or null
@@ -322,6 +384,35 @@ export function toChronologicalValue(value: unknown): number | null {
 
   if (typeof value !== "string") return null;
   if (!DATE_STRING_PATTERN.test(value)) return null;
+
+  // A DATE value has no time zone: it is the same calendar day for every
+  // viewer. `Date.parse("2026-01-01")` reads it as UTC midnight, which is the
+  // previous evening west of UTC, so build it as local midnight instead.
+  const dateOnly = DATE_ONLY_PATTERN.exec(value);
+  if (dateOnly) {
+    const [, y, m, d] = dateOnly;
+    const local = new Date(Number(y), Number(m) - 1, Number(d));
+    return local.getMonth() === Number(m) - 1 ? local.getTime() : null;
+  }
+
+  // A timestamp with no zone is a wall-clock time, read the same way as a
+  // DATE: in the viewer's zone, so DATE and DATE_TRUNC columns line up and the
+  // value renders the same for every viewer. Only a value with `Z` or an
+  // offset is an absolute instant.
+  const zoneless = ZONELESS_TIMESTAMP_PATTERN.exec(value);
+  if (zoneless) {
+    const [, y, m, d, hh, mm, ss = "0", frac = "0"] = zoneless;
+    const local = new Date(
+      Number(y),
+      Number(m) - 1,
+      Number(d),
+      Number(hh),
+      Number(mm),
+      Number(ss),
+      Number(frac.slice(0, 3).padEnd(3, "0")),
+    );
+    return local.getMonth() === Number(m) - 1 ? local.getTime() : null;
+  }
 
   // Spark JSON_ARRAY timestamps commonly use a space between the date and
   // time. Normalize that separator to the ISO form before parsing.
@@ -341,6 +432,31 @@ export function sortTimeSeriesAscending(
 ): {
   xData: (string | number)[];
   yDataMap: Record<string, (string | number)[]>;
+};
+export function sortTimeSeriesAscending<T extends ChartValue>(
+  xData: (string | number)[],
+  yDataMap: Record<string, T[]>,
+  yFields: string[],
+): {
+  xData: (string | number)[];
+  yDataMap: Record<string, T[]>;
+};
+// TypeScript's Parameters/ReturnType use the last overload.
+export function sortTimeSeriesAscending(
+  xData: (string | number)[],
+  yDataMap: Record<string, (string | number)[]>,
+  yFields: string[],
+): {
+  xData: (string | number)[];
+  yDataMap: Record<string, (string | number)[]>;
+};
+export function sortTimeSeriesAscending(
+  xData: (string | number)[],
+  yDataMap: Record<string, ChartValue[]>,
+  yFields: string[],
+): {
+  xData: (string | number)[];
+  yDataMap: Record<string, ChartValue[]>;
 } {
   if (xData.length <= 1) {
     return { xData, yDataMap };
@@ -362,7 +478,7 @@ export function sortTimeSeriesAscending(
   }
 
   const sortedXData = indices.map((i) => xData[i]);
-  const sortedYDataMap: Record<string, (string | number)[]> = {
+  const sortedYDataMap: Record<string, ChartValue[]> = {
     ...yDataMap,
   };
   for (const key of yFields) {
@@ -372,3 +488,68 @@ export function sortTimeSeriesAscending(
 
   return { xData: sortedXData, yDataMap: sortedYDataMap };
 }
+
+const compactNumber = new Intl.NumberFormat(undefined, {
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
+const fullNumber = new Intl.NumberFormat(undefined, {
+  maximumFractionDigits: 2,
+});
+/** Three significant digits, for values between -1 and 1 ("0.012", "0.018"). */
+const fullSmallNumber = new Intl.NumberFormat(undefined, {
+  maximumSignificantDigits: 3,
+});
+
+function formatNumberWith(format: Intl.NumberFormat) {
+  return (value: string | number): string => {
+    const n = typeof value === "number" ? value : Number(value);
+    return value !== "" && Number.isFinite(n)
+      ? format.format(n)
+      : String(value);
+  };
+}
+
+const labelNumber = new Intl.NumberFormat(undefined, {
+  notation: "compact",
+  maximumSignificantDigits: 3,
+});
+
+/**
+ * `defaults="v3"` value labels (`showValues`): compact with three significant
+ * digits ("1.25M", "82.8K", "0.25"). Ticks round to one decimal, which made
+ * 1,249,000 and 1,250,000 read "1.2M" and "1.3M" and 0.25 read "0.3".
+ */
+export const formatLabelNumber = formatNumberWith(labelNumber);
+
+/** Two significant digits, for values between -1 and 1 ("0.012", "0.04"). */
+const smallNumber = new Intl.NumberFormat(undefined, {
+  maximumSignificantDigits: 2,
+});
+
+/**
+ * `defaults="v3"` axis ticks: compact numbers ("18M", "2.5K"). A nonzero value
+ * between -1 and 1 keeps two significant digits ("0.012") instead of rounding
+ * to "0" at one decimal.
+ */
+export const formatCompactNumber = (value: string | number): string => {
+  const n = typeof value === "number" ? value : Number(value);
+  if (value !== "" && Number.isFinite(n) && n !== 0 && Math.abs(n) < 1) {
+    return smallNumber.format(n);
+  }
+  return formatNumberWith(compactNumber)(value);
+};
+
+/**
+ * `defaults="v3"` tooltips: the full value with grouping ("15,234,567.89"),
+ * two decimals. A nonzero
+ * value between -1 and 1 keeps three significant digits, so 0.012 is not
+ * "0.01".
+ */
+export const formatFullNumber = (value: string | number): string => {
+  const n = typeof value === "number" ? value : Number(value);
+  if (value !== "" && Number.isFinite(n) && n !== 0 && Math.abs(n) < 1) {
+    return fullSmallNumber.format(n);
+  }
+  return formatNumberWith(fullNumber)(value);
+};
