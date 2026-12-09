@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { parseAst, transformWithOxc } from "vite";
+import * as vite from "vite";
 import { describe, expect, test } from "vitest";
 
 import {
@@ -12,9 +12,36 @@ import {
   renderablePartial,
 } from "../stream";
 
+// Standard Vite exposes transformWithEsbuild; the rolldown fork exposes
+// transformWithOxc. Mirror vite-plugin.ts's feature-detect so both work.
+type OxcTransform = (
+  code: string,
+  file: string,
+  opts: object,
+) => Promise<{ code: string }>;
+const transformTsx = (
+  code: string,
+  file: string,
+): Promise<{ code: string }> => {
+  const v = vite as unknown as {
+    transformWithOxc?: OxcTransform;
+    transformWithEsbuild: (
+      code: string,
+      file: string,
+      opts: object,
+    ) => Promise<{ code: string }>;
+  };
+  return v.transformWithOxc
+    ? v.transformWithOxc(code, file, {
+        lang: "tsx",
+        jsx: { runtime: "automatic" },
+      })
+    : v.transformWithEsbuild(code, file, { loader: "tsx", jsx: "automatic" });
+};
+
 const parses = async (code: string) => {
   try {
-    await transformWithOxc(code, "page.tsx", { lang: "tsx" });
+    await transformTsx(code, "page.tsx");
     return true;
   } catch {
     return false;
@@ -151,11 +178,8 @@ describe("importsMock", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "design-mock-"));
   fs.writeFileSync(path.join(dir, "tsconfig.json"), "{}");
   const usesMock = async (code: string) => {
-    const js = await transformWithOxc(code, path.join(dir, "page.tsx"), {
-      lang: "tsx",
-      jsx: { runtime: "automatic" },
-    });
-    return importsMock(parseAst(js.code));
+    const js = await transformTsx(code, path.join(dir, "page.tsx"));
+    return importsMock(vite.parseAst(js.code));
   };
 
   test("a value import, re-export, bare or dynamic import of the mock counts", async () => {

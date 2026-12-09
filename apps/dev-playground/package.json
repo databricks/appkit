@@ -43,9 +43,9 @@
     "dotenv": "16.6.1",
     "tsdown": "0.23.1",
     "tsx": "4.20.6",
-    "vite": "npm:rolldown-vite@7.1.14"
+    "vite": "7.3.8"
   },
   "overrides": {
-    "vite": "npm:rolldown-vite@7.1.14"
+    "vite": "7.3.8"
   }
 }

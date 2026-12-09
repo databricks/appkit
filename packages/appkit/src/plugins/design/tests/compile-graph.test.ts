@@ -59,7 +59,8 @@ describe("compileGraph on a real Vite server", () => {
     const error = await compileGraph(s, INDEX);
     // Names the broken module, not just the parser message.
     expect(error).toMatch(/Bad\.tsx/);
-    expect(error).toMatch(/Unexpected/);
+    // Parser wording differs: oxc says "Unexpected", esbuild (standard Vite) "Expected".
+    expect(error).toMatch(/Unexpected|Expected/);
   });
 
   test("an unresolvable import in an imported module is reported", async () => {
@@ -124,7 +125,9 @@ describe("compileGraph on a real Vite server", () => {
     );
     const status = JSON.parse(body);
     expect(status).toMatchObject({ compiled: false, waitingFor: "compile" });
-    expect(String(status.compileError)).toMatch(/Bad\.tsx.*Unexpected/);
+    expect(String(status.compileError)).toMatch(
+      /Bad\.tsx.*(Unexpected|Expected)/,
+    );
   });
 
   test("an app's react-router 7 is found when Vite serves its pre-bundled copy", async () => {
