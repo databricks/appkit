@@ -175,11 +175,13 @@ session branch. A session branch name includes a hash of the user who created
 it, so a `.env` copied from another developer does not make their session branch
 yours.
 
-With `NODE_ENV=development`, the server gives `.env` precedence for the database
-target only when its `LAKEBASE_ENDPOINT` has an AppKit dev or session branch
-name. The keys are `LAKEBASE_PROJECT`, `LAKEBASE_ENDPOINT`, `PGHOST`, `PGDATABASE`,
-`PGUSER`, `PGPORT`, `PGSSLMODE` and `APPKIT_DB_SESSION`. Auth selectors and all
-other settings keep normal shell-over-file precedence, as in the CLI. A missing,
+The development server and `appkit db` both select a working target from `.env`
+when `LAKEBASE_ENDPOINT` names an AppKit dev or session branch. Set `PGHOST`,
+`PGDATABASE` and `PGUSER` in the same file: missing values never come from an
+attached database. The endpoint determines the project, the port defaults to
+5432, and the connection requires certificate-verified TLS (`PGSSLMODE=require`).
+The CLI also uses this rule when `NODE_ENV` is unset. Workspace credentials and
+other settings keep normal shell-over-file precedence. A missing,
 malformed or non-development endpoint does not enable this exception, and
 production processes always keep the platform's values.
 

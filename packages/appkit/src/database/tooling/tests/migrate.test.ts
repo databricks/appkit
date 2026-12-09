@@ -378,6 +378,8 @@ describe("runMigrate", () => {
       "Another session held a lock on a table this migration changes for over 5s, 3 times. Deploy again once the long-running query or transaction finishes.",
     ],
     ["57014", undefined],
+    ["40P01", undefined],
+    ["40001", undefined],
   ])(
     "when the migration this run wrote fails with SQLSTATE %s, neither schema.ts nor the data is at fault, so it stays",
     async (code, hint) => {

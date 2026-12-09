@@ -47,11 +47,16 @@ afterEach(() => {
   }
 });
 
-function loadServer(mode: string, endpoint: string | undefined) {
+function loadTarget(
+  mode: string,
+  endpoint: string | undefined,
+  { cli = false, host = localTarget.PGHOST } = {},
+) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "appkit-server-env-"));
   roots.push(root);
   const local = {
     ...localTarget,
+    PGHOST: host,
     ...(endpoint === undefined ? {} : { LAKEBASE_ENDPOINT: endpoint }),
     DATABRICKS_CONFIG_PROFILE: "file-profile",
     DATABRICKS_HOST: "https://file-workspace.example.com",
@@ -77,7 +82,9 @@ function loadServer(mode: string, endpoint: string | undefined) {
       tsx,
       "--input-type=module",
       "-e",
-      `await import(${JSON.stringify(server)}); console.log(JSON.stringify(Object.fromEntries(${JSON.stringify(keys)}.map(key => [key, process.env[key]]))));`,
+      cli
+        ? `const {createDbContext} = await import(${JSON.stringify(fileURLToPath(new URL("../../../database/tooling/context.ts", import.meta.url)))}); const {env} = createDbContext(); console.log(JSON.stringify(Object.fromEntries(${JSON.stringify(keys)}.map(key => [key, env[key]]))));`
+        : `await import(${JSON.stringify(server)}); console.log(JSON.stringify(Object.fromEntries(${JSON.stringify(keys)}.map(key => [key, process.env[key]]))));`,
     ],
     {
       cwd: root,
@@ -91,12 +98,26 @@ function loadServer(mode: string, endpoint: string | undefined) {
 test.each([sessionEndpoint, devEndpoint])(
   "development overrides only the database target for %s",
   (endpoint) => {
-    expect(loadServer("development", endpoint)).toEqual({
+    const expected = {
       ...inherited,
       ...localTarget,
       LAKEBASE_ENDPOINT: endpoint,
+      PGSSLMODE: "require",
       FILE_ONLY_SETTING: "from-file",
-    });
+    };
+    expect(loadTarget("development", endpoint)).toEqual(expected);
+    expect(loadTarget("development", endpoint, { cli: true })).toMatchObject(
+      expected,
+    );
+  },
+);
+
+test.each([false, true])(
+  "refuses a working target without its own host (CLI: %s)",
+  (cli) => {
+    expect(() =>
+      loadTarget("development", devEndpoint, { cli, host: "" }),
+    ).toThrow(/PGHOST/);
   },
 );
 
@@ -109,7 +130,7 @@ test.each([
   ["development", "projects/p/branches/session-a1b2c3-abc123"],
   ["development", undefined],
 ])("%s preserves inherited values for endpoint %s", (mode, endpoint) => {
-  expect(loadServer(mode, endpoint)).toEqual({
+  expect(loadTarget(mode, endpoint)).toEqual({
     ...inherited,
     FILE_ONLY_SETTING: "from-file",
   });

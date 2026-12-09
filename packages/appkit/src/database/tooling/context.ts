@@ -8,6 +8,7 @@ import {
   createWorkspaceClient,
   type WorkspaceRequest,
 } from "../../workspace-client";
+import { loadDatabaseEnv } from "../local-env";
 import { currentIdentity } from "./identity";
 import { LakebaseApi, type LakebaseEndpoint } from "./lakebase-api";
 
@@ -36,7 +37,12 @@ export function createDbContext(
   options: { root?: string; env?: NodeJS.ProcessEnv } = {},
 ): DbContext {
   const root = options.root ?? process.cwd();
-  const env = options.env ?? process.env;
+  const env = options.env ?? { ...process.env };
+  loadDatabaseEnv(
+    root,
+    env,
+    env.NODE_ENV === undefined || env.NODE_ENV === "development",
+  );
   let client: ToolingWorkspaceClient | undefined;
   let api: LakebaseApi | undefined;
   const ctx: DbContext = {

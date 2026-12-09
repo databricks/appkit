@@ -96,11 +96,13 @@ class UnappliedMigrationError extends Error implements MigrationWarnings {
   }
 }
 
-/**
- * SQLSTATEs where another session or a cancel, not the migration, made it fail:
- * lock_not_available and query_canceled. The same migration can apply later.
- */
-const RETRYABLE_AS_WRITTEN: ReadonlySet<string> = new Set(["55P03", "57014"]);
+// Lock contention, cancellation, deadlock and serialization failure do not invalidate the generated SQL.
+const RETRYABLE_AS_WRITTEN: ReadonlySet<string> = new Set([
+  "55P03",
+  "57014",
+  "40P01",
+  "40001",
+]);
 
 class TablesLeftInPublicError extends Error {
   constructor(reason: string) {
