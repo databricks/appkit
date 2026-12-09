@@ -63,7 +63,11 @@ export function readJsonFile<T>(file: string): T {
 
 export function parseJournal(json: unknown, nameInError: string): Journal {
   const parsed = json as Partial<Journal> | null;
-  if (parsed?.dialect !== "postgresql" || !Array.isArray(parsed.entries)) {
+  if (
+    parsed?.version !== "7" ||
+    parsed.dialect !== "postgresql" ||
+    !Array.isArray(parsed.entries)
+  ) {
     throw new MigrationFilesError(
       `${nameInError} is not a drizzle-kit PostgreSQL migration journal`,
     );

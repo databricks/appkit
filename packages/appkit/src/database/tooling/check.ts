@@ -63,7 +63,25 @@ const snapshotShape = z.object({
   dialect: z.literal("postgresql"),
   id: z.string(),
   prevId: z.string(),
-  tables: z.record(z.string(), z.unknown()),
+  tables: z.record(
+    z.string(),
+    z.object({
+      name: z.string(),
+      schema: z.string(),
+      columns: z.record(
+        z.string(),
+        z.object({
+          name: z.string(),
+          type: z.string(),
+          primaryKey: z.boolean(),
+          notNull: z.boolean(),
+        }),
+      ),
+      indexes: z.record(z.string(), z.object({})),
+      foreignKeys: z.record(z.string(), z.object({})),
+      compositePrimaryKeys: z.record(z.string(), z.object({})),
+    }),
+  ),
   enums: z.record(z.string(), z.unknown()),
   schemas: z.record(z.string(), z.unknown()),
 });

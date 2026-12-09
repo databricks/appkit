@@ -366,6 +366,17 @@ describe("runCheck", () => {
     ["only its id and prevId", ({ id, prevId }) => ({ id, prevId })],
     ["version 6", (snapshot) => ({ ...snapshot, version: "6" })],
     ["tables as a list", (snapshot) => ({ ...snapshot, tables: [] })],
+    [
+      "a null table",
+      (snapshot) => ({ ...snapshot, tables: { "app.notes": null } }),
+    ],
+    [
+      "a table without columns",
+      (snapshot) => ({
+        ...snapshot,
+        tables: { "app.notes": { name: "notes", schema: "app" } },
+      }),
+    ],
   ];
   test.each(gutted)(
     "an earlier snapshot with %s fails as not drizzle-kit's",

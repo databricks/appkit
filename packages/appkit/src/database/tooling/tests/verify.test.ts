@@ -881,6 +881,30 @@ describe("runVerify --deployed", () => {
     });
   });
 
+  test.each([
+    ["6", "7"],
+    ["7", "6"],
+  ])(
+    "does not verify journal version %s with entry version %s",
+    async (version, entryVersion) => {
+      const migrations = [{ tag: "0000_migration", when: 1000 }];
+      const deployedJournal = JSON.stringify({
+        version,
+        dialect: "postgresql",
+        entries: [
+          {
+            ...migrations[0],
+            idx: 0,
+            version: entryVersion,
+            breakpoints: true,
+          },
+        ],
+      });
+      const { ctx } = deployedApp({ migrations, deployedJournal });
+      expect(await runVerify(ctx, DEPLOYED)).toMatchObject({ ok: false });
+    },
+  );
+
   test("the same tag with other SQL, or with another journal entry, in the deployment fails it", async () => {
     const migrations = [
       { tag: "0000_migration", when: 1000 },

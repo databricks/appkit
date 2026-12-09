@@ -373,6 +373,7 @@ async function readDeployedMigrations(
         if (!found) return "missing";
         if (
           (sameTags && deployed[index]?.tag !== entry.tag) ||
+          found.version !== entry.version ||
           found.idx !== entry.idx ||
           found.when !== entry.when ||
           found.breakpoints !== entry.breakpoints
