@@ -43,9 +43,9 @@
     "shiki": "3.15.0",
     "tailwindcss": "4.1.17",
     "typescript": "7.0.2",
-    "vite": "npm:rolldown-vite@7.1.14"
+    "vite": "7.3.8"
   },
   "overrides": {
-    "vite": "npm:rolldown-vite@7.1.14"
+    "vite": "7.3.8"
   }
 }

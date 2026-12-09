@@ -309,9 +309,9 @@ Databricks Services (SQL Warehouse, APIs)
 - **npm dependencies external** - Keeps bundle size small
 - **Generates .d.ts** - Type definitions with proper resolution
 
-### Frontend: Vite (rolldown-vite fork)
+### Frontend: Vite
 
-The frontend uses `rolldown-vite@7.1.14`, a performance-optimized Vite fork.
+The frontend uses standard `vite@7.3.8`.
 
 **Key plugins:**
 - `@vitejs/plugin-react` - React Fast Refresh

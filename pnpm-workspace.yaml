@@ -11,6 +11,7 @@ overrides:
   protobufjs@<7.6.2: 7.6.2
   qs@<6.16.2: 6.16.2
   size-sensor: 1.0.3
+  vite: 7.3.8
 allowBuilds:
   '@appthreat/sqlite3': true
   autoevals: false
