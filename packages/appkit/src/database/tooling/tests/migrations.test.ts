@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { generateMigration } from "drizzle-kit/api";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
@@ -26,6 +27,11 @@ import {
   generateMigrationFiles,
   MigrationRenameAmbiguityError,
 } from "../migrations";
+
+vi.mock("drizzle-kit/api", async (importOriginal) => {
+  const kit = await importOriginal<typeof import("drizzle-kit/api")>();
+  return { ...kit, generateMigration: vi.fn(kit.generateMigration) };
+});
 
 const folders: string[] = [];
 
@@ -137,6 +143,81 @@ describe("generateMigrationFiles", () => {
     );
     expect(Object.keys(snapshot.tables)).toEqual(["app.authors", "app.posts"]);
     expect(snapshot.prevId).toBe("00000000-0000-0000-0000-000000000000");
+  });
+
+  async function expectRefusal(
+    folder: string,
+    schema: Parameters<typeof generate>[0]["schema"],
+    reason: RegExp,
+  ) {
+    const contents = () =>
+      listFiles(folder).map((name) => [
+        name,
+        fs.readFileSync(path.join(folder, name), "utf8"),
+      ]);
+    const before = contents();
+    const emitter = vi.mocked(generateMigration);
+    const count = emitter.mock.calls.length;
+    await emitter.withImplementation(
+      async () => {
+        throw new Error("unexpected call to SQL generator");
+      },
+      async () => {
+        await expect(
+          generate({ folder, schema, interactive: false }),
+        ).rejects.toThrow(reason);
+      },
+    );
+    expect(emitter.mock.calls).toHaveLength(count);
+    expect(contents()).toEqual(before);
+  }
+
+  test.each([
+    ["schema", { schema: 'team "A"' }],
+    ["table", { table: 'notes "A"' }],
+    ["column", { column: 'title "A"' }],
+    ["enum", { enum: 'status "A"' }],
+    ["enum label", { label: "editor's pick" }],
+  ] as const)(
+    "refuses an unsupported %s before requesting SQL or writing files",
+    async (_kind, change) => {
+      const names = {
+        schema: "app",
+        table: "notes",
+        column: "status",
+        enum: "note_status",
+        label: "published",
+        ...change,
+      };
+      const schema = defineSchema(
+        ({ table }) => ({
+          [names.table]: table(names.table, {
+            id: id(),
+            [names.column]: enumColumn(names.enum, [names.label]),
+          }),
+        }),
+        { schemaName: names.schema },
+      );
+      await expectRefusal(
+        tempFolder(),
+        schema,
+        /Cannot generate migration SQL from the current schema/,
+      );
+    },
+  );
+
+  test("checks the previous snapshot and leaves committed history byte-for-byte intact", async () => {
+    const folder = tempFolder();
+    await generate({ folder, schema: blog(), interactive: false });
+    const file = path.join(folder, "meta/0000_snapshot.json");
+    const snapshot = JSON.parse(fs.readFileSync(file, "utf8"));
+    snapshot.enums["app.author_role"].values.push("editor's pick");
+    fs.writeFileSync(file, JSON.stringify(snapshot));
+    await expectRefusal(
+      folder,
+      blog(),
+      /Cannot generate migration SQL from the previous snapshot.*editor's pick/,
+    );
   });
 
   test("returns null and writes nothing when the schema matches the latest snapshot", async () => {

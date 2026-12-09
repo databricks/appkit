@@ -149,6 +149,12 @@ committed snapshot. When they differ, it writes
 `shared/appkit-types/database-operations.d.ts`, then applies pending migrations
 to the branch `.env` names. Commit the migrations with `schema.ts`.
 
+Migration generation refuses identifiers containing a double quote (`"`) and
+PostgreSQL enum labels containing an apostrophe (`'`). drizzle-kit 0.31.10
+does not quote them consistently. The check covers the current schema and the
+previous snapshot, including names that a migration would remove. On refusal,
+AppKit names the incompatible entry and leaves the migration history unchanged.
+
 ### Warnings about a generated migration
 
 `migrate` prints a warning for each of two classes of statement in the

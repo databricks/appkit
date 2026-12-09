@@ -2,6 +2,8 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
+import { z } from "zod";
+
 import { writeIfChanged } from "../../type-generator/database";
 import {
   type Journal,
@@ -100,6 +102,49 @@ function latestSnapshot(folder: string, journal: Journal | null): Snapshot {
     );
   }
   return readJsonFile<Snapshot>(file);
+}
+
+// drizzle-kit 0.31 interpolates quoted identifiers and ALTER TYPE enum labels.
+// Check both inputs to the diff: a drop or rename also uses the old name.
+function generationName(kind: string, delimiter: string) {
+  return z.string().refine((value) => !value.includes(delimiter), {
+    error: (issue) =>
+      `${kind} ${JSON.stringify(issue.input)} contains ${JSON.stringify(delimiter)}`,
+  });
+}
+const identifier = generationName("identifier", '"');
+const namedObjects = z.record(identifier, z.object({ name: identifier }));
+const generationNames = z.object({
+  tables: z.record(
+    identifier,
+    z.object({
+      name: identifier,
+      schema: identifier,
+      columns: namedObjects,
+      foreignKeys: namedObjects.optional(),
+      uniqueConstraints: namedObjects.optional(),
+      compositePrimaryKeys: namedObjects.optional(),
+      indexes: namedObjects.optional(),
+    }),
+  ),
+  enums: z.record(
+    identifier,
+    z.object({
+      name: identifier,
+      schema: identifier,
+      values: z.array(generationName("enum label", "'")),
+    }),
+  ),
+});
+
+function assertGenerationNames(snapshot: Snapshot, source: string): void {
+  const checked = generationNames.safeParse(snapshot);
+  if (!checked.success) {
+    const issue = checked.error.issues[0];
+    throw new Error(
+      `Cannot generate migration SQL from ${source}: ${JSON.stringify(issue?.path)}: ${issue?.message}. Use identifiers without double quotes and enum labels without apostrophes. No migration was written.`,
+    );
+  }
 }
 
 function keyDiff(
@@ -304,6 +349,8 @@ export async function generateMigrationFiles(
   const cur = generateDrizzleJson(drizzleKitImports(options.schema), prev.id, [
     options.schema.$schemaName,
   ]) as unknown as Snapshot;
+  assertGenerationNames(prev, "the previous snapshot");
+  assertGenerationNames(cur, "the current schema");
 
   if (!options.interactive) {
     const ambiguity = findRenameAmbiguity(
