@@ -5,6 +5,9 @@ packages:
   # deps resolve to the monorepo; knip skips them via the apps/** ignore.
   - "apps/scratch/*"
   - "docs"
+# Match CI's npm registry, which rejects versions published less than 7 days
+# ago (minutes).
+minimumReleaseAge: 10080
 overrides:
   conventional-changelog-conventionalcommits: 9.1.0
   '@opentelemetry/core@<2.8.0': 2.8.0

@@ -44,5 +44,8 @@
     "tailwindcss": "4.1.17",
     "typescript": "7.0.2",
     "vite": "8.4.1"
+  },
+  "overrides": {
+    "@babel/core": "7.29.16"
   }
 }
