@@ -61,6 +61,15 @@ export default defineConfig({
       },
       {
         plugins: [tsconfigPaths()],
+        // The "@/" alias also covers agent-discovery fixture files copied
+        // into tmpdirs: tsconfigPaths only maps files inside the tsconfig
+        // include, but vitest 4's module runner no longer resolves symlinked
+        // fixtures to their real path.
+        resolve: {
+          alias: {
+            "@": path.resolve(__dirname, "./packages/appkit/src"),
+          },
+        },
         test: {
           name: "appkit",
           root: "./packages/appkit",

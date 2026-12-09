@@ -125,7 +125,7 @@
     "picocolors": "1.1.1",
     "semver": "7.7.3",
     "shared": "workspace:*",
-    "vite": "7.3.8",
+    "vite": "8.4.1",
     "ws": "8.23.0",
     "zod": "4.6.7"
   },
@@ -157,13 +157,10 @@
     "@types/json-schema": "7.0.15",
     "@types/pg": "8.16.0",
     "@types/ws": "8.18.1",
-    "@vitejs/plugin-react": "5.1.1",
+    "@vitejs/plugin-react": "6.3.1",
     "autoevals": "0.3.0",
     "drizzle-kit": "0.31.10",
-    "vitest": "3.2.4"
-  },
-  "overrides": {
-    "vite": "7.3.8"
+    "vitest": "4.1.12"
   },
   "module": "./dist/index.js",
   "publishConfig": {

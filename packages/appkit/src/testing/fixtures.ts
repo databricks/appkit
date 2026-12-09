@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import type { Span, SpanOptions } from "@opentelemetry/api";
 import type { IAppRouter } from "shared";
-import { afterEach, beforeEach, vi } from "vitest";
+import { afterEach, beforeEach, vi, type Mock } from "vitest";
 
 import { CacheManager } from "../cache";
 import { snapshotCallerContext } from "../context/caller-context";
@@ -249,7 +249,33 @@ export function createMockRequest(overrides: Any = {}) {
  * await expectStream(res).toEmit("status", "result");
  * ```
  */
-export function createMockResponse() {
+/**
+ * An explicit, published type for the mock response returned by
+ * {@link createMockResponse}: without it the inferred type references vitest's
+ * internal `@vitest/spy` types, which cannot be emitted into the package's
+ * public declarations.
+ */
+export interface MockExpressResponse {
+  /** Flips to true once headers/body have gone out — mirrors Express. */
+  headersSent: boolean;
+  /** True after `end()` was called. */
+  writableEnded: boolean;
+  status: Mock;
+  json: Mock;
+  send: Mock;
+  sendStatus: Mock;
+  end: Mock;
+  write: Mock;
+  setHeader: Mock;
+  flushHeaders: Mock;
+  destroy: Mock;
+  on: Mock;
+  off: Mock;
+  /** The SSE body captured so far, as a real `Response`. */
+  sseResponse(): Response;
+}
+
+export function createMockResponse(): MockExpressResponse {
   const eventListeners: Record<string, Array<(...args: Any[]) => void>> = {};
   const chunks: string[] = [];
 

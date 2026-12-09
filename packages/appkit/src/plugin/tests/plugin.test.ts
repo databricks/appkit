@@ -82,27 +82,37 @@ vi.mock("../../telemetry", () => ({
 
 // Mock interceptors
 vi.mock("../interceptors/cache", () => ({
-  CacheInterceptor: vi.fn().mockImplementation((_cache, _config) => ({
-    intercept: vi.fn().mockImplementation((fn, _context) => fn()),
-  })),
+  CacheInterceptor: vi.fn().mockImplementation(function (_cache, _config) {
+    return {
+      intercept: vi.fn().mockImplementation((fn, _context) => fn()),
+    };
+  }),
 }));
 
 vi.mock("../interceptors/retry", () => ({
-  RetryInterceptor: vi.fn().mockImplementation((_config) => ({
-    intercept: vi.fn().mockImplementation((fn, _context) => fn()),
-  })),
+  RetryInterceptor: vi.fn().mockImplementation(function (_config) {
+    return {
+      intercept: vi.fn().mockImplementation((fn, _context) => fn()),
+    };
+  }),
 }));
 
 vi.mock("../interceptors/timeout", () => ({
-  TimeoutInterceptor: vi.fn().mockImplementation((_timeout) => ({
-    intercept: vi.fn().mockImplementation((fn, _context) => fn()),
-  })),
+  TimeoutInterceptor: vi.fn().mockImplementation(function (_timeout) {
+    return {
+      intercept: vi.fn().mockImplementation((fn, _context) => fn()),
+    };
+  }),
 }));
 
 vi.mock("../interceptors/telemetry", () => ({
-  TelemetryInterceptor: vi.fn().mockImplementation((_telemetry, _config) => ({
-    intercept: vi.fn().mockImplementation((fn, _context) => fn()),
-  })),
+  TelemetryInterceptor: vi
+    .fn()
+    .mockImplementation(function (_telemetry, _config) {
+      return {
+        intercept: vi.fn().mockImplementation((fn, _context) => fn()),
+      };
+    }),
 }));
 
 // Test plugin implementations
@@ -201,10 +211,15 @@ describe("Plugin", () => {
       retry: { enabled: true, attempts: 3 },
     };
 
-    // Setup constructor mocks
+    // Setup constructor mocks (function impls: vitest 4 requires them for
+    // mocks that are called with `new`)
     vi.mocked(CacheManager.getInstanceSync).mockReturnValue(mockCache);
-    vi.mocked(AppManager).mockImplementation(() => mockApp);
-    vi.mocked(StreamManager).mockImplementation(() => mockStreamManager);
+    vi.mocked(AppManager).mockImplementation(function () {
+      return mockApp;
+    });
+    vi.mocked(StreamManager).mockImplementation(function () {
+      return mockStreamManager;
+    });
     vi.mocked(TelemetryManager.getProvider).mockReturnValue(
       mockTelemetry as TelemetryProvider,
     );

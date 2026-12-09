@@ -55,11 +55,12 @@ describe("AgentsPlugin agent discovery", () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "agents-discovery-"));
     if (fixture) {
       fs.mkdirSync(path.join(tmp, "server"));
-      fs.symlinkSync(
-        fixtureDir(fixture),
-        path.join(tmp, "server", "agents"),
-        "dir",
-      );
+      // Copy (not symlink): vitest 4's module runner keeps the symlinked
+      // path as the importer, so relative imports into the monorepo no
+      // longer resolve — fixtures import the shared core via the "@/" alias.
+      fs.cpSync(fixtureDir(fixture), path.join(tmp, "server", "agents"), {
+        recursive: true,
+      });
     }
     const prior = process.cwd();
     process.chdir(tmp);
