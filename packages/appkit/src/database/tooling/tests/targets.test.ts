@@ -510,7 +510,9 @@ describe("readDeployTarget", () => {
     });
     expect(readDeployTarget(root, {})).toEqual({
       branch: "projects/p/branches/production",
-      database: "projects/p/branches/production/databases/databricks-postgres",
+      databases: [
+        "projects/p/branches/production/databases/databricks-postgres",
+      ],
     });
   });
 
@@ -526,7 +528,7 @@ targets:
     });
     expect(readDeployTarget(root, {})).toEqual({
       branch: "projects/p/branches/main",
-      database: null,
+      databases: [null],
     });
   });
 
@@ -544,7 +546,7 @@ targets:
 
     expect(readDeployTarget(root, {})).toEqual({
       branch: "projects/q/branches/staging",
-      database: "projects/q/branches/staging/databases/staging-db",
+      databases: ["projects/q/branches/staging/databases/staging-db"],
     });
   });
 
@@ -566,7 +568,7 @@ targets:
       }),
     ).toEqual({
       branch: "projects/q/branches/qa",
-      database: "projects/q/branches/staging/databases/staging-db",
+      databases: ["projects/q/branches/staging/databases/staging-db"],
     });
   });
 

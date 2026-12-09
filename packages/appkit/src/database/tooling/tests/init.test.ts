@@ -1859,6 +1859,80 @@ describe("runInit — project", () => {
     },
   );
 
+  function appBindings(...bindings: { branch: string; database?: string }[]) {
+    return {
+      "databricks.yml": JSON.stringify({
+        resources: {
+          apps: Object.fromEntries(
+            bindings.map((postgres, i) => [
+              `app${i}`,
+              { resources: [{ postgres }] },
+            ]),
+          ),
+        },
+      }),
+    };
+  }
+
+  test("ignores ambiguous bindings in other projects before choosing a fork", async () => {
+    const ctx = appOn(
+      project(),
+      { LAKEBASE_PROJECT: P },
+      {
+        files: appBindings(
+          { branch: "projects/q/branches/one" },
+          { branch: "projects/r/branches/two" },
+        ),
+      },
+    );
+    const { report } = await init(ctx, { schema: "none" });
+    expect(report.sourceBranch).toBe(PRODUCTION);
+  });
+
+  test.each([false, true])(
+    "equivalent explicit and implicit database bindings work in either order (%s)",
+    async (reverse) => {
+      const endpoints = [
+        { branch: PRODUCTION },
+        {
+          branch: PRODUCTION,
+          database: `${PRODUCTION}/databases/databricks-postgres`,
+        },
+      ];
+      const ctx = appOn(
+        project(),
+        { PGDATABASE: "" },
+        { files: appBindings(...(reverse ? endpoints.reverse() : endpoints)) },
+      );
+      const { report } = await init(ctx, { schema: "none" });
+      expect(report.database).toBe("databricks_postgres");
+      expect(report.sourceBranch).toBe(PRODUCTION);
+    },
+  );
+
+  test("different effective database names refuse before creating a branch", async () => {
+    const api = project();
+    const ctx = appOn(
+      api,
+      { PGDATABASE: "other" },
+      {
+        files: appBindings(
+          { branch: PRODUCTION },
+          {
+            branch: PRODUCTION,
+            database: `${PRODUCTION}/databases/databricks-postgres`,
+          },
+        ),
+      },
+    );
+    await expect(init(ctx, { schema: "none" })).rejects.toThrow(
+      /multiple .*bindings/,
+    );
+    expect(api.calls.some((call) => call.startsWith("createBranch"))).toBe(
+      false,
+    );
+  });
+
   test("LAKEBASE_PROJECT wins over LAKEBASE_ENDPOINT and databricks.yml; their values from another project are ignored", async () => {
     schemaOwner = USER;
     const lakebase = project();

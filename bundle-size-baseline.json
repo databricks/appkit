@@ -3,25 +3,25 @@
     {
       "name": "@databricks/appkit",
       "tarball": {
-        "packed": 1518444,
-        "unpacked": 5247436
+        "packed": 1590507,
+        "unpacked": 5505055
       },
       "dist": {
         "total": {
-          "raw": 5231660,
-          "gzip": 1772526
+          "raw": 5489279,
+          "gzip": 1853816
         },
         "js": {
-          "raw": 1597713,
-          "gzip": 564493
+          "raw": 1685051,
+          "gzip": 593022
         },
         "types": {
-          "raw": 500855,
-          "gzip": 179460
+          "raw": 508957,
+          "gzip": 182714
         },
         "maps": {
-          "raw": 3122297,
-          "gzip": 1024755
+          "raw": 3284476,
+          "gzip": 1074262
         },
         "css": {
           "raw": 0,
@@ -31,7 +31,7 @@
           "raw": 10795,
           "gzip": 3818
         },
-        "fileCount": 994
+        "fileCount": 1032
       },
       "entries": [
         {
@@ -64,17 +64,17 @@
         },
         {
           "id": "./beta",
-          "gzip": 137232,
+          "gzip": 137274,
           "composition": {
-            "initialGzip": 131261,
+            "initialGzip": 131303,
             "lazyGzip": 5971,
-            "totalGzip": 137232,
-            "own": 397540,
+            "totalGzip": 137274,
+            "own": 397640,
             "nodeModules": null,
             "chunks": [
               {
                 "label": "beta.js",
-                "gzip": 103881,
+                "gzip": 103923,
                 "kind": "initial"
               },
               {
@@ -142,17 +142,17 @@
         },
         {
           "id": "./beta/database-tooling",
-          "gzip": 47848,
+          "gzip": 59321,
           "composition": {
-            "initialGzip": 47848,
+            "initialGzip": 59321,
             "lazyGzip": 0,
-            "totalGzip": 47848,
-            "own": 141760,
+            "totalGzip": 59321,
+            "own": 177004,
             "nodeModules": null,
             "chunks": [
               {
                 "label": "index.js",
-                "gzip": 47848,
+                "gzip": 59321,
                 "kind": "initial"
               }
             ]

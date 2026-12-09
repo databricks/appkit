@@ -42,7 +42,7 @@ export function readLocalTarget(env: NodeJS.ProcessEnv): LocalTarget {
 
 export interface DeployTarget {
   readonly branch: string;
-  readonly database: string | null;
+  readonly databases: readonly (string | null)[];
 }
 
 type Yaml = Record<string, unknown> | undefined;
@@ -350,6 +350,7 @@ function bundleApps(
 export function readDeployTarget(
   root: string,
   env: NodeJS.ProcessEnv,
+  project?: string,
 ): DeployTarget | null {
   const targets = readBundle(root, env)?.targets ?? [];
   const target =
@@ -362,25 +363,26 @@ export function readDeployTarget(
     value?.kind === "resolved" ? value.name : null;
   const candidates = bindings.apps
     .flatMap((app) => app.postgres)
-    .filter((candidate) => candidate.branch.kind === "resolved");
-  const binding = candidates[0];
-  if (
-    binding &&
-    candidates.some(
-      (other) =>
-        resolved(other.branch) !== resolved(binding.branch) ||
-        resolved(other.database) !== resolved(binding.database),
-    )
-  ) {
+    .flatMap((binding) => {
+      const branch = resolved(binding.branch);
+      return branch &&
+        (!project || parseResourceName(branch)?.project === project)
+        ? [{ branch, database: resolved(binding.database) }]
+        : [];
+    });
+  const branch = candidates[0]?.branch ?? resolved(bindings.postgresBranch);
+  if (!branch || (project && parseResourceName(branch)?.project !== project))
+    return null;
+  if (candidates.some((other) => other.branch !== branch)) {
     throw new Error(
       `Target ${target.name} has multiple distinct Postgres bindings. Configure one source branch and database for db init; no branch was selected.`,
     );
   }
-  const branch = resolved(binding?.branch ?? bindings.postgresBranch);
-  if (!branch) return null;
   return {
     branch,
-    database: resolved(binding ? binding.database : bindings.postgresDatabase),
+    databases: candidates.length
+      ? [...new Set(candidates.map((c) => c.database))]
+      : [resolved(bindings.postgresDatabase)],
   };
 }
 

@@ -144,34 +144,16 @@ const ENDPOINT_HOST_WAIT = { intervalMs: 2_000, timeoutMs: 90_000 };
 const DEFAULT_DATABASE = "databricks_postgres";
 
 function resolveProject(
-  local: LocalTarget,
+  localProject: string | undefined,
   deploy: DeployTarget | null,
 ): string {
-  const project =
-    local.project ??
-    parseResourceName(local.endpoint ?? undefined)?.project ??
-    parseResourceName(deploy?.branch)?.project;
+  const project = localProject ?? parseResourceName(deploy?.branch)?.project;
   if (!project) {
     throw new Error(
       "No Lakebase project configured. Set LAKEBASE_PROJECT=projects/<project-id> in .env, or bind postgres_branch in databricks.yml (`databricks apps init` does).",
     );
   }
   return project;
-}
-
-function scopeToProject(
-  project: string,
-  local: LocalTarget,
-  deploy: DeployTarget | null,
-): { local: LocalTarget; deploy: DeployTarget | null } {
-  const inProject = (name: string | null | undefined) =>
-    parseResourceName(name ?? undefined)?.project === project;
-  return {
-    local: inProject(local.endpoint)
-      ? local
-      : { ...local, endpoint: null, database: null },
-    deploy: deploy && inProject(deploy.branch) ? deploy : null,
-  };
 }
 
 async function defaultMode(
@@ -217,6 +199,7 @@ interface BranchRequest {
   readonly ttl: { readonly api: string; readonly label: string };
   readonly boundary: DeployBoundary;
   readonly envFile: string;
+  readonly fallbackDatabase: string;
   readonly deploy: DeployTarget | null;
   readonly onStep: (message: string) => void;
 }
@@ -326,6 +309,7 @@ async function findOrCreateBranch(
       ctx,
       parent.name,
       request.deploy,
+      request.fallbackDatabase,
       name,
     );
     persistSessionIdBeforeFork(request, session);
@@ -479,10 +463,31 @@ async function readBoundDatabase(
   ctx: DbContext,
   branch: string,
   deploy: DeployTarget | null,
+  fallbackDatabase: string,
   forking?: string,
 ): Promise<string | null> {
-  if (!deploy?.database) return null;
-  const id = resourceId(deploy.database);
+  if (!deploy || deploy.databases.every((db) => db === null)) return null;
+  const names = new Set<string>();
+  for (const resource of deploy.databases) {
+    names.add(
+      resource === null
+        ? fallbackDatabase
+        : await lookupPostgresName(ctx, branch, resourceId(resource), forking),
+    );
+  }
+  if (names.size > 1)
+    throw new Error(
+      `The target has multiple distinct Postgres bindings on ${resourceId(branch)}. Configure one source database for db init.`,
+    );
+  return [...names][0] ?? null;
+}
+
+async function lookupPostgresName(
+  ctx: DbContext,
+  branch: string,
+  id: string,
+  forking?: string,
+): Promise<string> {
   const database = await ctx.api().getDatabase(`${branch}/databases/${id}`);
   if (!database) {
     const where = forking
@@ -606,16 +611,18 @@ async function initHolding(
         ).$schemaName
       : DEFAULT_SCHEMA_NAME;
 
-  const configured = {
-    local: readLocalTarget(ctx.env),
-    deploy: readDeployTarget(ctx.root, ctx.env),
-  };
-  const project = resolveProject(configured.local, configured.deploy);
-  const { local, deploy } = scopeToProject(
-    project,
-    configured.local,
-    configured.deploy,
-  );
+  const selected = readLocalTarget(ctx.env);
+  const endpointProject = parseResourceName(
+    selected.endpoint ?? undefined,
+  )?.project;
+  const localProject = selected.project ?? endpointProject;
+  const deploy = readDeployTarget(ctx.root, ctx.env, localProject);
+  const project = resolveProject(localProject, deploy);
+  const local =
+    endpointProject === project
+      ? selected
+      : { ...selected, endpoint: null, database: null };
+  const fallbackDatabase = local.database ?? DEFAULT_DATABASE;
   const identity = await currentIdentity(ctx);
   const mode =
     options.mode ?? (await defaultMode(ctx, project, local, identity.userName));
@@ -634,9 +641,17 @@ async function initHolding(
       boundary: readDeployBoundary(ctx.root, ctx.env),
       envFile,
       deploy,
+      fallbackDatabase,
       onStep,
     });
     const { branch } = found;
+    const database = chooseDatabase(
+      found.created
+        ? found.boundDatabase
+        : await readBoundDatabase(ctx, branch.name, deploy, fallbackDatabase),
+      local,
+      onWarning,
+    );
 
     const {
       endpoint,
@@ -650,13 +665,6 @@ async function initHolding(
       identity,
       roles,
       onStep,
-    );
-    const database = chooseDatabase(
-      found.created
-        ? found.boundDatabase
-        : await readBoundDatabase(ctx, branch.name, deploy),
-      local,
-      onWarning,
     );
 
     const values: Record<string, string> = {
