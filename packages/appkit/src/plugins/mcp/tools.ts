@@ -94,7 +94,16 @@ function hasQueries(provider: ToolProvider): provider is ToolProvider & {
   return "queries" in provider && typeof provider.queries === "function";
 }
 
+// A typo such as `runAs: App` must not silently run as the service principal.
+function checkRunAs(runAs: unknown, owner: string): Identity | undefined {
+  if (runAs === undefined || runAs === "user" || runAs === "app") return runAs;
+  throw new Error(
+    `${owner} has runAs ${JSON.stringify(runAs)}; expected "user" or "app".`,
+  );
+}
+
 function toolkitIdentity(name: string, requested?: Identity): Identity {
+  checkRunAs(requested, `MCP toolkit "${name}"`);
   // Stopgap: remove after a workspace test confirms Apps-forwarded user tokens can mint Lakebase credentials.
   if (name === "lakebase") {
     if (requested === "user") throw new Error(lakebaseReason);
@@ -165,7 +174,7 @@ export function resolveTools(
       throw new Error(`MCP tool "${name}" has no registered provider`);
     const runAs = toolkit
       ? (identities.get(entry) ?? toolkitIdentity(entry.pluginName))
-      : (entry.runAs ?? "user");
+      : (checkRunAs(entry.runAs, `MCP tool "${name}"`) ?? "user");
     const scopes =
       runAs === "app"
         ? []

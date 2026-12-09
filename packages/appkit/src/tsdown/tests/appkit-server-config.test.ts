@@ -90,6 +90,18 @@ describe("appkitServerConfig", () => {
       ]);
     });
 
+    it("adds the MCP tools glob only when server/mcp/tools has a .ts file", () => {
+      mk("server/mcp/mcp.md");
+      expect(appkitServerConfig({}, { cwd: tmp }).entry).toEqual([
+        "server/server.ts",
+      ]);
+      mk("server/mcp/tools/whoami.ts");
+      expect(appkitServerConfig({}, { cwd: tmp }).entry).toEqual([
+        "server/server.ts",
+        "server/mcp/tools/*.ts",
+      ]);
+    });
+
     it("includes the generated database registry as an entry without a server import", () => {
       mk("server/database/routes.gen.ts");
       const config = appkitServerConfig(

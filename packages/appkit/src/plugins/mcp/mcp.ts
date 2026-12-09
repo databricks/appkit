@@ -10,14 +10,17 @@ import type { Request, RequestHandler } from "express";
 import type { BasePluginConfig } from "shared";
 
 import packageJson from "../../../package.json";
+import { createLogger } from "../../logging/logger";
 import { Plugin, toPlugin } from "../../plugin";
 import { defineManifest } from "../../registry";
+import { loadMcpDir } from "./discover";
 import { mcpErrorHandler, originGuard } from "./http";
 import manifest from "./manifest.json";
 import { checkScopes, resolveTools } from "./tools";
 import type { McpPluginConfig } from "./types";
 
-type InternalConfig = McpPluginConfig & { serverName: string };
+const logger = createLogger("mcp");
+type InternalConfig = McpPluginConfig & { serverName?: string };
 export class McpPlugin extends Plugin {
   declare protected config: InternalConfig;
 
@@ -30,7 +33,26 @@ export class McpPlugin extends Plugin {
 
   async setup(): Promise<void> {
     if (!this.context) throw new Error("MCP plugin requires a plugin context");
-    const tools = resolveTools(this.context, this.config.tools);
+    const found = this.config.tools
+      ? undefined
+      : await loadMcpDir(process.cwd());
+    const build = this.config.tools ?? found?.tools;
+    if (!build) {
+      logger.warn(
+        "No server/mcp/ folder and no mcp({ tools }): /mcp serves no tools",
+      );
+      return;
+    }
+    const name = this.config.serverName ?? found?.name;
+    if (!name)
+      throw new Error(
+        "MCP server has no name: set `name` in server/mcp/mcp.md or mcp({ name })",
+      );
+    const description =
+      this.config.description ??
+      found?.description ??
+      process.env.DATABRICKS_APP_NAME;
+    const tools = resolveTools(this.context, build);
     await checkScopes(tools);
     const store = new AsyncLocalStorage<Request>();
     const descriptors = tools.map((tool) => ({
@@ -38,11 +60,10 @@ export class McpPlugin extends Plugin {
       schema: fromJsonSchema<Record<string, unknown>>(tool.parameters),
     }));
     const factory = () => {
-      const server = new McpServer({
-        name: this.config.serverName,
-        version: packageJson.version,
-        description: this.config.description,
-      });
+      const server = new McpServer(
+        { name, version: packageJson.version, description },
+        { instructions: found?.instructions },
+      );
       for (const { tool, schema } of descriptors)
         server.registerTool(
           tool.name,
@@ -67,7 +88,7 @@ export class McpPlugin extends Plugin {
     this.context.addRoute(
       "all",
       "/mcp",
-      originGuard(this.config.allowedOrigins),
+      originGuard(this.config.allowedOrigins ?? found?.allowedOrigins),
       (req, res, next) => {
         Promise.resolve(
           store.run(req, () => handler(req, res, req.body)),
@@ -82,9 +103,11 @@ export class McpPlugin extends Plugin {
 }
 
 /**
- * Serve the tools returned by `config.tools(plugins)` as one MCP server at `POST /mcp`
- * (stateless streamable HTTP), for registration as a Unity Catalog MCP Service.
+ * Serve one MCP server at `POST /mcp` (stateless streamable HTTP), for
+ * registration as a Unity Catalog MCP Service. It serves the tools returned by
+ * `config.tools(plugins)`, or, without `tools`, the server discovered from
+ * `server/mcp/`: `mcp.md` and one `tool()` per file in `tools/`.
  */
-export function mcp(config: McpPluginConfig) {
+export function mcp(config: McpPluginConfig = {}) {
   return toPlugin(McpPlugin)({ ...config, serverName: config.name });
 }
