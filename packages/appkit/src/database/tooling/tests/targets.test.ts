@@ -483,6 +483,24 @@ resources:
 });
 
 describe("readDeployTarget", () => {
+  test.each([
+    ["app", "reports"],
+    ["reports", "app"],
+  ])("does not choose a fork by app order (%s, %s)", (first, second) => {
+    const apps = Object.fromEntries(
+      [first, second].map((name) => [
+        name,
+        {
+          resources: [{ postgres: { branch: `projects/p/branches/${name}` } }],
+        },
+      ]),
+    );
+    const root = tempApp({
+      "databricks.yml": JSON.stringify({ resources: { apps } }),
+    });
+    expect(() => readDeployTarget(root, {})).toThrow(/multiple .*bindings/);
+  });
+
   test("reads the default target's postgres variables", () => {
     const root = tempApp({
       "databricks.yml": databricksYml(

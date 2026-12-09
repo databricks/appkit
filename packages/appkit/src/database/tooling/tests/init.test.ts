@@ -427,11 +427,11 @@ describe("runInit — dev branch", () => {
     const other = new FakeLakebase();
     other.addBranch(PRODUCTION, { default: true });
     other.addBranch(DEV);
-    other.addRole(DEV, "alice", USER, []);
+    other.addRole(DEV, "alice", USER, ["EXISTING_ROLE"]);
     const updated = await init(appOn(other), { schema: "none" });
     expect(updated.report.role.action).toBe("updated");
     expect(other.calls).toContain(
-      `setRoleMemberships ${DEV}/roles/alice DATABRICKS_SUPERUSER`,
+      `setRoleMemberships ${DEV}/roles/alice EXISTING_ROLE,DATABRICKS_SUPERUSER`,
     );
   });
 

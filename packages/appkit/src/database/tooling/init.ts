@@ -469,6 +469,7 @@ async function ensureDeveloperRole(
   }
   onStep(`Adding ${SUPERUSER_MEMBERSHIP} to your role ${identity.userName}`);
   const role = await api.setRoleMemberships(existing.name, [
+    ...(existing.status?.membership_roles ?? []),
     SUPERUSER_MEMBERSHIP,
   ]);
   return { role: role?.name ? role : existing, action: "updated" };

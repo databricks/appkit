@@ -360,9 +360,22 @@ export function readDeployTarget(
     target.environment ?? target.overridden ?? target;
   const resolved = (value: BundleValue | null) =>
     value?.kind === "resolved" ? value.name : null;
-  const binding = bindings.apps
+  const candidates = bindings.apps
     .flatMap((app) => app.postgres)
-    .find((candidate) => candidate.branch.kind === "resolved");
+    .filter((candidate) => candidate.branch.kind === "resolved");
+  const binding = candidates[0];
+  if (
+    binding &&
+    candidates.some(
+      (other) =>
+        resolved(other.branch) !== resolved(binding.branch) ||
+        resolved(other.database) !== resolved(binding.database),
+    )
+  ) {
+    throw new Error(
+      `Target ${target.name} has multiple distinct Postgres bindings. Configure one source branch and database for db init; no branch was selected.`,
+    );
+  }
   const branch = resolved(binding?.branch ?? bindings.postgresBranch);
   if (!branch) return null;
   return {

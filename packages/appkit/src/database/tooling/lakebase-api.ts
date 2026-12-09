@@ -269,7 +269,7 @@ export class LakebaseApi {
 
   async setRoleMemberships(
     role: string,
-    memberships: RoleSpec["membership_roles"],
+    memberships: readonly string[],
   ): Promise<LakebaseRole> {
     const operation = `update role ${role}`;
     const op = await this.call<Operation>(operation, {
