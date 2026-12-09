@@ -1000,6 +1000,22 @@ export const schema = defineSchema(
     },
   );
 
+  test("an unsupported catalog name leaves the schema, backup and migration history unchanged", async () => {
+    const root = tempApp({
+      [SCHEMA]: previousSchema,
+      [`${SCHEMA}.bak`]: "// previous backup\n",
+    });
+    catalog = authorsOnly([columnRow("authors", 'display "label"', "text")]);
+    const before = tree(root);
+    const error = await refusal(root);
+    expect(error.message).toContain(
+      "Introspect changed nothing: Cannot generate migration SQL from the current schema",
+    );
+    expect(tree(root)).toEqual(before);
+    expect(fs.existsSync(path.join(root, MIGRATIONS))).toBe(false);
+    expect(markMigrationsApplied).not.toHaveBeenCalled();
+  });
+
   test("a second run with the same catalog keeps the original .bak", async () => {
     const root = tempApp({ [SCHEMA]: declaredSchema });
     await introspect(root);
