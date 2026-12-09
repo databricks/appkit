@@ -172,50 +172,36 @@ function processAllFiles(dir: string): void {
 
 processAllFiles(SCRATCH_DIR);
 
-// Special handling for server.ts: it's almost entirely Go template code that needs Databricks CLI rendering.
-// For the smoke test, replace it with a minimal valid server that compiles without needing plugin configuration.
-// With --all-plugins, write the server `databricks apps init` renders when every plugin is selected.
+// Substitute the Go plugin loops, but exercise the template's own startup and rejection handler.
 const serverTsPath = join(SCRATCH_DIR, "server/server.ts");
 if (existsSync(serverTsPath)) {
-  const minimalServer = `import { createApp, server } from '@databricks/appkit';
-
-createApp({
-  plugins: [server()],
-  disableInternalTelemetry: true,
-}).catch((error) => { console.error(error); process.exitCode = 1; });
-`;
-  writeFileSync(
-    serverTsPath,
-    values["all-plugins"] ? allPluginsServer() : minimalServer,
-  );
-}
-
-// ponytail: mirrors template/server/server.ts by hand; rendering it takes the Go template engine.
-function allPluginsServer(): string {
   const { plugins } = JSON.parse(
     readFileSync(join(SCRATCH_DIR, "appkit.plugins.json"), "utf-8"),
   ) as { plugins: Record<string, { stability?: string }> };
-  const names = Object.keys(plugins).sort();
-  const beta = names.filter((name) => plugins[name].stability === "beta");
+  const names = keepPluginBlocks ? Object.keys(plugins).sort() : ["server"];
+  const beta = names.filter((name) => plugins[name]?.stability === "beta");
   const stable = names.filter((name) => !beta.includes(name));
   // Apps set the AI Search index columns after scaffolding, as the plugin's setup steps say.
   const register = (name: string) =>
     name === "aiSearch"
       ? "aiSearch({ indexes: { default: { columns: ['id'] } } })"
       : `${name}()`;
-  return `import { createApp, ${stable.join(", ")} } from '@databricks/appkit';
-import { ${beta.join(", ")} } from '@databricks/appkit/beta';
-import { setupSampleLakebaseRoutes } from './routes/lakebase/todo-routes';
-
-createApp({
-  plugins: [
-${names.map((name) => `    ${register(name)},`).join("\n")}
-  ],
-  async onPluginsReady(appkit) {
-    await setupSampleLakebaseRoutes(appkit);
-  },
-}).catch(console.error);
-`;
+  const imports = [
+    `import { ${["createApp", ...stable].join(", ")} } from '@databricks/appkit';`,
+    ...(beta.length
+      ? [`import { ${beta.join(", ")} } from '@databricks/appkit/beta';`]
+      : []),
+  ];
+  const source = readFileSync(serverTsPath, "utf8")
+    .replace(
+      /^[\s\S]*?from '@databricks\/appkit\/beta';\s*{{- end}}/,
+      imports.join("\n"),
+    )
+    .replace(
+      /{{- range \$name, \$_ := \.plugins}}\s*{{\$name}}\(\),\s*{{- end}}/,
+      names.map((name) => `    ${register(name)},`).join("\n"),
+    );
+  writeFileSync(serverTsPath, source);
 }
 
 // A Go template construct the conditionals above don't handle would ship as broken code.

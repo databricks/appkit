@@ -1,5 +1,5 @@
-import { execFileSync } from "node:child_process";
-import { readFileSync, rmSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import { afterEach, expect, test } from "vitest";
@@ -12,7 +12,7 @@ afterEach(() => {
     rmSync(join(root, output), { recursive: true, force: true });
 });
 
-function scaffoldAppYaml(...flags: string[]): Record<string, unknown> {
+function scaffold(...flags: string[]): string {
   const output = `.smoke-test/app-yaml-${process.pid}-${outputs.length}`;
   outputs.push(output);
   execFileSync(
@@ -27,7 +27,11 @@ function scaffoldAppYaml(...flags: string[]): Record<string, unknown> {
     ],
     { cwd: root, stdio: "pipe", timeout: 60_000 },
   );
-  return parse(readFileSync(join(root, output, "app.yaml"), "utf-8"));
+  return join(root, output);
+}
+
+function scaffoldAppYaml(...flags: string[]): Record<string, unknown> {
+  return parse(readFileSync(join(scaffold(...flags), "app.yaml"), "utf-8"));
 }
 
 test(
@@ -41,6 +45,37 @@ test(
     expect(app.env).toEqual([
       { name: "APPKIT_DB_MIGRATE_ON_START", value: "true" },
     ]);
+  },
+);
+
+test(
+  "failed startup exits with an open HTTP listener",
+  { timeout: 60_000 },
+  () => {
+    const app = scaffold();
+    const sdk = join(app, "node_modules/@databricks/appkit");
+    mkdirSync(sdk, { recursive: true });
+    writeFileSync(
+      join(sdk, "package.json"),
+      JSON.stringify({ type: "module", exports: "./index.js" }),
+    );
+    writeFileSync(
+      join(sdk, "index.js"),
+      `import { createServer } from 'node:http';
+export const server = () => ({});
+export async function createApp() {
+  await new Promise(resolve => createServer().listen(0, '127.0.0.1', resolve));
+  throw new Error('migration refused after listen');
+}`,
+    );
+    const result = spawnSync(process.execPath, ["server/server.ts"], {
+      cwd: app,
+      encoding: "utf8",
+      timeout: 3000,
+    });
+    expect(result.stderr).toContain("migration refused after listen");
+    expect(result.error).toBeUndefined();
+    expect(result.status).toBe(1);
   },
 );
 
