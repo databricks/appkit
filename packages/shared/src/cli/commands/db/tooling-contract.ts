@@ -170,6 +170,7 @@ export interface DatabaseTooling<Ctx extends DbContext = DbContext> {
   readonly createDbContext: (options?: {
     root?: string;
     env?: NodeJS.ProcessEnv;
+    useWorkingDatabase?: boolean;
   }) => Ctx;
   readonly runMigrate: (
     ctx: Ctx,

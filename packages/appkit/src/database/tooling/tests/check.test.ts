@@ -8,7 +8,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { type Journal, readJournal } from "../../migrations/paths";
 import { defineSchema, id, text } from "../../schema-builder";
 import { runCheck } from "../check";
-import type { DbContext } from "../context";
+import { createDbContext, type DbContext } from "../context";
 import { withHistoryLock } from "../history-lock";
 import { generateMigrationFiles } from "../migrations";
 
@@ -360,6 +360,16 @@ describe("runCheck", () => {
         "0001_migration was generated from an empty database, not after 0000_migration: they were written on parallel branches, so 0001_migration lacks the other's changes.",
       ),
     ]);
+  });
+
+  test("offline checks need no complete working database target", async () => {
+    const { root } = app({});
+    fs.writeFileSync(
+      path.join(root, ".env"),
+      "LAKEBASE_ENDPOINT=projects/p/branches/dev-alice-a1b2c3/endpoints/primary\n",
+    );
+    const ctx = createDbContext({ root, env: {}, useWorkingDatabase: false });
+    expect((await runCheck(ctx)).ok).toBe(true);
   });
 
   const gutted: [string, (snapshot: Snapshot) => unknown][] = [

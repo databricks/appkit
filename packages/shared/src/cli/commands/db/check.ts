@@ -6,7 +6,9 @@ import { fail, printCheckReport } from "./output";
 async function runDbCheck(): Promise<void> {
   try {
     const tooling = await loadDatabaseTooling();
-    const report = await tooling.runCheck(tooling.createDbContext());
+    const report = await tooling.runCheck(
+      tooling.createDbContext({ useWorkingDatabase: false }),
+    );
     printCheckReport(report);
     if (!report.ok) process.exitCode = 1;
   } catch (error) {

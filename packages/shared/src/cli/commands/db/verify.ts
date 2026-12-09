@@ -14,10 +14,13 @@ async function runDbVerify(options: {
       );
     }
     const tooling = await loadDatabaseTooling();
-    const report = await tooling.runVerify(tooling.createDbContext(), {
-      deployed: options.deployed === true,
-      ...(options.target ? { target: options.target } : {}),
-    });
+    const report = await tooling.runVerify(
+      tooling.createDbContext({ useWorkingDatabase: !options.deployed }),
+      {
+        deployed: options.deployed === true,
+        ...(options.target ? { target: options.target } : {}),
+      },
+    );
     printVerifyReport(report);
     if (!report.ok) process.exitCode = 1;
   } catch (error) {
