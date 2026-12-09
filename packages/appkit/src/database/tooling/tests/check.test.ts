@@ -362,6 +362,19 @@ describe("runCheck", () => {
     ]);
   });
 
+  test("offline checks refuse a schema that cannot generate migration SQL", async () => {
+    const ctx = app({});
+    fs.writeFileSync(
+      path.join(ctx.root, "config/database/schema.ts"),
+      `import { defineSchema, id, enumColumn } from ${JSON.stringify(builder)};
+      export const schema = defineSchema(({ table }) => ({ notes: table("notes", { id: id(), label: enumColumn("label", ["editor's pick"]) }) }));`,
+    );
+    await expect(runCheck(ctx)).rejects.toThrow(
+      /Cannot generate migration SQL from the current schema.*editor's pick/,
+    );
+    expect(fs.existsSync(migrations(ctx))).toBe(false);
+  });
+
   test("offline checks need no complete working database target", async () => {
     const { root } = app({});
     fs.writeFileSync(
