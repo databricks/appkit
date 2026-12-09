@@ -19,7 +19,103 @@ Calls made directly to `/mcp` skip Unity Gateway's governance until blocking
 direct calls exists. Restrict access to the App accordingly.
 :::
 
-## Setup
+## Discover from `server/mcp/`
+
+`mcp()` with no `tools` loads its server from `server/mcp/`, the way
+`agents()` finds `server/agents/`:
+
+```
+server/mcp/
+  mcp.md            # frontmatter + instructions
+  tools/
+    whoami.ts       # served as "whoami"
+```
+
+```ts
+import {
+  analytics,
+  createApp,
+  files,
+  genie,
+  lakebase,
+  server,
+} from "@databricks/appkit";
+import { mcp } from "@databricks/appkit/beta";
+
+await createApp({
+  plugins: [
+    server(),
+    analytics(),
+    files({ volumes: { uploads: {} } }),
+    lakebase(),
+    genie({ spaces: { sales: "space-id" } }),
+    mcp(),
+  ],
+});
+```
+
+```md
+---
+name: sales
+allowedOrigins: [https://portal.example.com]
+tools:
+  - plugin:genie                                 # read tools only
+  - plugin:files: [uploads.read, uploads.upload] # named tools, writes allowed
+  - plugin:lakebase: { prefix: db., runAs: app }
+queries: [top_customers, my_orders]
+---
+
+Answer questions about sales. Use `query.top_customers` for rankings.
+```
+
+| Frontmatter | Description |
+|---|---|
+| `name` | Server name in `serverInfo`. Required here or in `mcp({ name })`. |
+| `description` | Server description in `serverInfo`. Defaults to the app's name (`DATABRICKS_APP_NAME`). |
+| `allowedOrigins` | Cross-origin browser origins to accept. |
+| `tools` | Plugin toolkits, in the agents syntax: `plugin:<name>`, `plugin:<name>: [tool, ...]` (sugar for `only`), or `plugin:<name>: { only, except, prefix, rename, runAs }`. Only `plugin:` entries are allowed. |
+| `queries` | Named analytics queries to serve, as `plugins.analytics.queries({ only })`. Requires the analytics plugin. |
+
+The markdown body becomes the `instructions` returned by `initialize`. An
+empty body sends none.
+
+Each file in `tools/` default-exports a `tool()` and is served under its file
+name. A file is served because it exists; plugin tools and queries are served
+only when `mcp.md` lists them. Nothing is served by default: with no
+`server/mcp/` folder and no `mcp({ tools })`, `/mcp` is not mounted and a
+warning is logged. A name served twice, a file that does not default-export a
+`tool()`, or an invalid field fails startup.
+
+```ts
+// server/mcp/tools/whoami.ts
+import { tool } from "@databricks/appkit/beta";
+import { z } from "zod";
+
+export default tool({
+  description: "Returns the Databricks user the caller is signed in as.",
+  schema: z.object({}),
+  annotations: { effect: "read" },
+  scopes: ["iam.current-user:read"],
+  execute: (_args, ctx) => ctx.client.currentUser.me({}),
+});
+```
+
+`execute(args, ctx)` gets `ctx.client`, the `WorkspaceClient` of the identity
+the tool runs as: the caller by default, the App with `runAs: "app"`. Use it
+for Databricks calls instead of `getCallerContext()`.
+
+In production, compile the tool files: the `@databricks/appkit/tsdown` preset
+adds `server/mcp/tools/*.ts` when that folder has `.ts` files; a custom tsdown
+command needs the glob as an entry. Compiled `dist/mcp/tools` or
+`build/mcp/tools` (`.js`, `.mjs`) wins over the `.ts` sources, and a `.ts` file
+that the runtime cannot import fails startup. `mcp.md` is always read from
+source. Tool files load once; restart to pick up changes.
+
+## Configure in code
+
+Pass `tools(plugins)` to define the server in code. This turns discovery off:
+`server/mcp/` is not read. Without `tools`, `name`, `description` and
+`allowedOrigins` set in code override the matching `mcp.md` fields.
 
 ```ts
 import { createApp, genie, server } from "@databricks/appkit";
@@ -72,7 +168,8 @@ runs as the caller. `runAs` does not apply to it.
 
 `runAs: "user"` is the default and uses the caller's forwarded token.
 `runAs: "app"` executes as the App's service principal. Set it on `tool()` or
-on `toolkit()`; the caller cannot choose it. App-run tools are logged with a
+on `toolkit()` (or a `tools:` entry in `mcp.md`); the caller cannot choose it.
+Any other value fails startup. App-run tools are logged with a
 warning. `runAs` and `scopes` are honoured by `mcp()` only: agents sharing
 these tools continue to use their own identity.
 
