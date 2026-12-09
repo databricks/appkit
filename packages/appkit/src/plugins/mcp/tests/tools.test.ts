@@ -70,6 +70,19 @@ describe("MCP tools", () => {
     }
   });
 
+  it("fails instead of dropping tools renamed to __proto__", () => {
+    const fake = createTestPluginContext({ sample: { read: "", other: "" } });
+    for (const def of fake.providers.get("sample")?.tools ?? [])
+      def.annotations = { effect: "read" };
+    expect(() =>
+      resolveTools(fake.ctx, (plugins) =>
+        plugins.sample.toolkit({
+          rename: { read: "__proto__", other: "__proto__" },
+        }),
+      ),
+    ).toThrow('can\'t be named "__proto__"');
+  });
+
   it("maps effects, legacy hints and idempotency", () => {
     expect(mapAnnotations({ effect: "read", idempotent: true })).toEqual({
       readOnlyHint: true,

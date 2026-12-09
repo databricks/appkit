@@ -89,6 +89,26 @@ describe("buildToolkitEntries", () => {
     ).toThrow('tools "a" and "b" both map to "b"');
   });
 
+  test("rejects a rename to __proto__ instead of dropping the tools", () => {
+    expect(() =>
+      buildToolkitEntries("analytics", registry, {
+        rename: { query: "__proto__", history: "__proto__" },
+      }),
+    ).toThrow('Toolkit "analytics": tool "query" can\'t be named "__proto__".');
+    expect(() =>
+      resolveToolkitFromProvider(
+        "third",
+        {
+          getAgentTools: () => [
+            { name: "a", description: "a", parameters: {} },
+          ],
+          executeAgentTool: async () => "",
+        } as unknown as ToolProvider,
+        { rename: { a: "__proto__" } },
+      ),
+    ).toThrow('tool "a" can\'t be named "__proto__"');
+  });
+
   test("exposes the original plugin+local name so dispatch can route", () => {
     const entries = buildToolkitEntries("analytics", registry, {
       prefix: "db.",
