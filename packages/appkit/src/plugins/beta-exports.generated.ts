@@ -8,4 +8,3 @@
 export { agents } from "./agents";
 export { aiSearch } from "./ai-search";
 export { design } from "./design";
-export { mcp } from "./mcp";
