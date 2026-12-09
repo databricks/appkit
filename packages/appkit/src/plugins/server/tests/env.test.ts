@@ -1,9 +1,10 @@
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
 import { afterEach, expect, test } from "vitest";
 
@@ -47,7 +48,9 @@ afterEach(() => {
   }
 });
 
-function loadTarget(
+const exec = promisify(execFile);
+
+async function loadTarget(
   mode: string,
   endpoint: string | undefined,
   { cli = false, host = localTarget.PGHOST } = {},
@@ -74,7 +77,7 @@ function loadTarget(
       .join("\n"),
   );
   const keys = [...Object.keys(inherited), "FILE_ONLY_SETTING"];
-  const output = execFileSync(
+  const { stdout: output } = await exec(
     process.execPath,
     [
       "--conditions=development",
@@ -97,7 +100,7 @@ function loadTarget(
 
 test.each([sessionEndpoint, devEndpoint])(
   "development overrides only the database target for %s",
-  (endpoint) => {
+  async (endpoint) => {
     const expected = {
       ...inherited,
       ...localTarget,
@@ -105,19 +108,23 @@ test.each([sessionEndpoint, devEndpoint])(
       PGSSLMODE: "require",
       FILE_ONLY_SETTING: "from-file",
     };
-    expect(loadTarget("development", endpoint)).toEqual(expected);
-    expect(loadTarget("development", endpoint, { cli: true })).toMatchObject(
-      expected,
-    );
+    expect(await loadTarget("development", endpoint)).toEqual(expected);
+    expect(
+      await loadTarget("development", endpoint, { cli: true }),
+    ).toMatchObject(expected);
   },
 );
 
 test.each([false, true])(
   "refuses a working target without its own host (CLI: %s)",
-  (cli) => {
-    expect(() =>
+  async (cli) => {
+    await expect(
       loadTarget("development", devEndpoint, { cli, host: "" }),
-    ).toThrow(/PGHOST/);
+    ).rejects.toMatchObject({
+      stderr: expect.stringContaining(
+        "Incomplete working database target in .env: set PGHOST",
+      ),
+    });
   },
 );
 
@@ -129,8 +136,8 @@ test.each([
   ["development", "projects/p/branches/session/endpoints/primary"],
   ["development", "projects/p/branches/session-a1b2c3-abc123"],
   ["development", undefined],
-])("%s preserves inherited values for endpoint %s", (mode, endpoint) => {
-  expect(loadTarget(mode, endpoint)).toEqual({
+])("%s preserves inherited values for endpoint %s", async (mode, endpoint) => {
+  expect(await loadTarget(mode, endpoint)).toEqual({
     ...inherited,
     FILE_ONLY_SETTING: "from-file",
   });
