@@ -12,7 +12,7 @@ import {
   serving,
   WRITE_ACTIONS,
 } from "@databricks/appkit";
-import { agents, aiSearch, database } from "@databricks/appkit/beta";
+import { agents, aiSearch, database, mcp } from "@databricks/appkit/beta";
 
 import { lakebaseExamples } from "./lakebase-examples-plugin";
 import { reconnect } from "./reconnect-plugin";
@@ -130,6 +130,8 @@ createApp({
         },
       },
     }),
+    // Serves server/mcp/ (mcp.md and tools/*.ts) at POST /mcp.
+    mcp(),
   ],
   ...(process.env.APPKIT_E2E_TEST && { client: createMockClient() }),
   async onPluginsReady(appkit) {
