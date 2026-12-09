@@ -259,7 +259,7 @@ describe("applyPendingMigrations", () => {
       { hash: hashOf(folder, "0000_migration"), created_at: 1000 },
       { hash: hashOf(folder, "0001_migration"), created_at: 2000 },
     ]);
-    expect(client.released).toEqual({ error: undefined });
+    expect(client.released).toEqual({ error: true });
   });
 
   test("applies only migrations newer than the last recorded one", async () => {
@@ -415,7 +415,7 @@ describe("applyPendingMigrations", () => {
       "rollback",
       ...SESSION_CLEANUP,
     ]);
-    expect(client.released).toEqual({ error: undefined });
+    expect(client.released).toEqual({ error: true });
   });
 
   test("a migration older than the last recorded one, never applied, fails closed before taking the lock", async () => {

@@ -121,6 +121,21 @@ describe.skipIf(!url)("applyPendingMigrations against Postgres", () => {
     ]);
   });
 
+  test("a connection that ran migration SQL is not reused for serving", async () => {
+    const pool = newPool({ max: 1 });
+    const backend = async () =>
+      (await pool.query<{ pid: number }>("select pg_backend_pid() as pid"))
+        .rows[0]?.pid;
+    const original = await backend();
+    expect(original).toEqual(expect.any(Number));
+    const folder = notes();
+    await applyPendingMigrations(pool, options(folder));
+    const serving = await backend();
+    expect(serving).not.toBe(original);
+    await applyPendingMigrations(pool, options(folder));
+    expect(await backend()).toBe(serving);
+  });
+
   test("an enum value one migration adds can be used by the next one", async () => {
     // In one transaction for all, Postgres rejects this with 55P04.
     const folder = writeMigrations([

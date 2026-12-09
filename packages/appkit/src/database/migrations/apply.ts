@@ -811,6 +811,7 @@ async function releaseMigrationClient(
   client: PoolClient,
   lockKey: string | undefined,
   reset: readonly string[],
+  discardSession?: true,
 ): Promise<void> {
   const cleanup: Array<() => Promise<unknown>> = [];
   if (lockKey) {
@@ -832,7 +833,7 @@ async function releaseMigrationClient(
         error instanceof Error ? error : new Error(String(error));
     }
   }
-  client.release(cleanupError);
+  client.release(cleanupError ?? discardSession);
 }
 
 function tags(files: readonly MigrationFile[]): string[] {
@@ -957,6 +958,7 @@ export async function applyPendingMigrations(
     });
   }
 
+  let discardSession: true | undefined;
   const run: ApplyRun = {
     step: "Reading the recorded migrations",
     locked: false,
@@ -1060,6 +1062,8 @@ export async function applyPendingMigrations(
       for (const file of toApply) {
         run.failed = file.tag;
         const started = Date.now();
+        // Migration SQL can change session state beyond the settings we reset.
+        discardSession = true;
         await applyMigration(client, schemaName, file, lockTimeoutMs);
         run.applied.push(file.tag);
         run.pending.shift();
@@ -1083,6 +1087,7 @@ export async function applyPendingMigrations(
       client,
       run.locked ? migrationLockKey(schemaName) : undefined,
       run.reset,
+      discardSession,
     );
   }
 }
