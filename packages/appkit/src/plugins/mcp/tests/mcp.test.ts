@@ -1,4 +1,7 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 
 import express from "express";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -233,6 +236,122 @@ describe("MCP HTTP", () => {
 });
 
 describe("MCP through AppKit", () => {
+  async function rpc(
+    app: { post: (path: string, options: object) => Promise<Response> },
+    method: string,
+    params: object = {},
+  ) {
+    const response = await app.post("/mcp", {
+      headers,
+      body: { jsonrpc: "2.0", id: 1, method, params },
+    });
+    const raw = await response.text();
+    const data = raw.startsWith("event:")
+      ? (raw.split("\n").find((line) => line.startsWith("data: ")) ?? "").slice(
+          6,
+        )
+      : raw;
+    return JSON.parse(data);
+  }
+  const initialize = {
+    protocolVersion: "2025-03-26",
+    capabilities: {},
+    clientInfo: { name: "test", version: "1" },
+  };
+
+  // Discovery reads <cwd>/server/mcp, so these run in a temp cwd.
+  let restoreCwd: (() => void) | undefined;
+  afterEach(() => {
+    restoreCwd?.();
+    restoreCwd = undefined;
+  });
+  function chdirWithMcp(files: Record<string, string>) {
+    const tmp = mkdtempSync(join(tmpdir(), "mcp-app-"));
+    for (const [rel, content] of Object.entries(files)) {
+      mkdirSync(dirname(join(tmp, rel)), { recursive: true });
+      writeFileSync(join(tmp, rel), content);
+    }
+    const prior = process.cwd();
+    process.chdir(tmp);
+    restoreCwd = () => {
+      process.chdir(prior);
+      rmSync(tmp, { recursive: true, force: true });
+    };
+  }
+  const discovered = {
+    "server/mcp/mcp.md": "---\nname: sales\n---\n\nAnswer sales questions.\n",
+    "server/mcp/tools/hello.ts":
+      'export default { type: "function", description: "hello", runAs: "app", execute: () => "world" };\n',
+  };
+
+  it("discovers server/mcp/: name, instructions, app-name description and file tools", async () => {
+    chdirWithMcp(discovered);
+    const { createTestApp } = await import("../../../testing/create-test-app");
+    const { mcp } = await import("../mcp");
+    const app = await createTestApp({
+      plugins: [mcp()],
+      env: { DATABRICKS_APP_NAME: "sales-app" },
+    });
+    try {
+      const { result } = await rpc(app, "initialize", initialize);
+      expect(result.serverInfo).toMatchObject({
+        name: "sales",
+        description: "sales-app",
+      });
+      expect(result.instructions).toBe("Answer sales questions.");
+      const list = (await rpc(app, "tools/list")).result.tools;
+      expect(list.map((t: any) => t.name)).toEqual(["hello"]);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("serves only code tools when mcp({ tools }) is set", async () => {
+    chdirWithMcp(discovered);
+    const { createTestApp } = await import("../../../testing/create-test-app");
+    const { mcp } = await import("../mcp");
+    const app = await createTestApp({
+      plugins: [
+        mcp({
+          name: "code",
+          tools: () => ({
+            fromCode: tool({
+              description: "code",
+              schema: z.object({}),
+              runAs: "app",
+              execute: () => "code",
+            }),
+          }),
+        }),
+      ],
+    });
+    try {
+      const { result } = await rpc(app, "initialize", initialize);
+      expect(result.serverInfo.name).toBe("code");
+      expect(result.instructions).toBeUndefined();
+      const list = (await rpc(app, "tools/list")).result.tools;
+      expect(list.map((t: any) => t.name)).toEqual(["fromCode"]);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("warns and leaves /mcp unmounted without server/mcp/ or tools", async () => {
+    chdirWithMcp({});
+    const warn = vi.spyOn(console, "warn");
+    const { createTestApp } = await import("../../../testing/create-test-app");
+    const { mcp } = await import("../mcp");
+    const app = await createTestApp({ plugins: [mcp()] });
+    try {
+      expect(warn.mock.calls.flat().join(" ")).toContain(
+        "No server/mcp/ folder and no mcp({ tools }): /mcp serves no tools",
+      );
+      expect((await app.post("/mcp", { headers, body: {} })).status).toBe(404);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("preserves the configured server name and catches the server parser's 413", async () => {
     const { createTestApp } = await import("../../../testing/create-test-app");
     const { mcp } = await import("../mcp");

@@ -143,6 +143,22 @@ describe("tool()", () => {
     expect(result).toContain("Invalid arguments for tool");
     expect(result).toContain("city");
   });
+
+  test("execute receives a ctx whose client is read lazily", async () => {
+    const t = tool({
+      description: "inspects ctx",
+      schema: z.object({}),
+      execute: (_args, ctx) => typeof ctx,
+    });
+    // Outside AppKit there is no service context; not reading `client` must not throw.
+    expect(await t.execute({})).toBe("object");
+    const reads = tool({
+      description: "reads ctx.client",
+      schema: z.object({}),
+      execute: (_args, ctx) => ctx.client,
+    });
+    await expect(reads.execute({})).rejects.toThrow();
+  });
 });
 
 describe("formatZodError", () => {

@@ -42,6 +42,7 @@ export type ServerConfigOverrides =
 
 const SERVER_ENTRY = "server/server.ts";
 const AGENT_ENTRY = "server/agents/*/agent.ts";
+const MCP_TOOLS_ENTRY = "server/mcp/tools/*.ts";
 const DATABASE_ENTRY = "server/database/routes.gen.ts";
 
 function hasDatabaseRoutes(cwd: string): boolean {
@@ -80,15 +81,28 @@ function hasCodeAgents(cwd: string): boolean {
   }
 }
 
+/** True when `server/mcp/tools/` holds at least one `.ts` tool file. */
+function hasMcpTools(cwd: string): boolean {
+  try {
+    return readdirSync(path.join(cwd, "server", "mcp", "tools")).some((f) =>
+      f.endsWith(".ts"),
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** Include discovered modules and remove stale output when sources are deleted. */
 function baseConfig(
   codeAgents: boolean,
+  mcpTools: boolean,
   databaseRoutes: boolean,
 ): ServerBuildConfig {
   return {
     entry: [
       SERVER_ENTRY,
       ...(codeAgents ? [AGENT_ENTRY] : []),
+      ...(mcpTools ? [MCP_TOOLS_ENTRY] : []),
       ...(databaseRoutes ? [DATABASE_ENTRY] : []),
     ],
     unbundle: true,
@@ -108,7 +122,7 @@ function baseConfig(
  * A function override instead receives the computed base and returns the final
  * config, for callers that need full control (including removing the glob).
  *
- * Agent and database entries are included when their conventions exist.
+ * Agent, MCP tool and database entries are included when their conventions exist.
  * The output is cleaned so deleting a route also removes its compiled registry.
  * Pass `opts.codeAgents` to override agent detection (e.g. a non-standard layout).
  */
@@ -118,7 +132,7 @@ export function appkitServerConfig(
 ): ServerBuildConfig {
   const cwd = opts.cwd ?? process.cwd();
   const codeAgents = opts.codeAgents ?? hasCodeAgents(cwd);
-  const base = baseConfig(codeAgents, hasDatabaseRoutes(cwd));
+  const base = baseConfig(codeAgents, hasMcpTools(cwd), hasDatabaseRoutes(cwd));
 
   if (typeof overrides === "function") return overrides(base);
 

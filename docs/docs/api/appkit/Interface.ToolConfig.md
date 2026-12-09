@@ -46,7 +46,7 @@ time instead of debugging a confused agent later.
 ### execute()
 
 ```ts
-execute: (args: output<S>) => unknown;
+execute: (args: output<S>, ctx: ToolContext) => unknown;
 ```
 
 Returning a non-string value is fine: the agent runtime serializes
@@ -54,13 +54,15 @@ the result via `normalizeToolResult` before handing it to the LLM
 (strings pass through; `null` becomes `"null"`; everything else gets
 `JSON.stringify`'d; `undefined` becomes `""`). Return whatever shape
 is most natural for your tool — typically an object — and let the
-runtime handle the wire format.
+runtime handle the wire format. Use `ctx.client` for Databricks calls as
+the identity the tool runs as.
 
 #### Parameters
 
 | Parameter | Type |
 | ------ | ------ |
 | `args` | `output`\<`S`\> |
+| `ctx` | [`ToolContext`](Interface.ToolContext.md) |
 
 #### Returns
 

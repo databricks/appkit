@@ -1,7 +1,9 @@
+import type { ToolProvider } from "shared";
 import { describe, expect, test } from "vitest";
 import { z } from "zod";
 
 import { buildToolkitEntries } from "../build-toolkit";
+import { resolveToolkitFromProvider } from "../toolkit-resolver";
 import { defineTool, type ToolRegistry } from "../tools/define-tool";
 import { isToolkitEntry } from "../types";
 
@@ -62,6 +64,49 @@ describe("buildToolkitEntries", () => {
       rename: { query: "sql" },
     });
     expect(Object.keys(entries).sort()).toEqual(["analytics.history", "sql"]);
+  });
+
+  test("rejects two tools renamed to the same key instead of dropping one", () => {
+    expect(() =>
+      buildToolkitEntries("analytics", registry, {
+        rename: { query: "run", history: "run" },
+      }),
+    ).toThrow(
+      'Toolkit "analytics": tools "query" and "history" both map to "run".',
+    );
+    expect(() =>
+      resolveToolkitFromProvider(
+        "third",
+        {
+          getAgentTools: () => [
+            { name: "a", description: "a", parameters: {} },
+            { name: "b", description: "b", parameters: {} },
+          ],
+          executeAgentTool: async () => "",
+        } as unknown as ToolProvider,
+        { rename: { a: "b" }, prefix: "" },
+      ),
+    ).toThrow('tools "a" and "b" both map to "b"');
+  });
+
+  test("rejects a rename to __proto__ instead of dropping the tools", () => {
+    expect(() =>
+      buildToolkitEntries("analytics", registry, {
+        rename: { query: "__proto__", history: "__proto__" },
+      }),
+    ).toThrow('Toolkit "analytics": tool "query" can\'t be named "__proto__".');
+    expect(() =>
+      resolveToolkitFromProvider(
+        "third",
+        {
+          getAgentTools: () => [
+            { name: "a", description: "a", parameters: {} },
+          ],
+          executeAgentTool: async () => "",
+        } as unknown as ToolProvider,
+        { rename: { a: "__proto__" } },
+      ),
+    ).toThrow('tool "a" can\'t be named "__proto__"');
   });
 
   test("exposes the original plugin+local name so dispatch can route", () => {

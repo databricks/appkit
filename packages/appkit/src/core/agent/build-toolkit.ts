@@ -29,6 +29,7 @@ export function buildToolkitEntries(
   for (const [localName, entry] of Object.entries(registry)) {
     const key = applyToolkitOptions(localName, pluginName, opts);
     if (key === null) continue;
+    assertToolkitKey(out, pluginName, localName, key);
 
     const parameters = toToolJSONSchema(
       entry.schema,
@@ -54,4 +55,25 @@ export function buildToolkitEntries(
   }
 
   return out;
+}
+
+/**
+ * Throws when `key` can't hold `localName`'s entry in `out`: another tool
+ * already maps to it (via `rename`), or it is `__proto__`, which an
+ * assignment would turn into the record's prototype and drop the tool.
+ */
+export function assertToolkitKey(
+  out: Record<string, ToolkitEntry>,
+  pluginName: string,
+  localName: string,
+  key: string,
+): void {
+  if (key === "__proto__")
+    throw new Error(
+      `Toolkit "${pluginName}": tool "${localName}" can't be named "__proto__". Give it another name in 'rename'.`,
+    );
+  if (Object.hasOwn(out, key))
+    throw new Error(
+      `Toolkit "${pluginName}": tools "${out[key].localName}" and "${localName}" both map to "${key}". Give them different names in 'rename'.`,
+    );
 }

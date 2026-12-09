@@ -31,6 +31,7 @@ export {
   mcpServer,
   resolveHostedTools,
   type ToolConfig,
+  type ToolContext,
   type ToolEntry,
   type ToolRegistry,
   tool,

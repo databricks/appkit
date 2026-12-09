@@ -11,7 +11,11 @@ import {
 } from "../../../context/execution-context";
 import { buildToolkitEntries } from "../../../core/agent/build-toolkit";
 import { tool } from "../../../core/agent/tools/tool";
-import { createMockRequest, fakeUserContext } from "../../../testing/fixtures";
+import {
+  createMockRequest,
+  fakeUserContext,
+  mockServiceContext,
+} from "../../../testing/fixtures";
 import { createMockWorkspaceClient } from "../../../testing/mock-workspace-client";
 import { createTestPluginContext } from "../../../testing/test-plugin-context";
 import { buildQueryTools } from "../../analytics/query-tools";
@@ -49,6 +53,34 @@ describe("MCP tools", () => {
       "chosen.unknown",
       "local",
     ]);
+  });
+
+  it("keeps toolkits read-only when only is not a list", () => {
+    const fake = createTestPluginContext({
+      sample: { read: "", write: "" },
+    });
+    const defs = fake.providers.get("sample")?.tools ?? [];
+    defs[0].annotations = { effect: "read" };
+    defs[1].annotations = { effect: "write" };
+    for (const only of [null, "write"]) {
+      const tools = resolveTools(fake.ctx, (plugins) =>
+        plugins.sample.toolkit({ only: only as unknown as string[] }),
+      );
+      expect(tools.map((t) => t.name)).not.toContain("sample.write");
+    }
+  });
+
+  it("fails instead of dropping tools renamed to __proto__", () => {
+    const fake = createTestPluginContext({ sample: { read: "", other: "" } });
+    for (const def of fake.providers.get("sample")?.tools ?? [])
+      def.annotations = { effect: "read" };
+    expect(() =>
+      resolveTools(fake.ctx, (plugins) =>
+        plugins.sample.toolkit({
+          rename: { read: "__proto__", other: "__proto__" },
+        }),
+      ),
+    ).toThrow('can\'t be named "__proto__"');
   });
 
   it("maps effects, legacy hints and idempotency", () => {
@@ -200,6 +232,57 @@ describe("MCP tools", () => {
         plugins.lakebase.toolkit({ runAs: "user" }),
       ),
     ).toThrow("no workspace test yet confirms");
+  });
+
+  it("gives tool() execute the client of the identity it runs as", async () => {
+    const sp = createMockWorkspaceClient();
+    const user = createMockWorkspaceClient();
+    const services = mockServiceContext({
+      serviceDatabricksClient: sp,
+      userDatabricksClient: user,
+    });
+    try {
+      const fake = createTestPluginContext({});
+      const whoami = (runAs: "user" | "app") =>
+        tool({
+          description: runAs,
+          schema: z.object({}),
+          runAs,
+          execute: (_args, ctx) =>
+            ctx.client === user ? "user" : ctx.client === sp ? "sp" : "other",
+        });
+      const tools = resolveTools(fake.ctx, () => ({
+        caller: whoami("user"),
+        app: whoami("app"),
+      }));
+      const req = createMockRequest({ obo: true });
+      const signal = new AbortController().signal;
+      const texts = await Promise.all(
+        tools.map(async (t) => (await t.run(req, {}, signal)).content[0].text),
+      );
+      expect(texts).toEqual(["user", "sp"]);
+    } finally {
+      services.restore();
+    }
+  });
+
+  it("rejects a runAs other than user or app", () => {
+    const fake = createTestPluginContext({ sample: { read: "" } });
+    expect(() =>
+      resolveTools(fake.ctx, () => ({
+        typo: tool({
+          description: "typo",
+          schema: z.object({}),
+          runAs: "App" as "app",
+          execute: () => "",
+        }),
+      })),
+    ).toThrow('MCP tool "typo" has runAs "App"; expected "user" or "app".');
+    expect(() =>
+      resolveTools(fake.ctx, (plugins) =>
+        plugins.sample.toolkit({ runAs: "service" as "app" }),
+      ),
+    ).toThrow('MCP toolkit "sample" has runAs "service"');
   });
 
   it("rejects hosted tools", () => {

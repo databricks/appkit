@@ -1,0 +1,203 @@
+import { existsSync } from "node:fs";
+import fs from "node:fs/promises";
+import path from "node:path";
+
+import { parseYamlFrontmatter } from "../../core/agent/frontmatter";
+import {
+  type FrontmatterToolEntry,
+  parseToolEntry,
+} from "../../core/agent/load-agents";
+import {
+  importCodeModule,
+  resolveCodeAgentsDir,
+} from "../../core/agent/load-code-agents";
+import { isFunctionTool } from "../../core/agent/tools/function-tool";
+import type { AgentTool, AgentTools, Plugins } from "../../core/agent/types";
+import { createLogger } from "../../logging/logger";
+
+const logger = createLogger("mcp");
+const MCP_DIR = "server/mcp";
+const TOOLS_DIR = `${MCP_DIR}/tools`;
+const ALLOWED_KEYS = new Set([
+  "name",
+  "description",
+  "allowedOrigins",
+  "tools",
+  "queries",
+]);
+
+/** What `server/mcp/` contributes to `mcp()`; fields set in code win. */
+interface DiscoveredMcp {
+  name?: string;
+  description?: string;
+  allowedOrigins?: string[];
+  /** The `mcp.md` body, sent to clients in `initialize`. */
+  instructions?: string;
+  tools: (plugins: Plugins) => AgentTools;
+}
+
+const isString = (v: unknown) => typeof v === "string";
+const isStrings = (v: unknown) => Array.isArray(v) && v.every(isString);
+
+/**
+ * Loads `<cwd>/server/mcp/`: `mcp.md` (frontmatter, body as instructions) and
+ * one `tool()` per file in `tools/`, named after the file. Compiled
+ * `dist/mcp/tools` / `build/mcp/tools` wins over the `.ts` sources.
+ * Returns `undefined` when the folder is absent.
+ */
+export async function loadMcpDir(
+  cwd: string,
+): Promise<DiscoveredMcp | undefined> {
+  const dir = path.resolve(cwd, MCP_DIR);
+  if (!existsSync(dir)) return undefined;
+  const mdPath = path.join(dir, "mcp.md");
+  let raw = "";
+  try {
+    raw = await fs.readFile(mdPath, "utf-8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+  }
+  const { data, content } = parseYamlFrontmatter(
+    raw,
+    mdPath,
+    ALLOWED_KEYS,
+    logger,
+  );
+  const field = <T>(
+    key: string,
+    valid: (v: unknown) => boolean,
+    expected: string,
+  ): T | undefined => {
+    const value = data?.[key];
+    if (value === undefined) return undefined;
+    if (!valid(value))
+      throw new Error(
+        `MCP server (${mdPath}) has invalid '${key}:': expected ${expected}.`,
+      );
+    return value as T;
+  };
+  const toolkits = (
+    field<FrontmatterToolEntry[]>("tools", Array.isArray, "a list") ?? []
+  ).map((entry) => {
+    const parsed = parseToolEntry(entry, mdPath, "MCP server");
+    if (parsed.kind === "ambient")
+      throw new Error(
+        `MCP server (${mdPath}) lists '${parsed.toolName}' in 'tools:'; only 'plugin:NAME' entries are allowed. ` +
+          `Files in ${TOOLS_DIR}/ are served without being listed.`,
+      );
+    checkToolkitOptions(
+      parsed.opts,
+      `MCP server (${mdPath}) 'plugin:${parsed.pluginName}'`,
+    );
+    return parsed;
+  });
+  const queries = field<string[]>("queries", isStrings, "a list of names");
+  const name = field<string>("name", isString, "a string");
+  const description = field<string>("description", isString, "a string");
+  const allowedOrigins = field<string[]>("allowedOrigins", isStrings, "a list");
+  const fileTools = await loadToolFiles(cwd);
+
+  return {
+    name,
+    description,
+    allowedOrigins,
+    instructions: content || undefined,
+    tools(plugins) {
+      const out: AgentTools = {};
+      const add = (entries: [string, AgentTool][]) => {
+        for (const [key, entry] of entries) {
+          // `out.__proto__ = …` would drop the tool, and the MCP SDK's plain-object registry rejects inherited keys.
+          if (key in Object.prototype)
+            throw new Error(
+              `MCP tool name "${key}" is reserved: rename it in ${dir}.`,
+            );
+          if (Object.hasOwn(out, key))
+            throw new Error(
+              `MCP tool "${key}" is defined twice by ${dir}: rename a tool file, or use 'prefix' / 'rename'.`,
+            );
+          out[key] = entry;
+        }
+      };
+      add(fileTools);
+      for (const { pluginName, opts } of toolkits)
+        add(Object.entries(plugins[pluginName].toolkit(opts)));
+      if (queries?.length) {
+        if (!("analytics" in plugins))
+          throw new Error(
+            `MCP server (${mdPath}) lists 'queries:', but the analytics plugin is not registered.`,
+          );
+        add(Object.entries(plugins.analytics.queries({ only: queries })));
+      }
+      return out;
+    },
+  };
+}
+
+const OPTION_CHECKS: Record<string, [(v: unknown) => boolean, string]> = {
+  only: [isStrings, "a list of tool names"],
+  except: [isStrings, "a list of tool names"],
+  prefix: [isString, "a string"],
+  rename: [
+    (v) =>
+      typeof v === "object" &&
+      v !== null &&
+      !Array.isArray(v) &&
+      Object.values(v).every(isString),
+    "a map of tool names to new names",
+  ],
+  // The value itself is checked where the identity is resolved (tools.ts).
+  runAs: [isString, '"user" or "app"'],
+};
+
+/**
+ * YAML gives toolkit options any shape. A malformed `only` (null, a string)
+ * must not slip past the read-only default, so reject anything but the
+ * documented shapes.
+ */
+function checkToolkitOptions(opts: object | undefined, owner: string): void {
+  for (const [key, value] of Object.entries(opts ?? {})) {
+    const check = Object.hasOwn(OPTION_CHECKS, key)
+      ? OPTION_CHECKS[key]
+      : undefined;
+    if (!check)
+      throw new Error(
+        `${owner} has unknown option '${key}'; expected only, except, prefix, rename or runAs.`,
+      );
+    if (!check[0](value))
+      throw new Error(`${owner} has invalid '${key}': expected ${check[1]}.`);
+  }
+}
+
+async function loadToolFiles(cwd: string): Promise<[string, AgentTool][]> {
+  const { dir, extensions } = resolveCodeAgentsDir({
+    cwd,
+    exists: existsSync,
+    sourceDir: TOOLS_DIR,
+  });
+  let names: string[];
+  try {
+    // Regular files only: symlinks and subfolders are skipped, as for agents.
+    names = (await fs.readdir(dir, { withFileTypes: true }))
+      .filter((e) => e.isFile() && extensions.includes(path.extname(e.name)))
+      .map((e) => e.name)
+      .sort();
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw err;
+  }
+  const tools: [string, AgentTool][] = [];
+  for (const name of names) {
+    const file = path.join(dir, name);
+    const mod = await importCodeModule(file, "MCP tool");
+    // Agents only warn here; a tool that silently goes missing is worse.
+    if (!mod)
+      throw new Error(
+        `Cannot import MCP tool '${file}' under this runtime (no TypeScript loader). ` +
+          `A production build must compile ${TOOLS_DIR}/ to JS: add '${TOOLS_DIR}/*.ts' to the tsdown entries.`,
+      );
+    if (!isFunctionTool(mod.default))
+      throw new Error(`MCP tool file '${file}' must default-export a tool().`);
+    tools.push([path.basename(name, path.extname(name)), mod.default]);
+  }
+  return tools;
+}

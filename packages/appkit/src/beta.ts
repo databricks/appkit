@@ -60,6 +60,7 @@ export {
   mcpServer,
   resolveHostedTools,
   type ToolConfig,
+  type ToolContext,
   type ToolEntry,
   type ToolRegistry,
   tool,
@@ -147,4 +148,5 @@ export {
   type PolicyDenial,
 } from "./plugins/database/operations";
 
-export type { McpPluginConfig } from "./plugins/mcp";
+// Hidden from the template until a release ships it, so exported here, not by the generated barrel.
+export { mcp, type McpPluginConfig } from "./plugins/mcp";

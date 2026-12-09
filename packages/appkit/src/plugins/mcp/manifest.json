@@ -3,6 +3,7 @@
   "name": "mcp",
   "displayName": "MCP Server Plugin",
   "stability": "beta",
+  "hidden": true,
   "description": "Serve AppKit tools over MCP",
   "resources": { "required": [], "optional": [] }
 }
