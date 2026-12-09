@@ -18,11 +18,11 @@ importers:
   .:
     dependencies:
       '@databricks/appkit':
-        specifier: 0.107.3
-        version: 0.107.3(@types/node@22.20.5)(@types/pg@8.15.6)(lightningcss@1.30.2)(tsx@4.20.6)(vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.20.5)(vite@7.3.8(@types/node@22.20.5)(jiti@2.6.1)(lightningcss@1.30.2)(tsx@4.20.6)(yaml@2.9.1)))
+        specifier: 0.107.4
+        version: 0.107.4(@types/node@22.20.5)(@types/pg@8.15.6)(lightningcss@1.30.2)(tsx@4.20.6)(vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.20.5)(vite@7.3.8(@types/node@22.20.5)(jiti@2.6.1)(lightningcss@1.30.2)(tsx@4.20.6)(yaml@2.9.1)))
       '@databricks/appkit-ui':
-        specifier: 0.107.3
-        version: 0.107.3(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
+        specifier: 0.107.4
+        version: 0.107.4(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       clsx:
         specifier: 2.1.1
         version: 2.1.1
@@ -285,8 +285,8 @@ packages:
   '@clack/prompts@1.0.1':
     resolution: {integrity: sha512-/42G73JkuYdyWZ6m8d/CJtBrGl1Hegyc7Fy78m5Ob+jF85TOUmLR5XLce/U3LxYAw0kJ8CT5aI99RIvPHcGp/Q==}
 
-  '@databricks/appkit-ui@0.107.3':
-    resolution: {integrity: sha512-h9Dd7JD24a+p//gGZvt5+0lUyrXYab8JsBB5pp7peJB8hNP7HX0Xzl4qHXS1JNYcwLfHoFSa6ki68K2kxpEJyg==}
+  '@databricks/appkit-ui@0.107.4':
+    resolution: {integrity: sha512-0MXQ20qf0shm0+hOHlizwB1BvGT9/LjiigGsfnwJGWKCOoVMSytOcfhBkHF67cIQBrPo/B7J2ZXP0+oM+OAqLg==}
     hasBin: true
     peerDependencies:
       react: ^18.0.0 || ^19.0.0
@@ -296,8 +296,8 @@ packages:
       - '@databricks/sdk-statementexecution'
       - '@databricks/sdk-vectorsearch'
 
-  '@databricks/appkit@0.107.3':
-    resolution: {integrity: sha512-XL1FN0zQJD2C6zAqepsg33pym9Y4EXxyRRnLhFi1ULB6Pb4diLyqGetm8PSrdCBmqpbsdlp2vWQ6YMC9CDj0vQ==}
+  '@databricks/appkit@0.107.4':
+    resolution: {integrity: sha512-XWpGVuLJlIIMOIGemplJ4skqE2reC9LNPpIP49LUUmWYK1a59ppmY97KeMYrcb50L0vdWfuLMByZM5CmZfoLYg==}
     hasBin: true
     peerDependencies:
       '@mlflow/core': 0.4.0
@@ -3102,8 +3102,8 @@ packages:
   detect-node-es@1.1.0:
     resolution: {integrity: sha512-ypdmJU/TbBby2Dxibuv7ZLW3Bs1QEmM7nHjEANfohJLvE0XVujisn1qPJcZxg+qDucsr+bP6fLD1rPS3AhJ7EQ==}
 
-  dompurify@3.4.17:
-    resolution: {integrity: sha512-B/pSlYVHQ58kqISD/yDjuJ1yfzI34m1gF4lAod2bwSRhiN4K5Cl3H8Af7hqB2PmTL911tdEudnnXn5FnhRoz0w==}
+  dompurify@3.5.0:
+    resolution: {integrity: sha512-LYC0ZkE8P1V42JsRYTwMdme/2ET8SpOc5AA2eOFjP/IadvRd2fwiT4TVz5vkfy0XUx12aS2UaRkTnfVPNOv9vw==}
 
   dotenv@16.6.1:
     resolution: {integrity: sha512-uBq4egWHTcTt33a72vpSG0z3HnPuIl6NqYcTrKEg2azoEyl2hpW0zqlxysq2pK9HlDIHyHyakeYaYnSAwd8bow==}
@@ -4555,8 +4555,8 @@ packages:
     resolution: {integrity: sha512-si7QWI6zUMq56bESFvagtmzMdGOtoxfR+Sez11Mobfc7tm+VkUckk9bW2UeffTGVUbOksxmSw0AA2gs8g71NCQ==}
     engines: {node: '>=12'}
 
-  ws@8.21.0:
-    resolution: {integrity: sha512-Vsp28b7DRcimFQvrqu2Wek3z1iYxDCWqHYB8Qsnk/S4RfaCQzPGPyBNuVjJV3cd6UiKtUtp6sNM77gWvzcCH+g==}
+  ws@8.23.0:
+    resolution: {integrity: sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -4793,7 +4793,7 @@ snapshots:
       picocolors: 1.1.1
       sisteransi: 1.0.5
 
-  '@databricks/appkit-ui@0.107.3(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)':
+  '@databricks/appkit-ui@0.107.4(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)':
     dependencies:
       '@ast-grep/napi': 0.37.0
       '@clack/prompts': 1.0.1
@@ -4847,7 +4847,7 @@ snapshots:
       clsx: 2.1.1
       cmdk: 1.1.1(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       commander: 12.1.0
-      dompurify: 3.4.17
+      dompurify: 3.5.0
       dotenv: 16.6.1
       echarts: 6.1.0
       echarts-for-react: 3.0.5(echarts@6.1.0)(react@19.2.4)
@@ -4875,7 +4875,7 @@ snapshots:
       - '@types/react'
       - '@types/react-dom'
 
-  '@databricks/appkit@0.107.3(@types/node@22.20.5)(@types/pg@8.15.6)(lightningcss@1.30.2)(tsx@4.20.6)(vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.20.5)(vite@7.3.8(@types/node@22.20.5)(jiti@2.6.1)(lightningcss@1.30.2)(tsx@4.20.6)(yaml@2.9.1)))':
+  '@databricks/appkit@0.107.4(@types/node@22.20.5)(@types/pg@8.15.6)(lightningcss@1.30.2)(tsx@4.20.6)(vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.20.5)(vite@7.3.8(@types/node@22.20.5)(jiti@2.6.1)(lightningcss@1.30.2)(tsx@4.20.6)(yaml@2.9.1)))':
     dependencies:
       '@ast-grep/napi': 0.37.0
       '@clack/prompts': 1.0.1
@@ -4930,7 +4930,7 @@ snapshots:
       picocolors: 1.1.1
       semver: 7.7.3
       vite: 7.3.8(@types/node@22.20.5)(jiti@2.6.1)(lightningcss@1.30.2)(tsx@4.20.6)(yaml@2.9.1)
-      ws: 8.21.0
+      ws: 8.23.0
       yaml: 2.9.1
       zod: 4.6.7
     optionalDependencies:
@@ -7619,7 +7619,7 @@ snapshots:
 
   detect-node-es@1.1.0: {}
 
-  dompurify@3.4.17:
+  dompurify@3.5.0:
     optionalDependencies:
       '@types/trusted-types': 2.0.7
 
@@ -8955,7 +8955,7 @@ snapshots:
       string-width: 5.1.2
       strip-ansi: 7.2.0
 
-  ws@8.21.0: {}
+  ws@8.23.0: {}
 
   xtend@4.0.2: {}
 
