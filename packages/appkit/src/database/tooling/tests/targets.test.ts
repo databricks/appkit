@@ -614,7 +614,7 @@ targets:
         tempApp({ "databricks.yml": `${variables}targets:\n  dev: {}\n` }),
         {},
       ),
-    ).toEqual({ branch: "projects/p/branches/main", database: null });
+    ).toEqual({ branch: "projects/p/branches/main", databases: [null] });
   });
 });
 
