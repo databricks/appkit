@@ -29,6 +29,8 @@ export function buildToolkitEntries(
   for (const [localName, entry] of Object.entries(registry)) {
     const key = applyToolkitOptions(localName, pluginName, opts);
     if (key === null) continue;
+    if (Object.hasOwn(out, key))
+      throw duplicateToolkitKey(pluginName, out[key].localName, localName, key);
 
     const parameters = toToolJSONSchema(
       entry.schema,
@@ -54,4 +56,16 @@ export function buildToolkitEntries(
   }
 
   return out;
+}
+
+/** Two local tools mapped to one key (via `rename`) would silently drop one. */
+export function duplicateToolkitKey(
+  pluginName: string,
+  first: string,
+  second: string,
+  key: string,
+): Error {
+  return new Error(
+    `Toolkit "${pluginName}": tools "${first}" and "${second}" both map to "${key}". Give them different names in 'rename'.`,
+  );
 }

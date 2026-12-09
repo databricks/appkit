@@ -83,8 +83,9 @@ Each file in `tools/` default-exports a `tool()` and is served under its file
 name. A file is served because it exists; plugin tools and queries are served
 only when `mcp.md` lists them. Nothing is served by default: with no
 `server/mcp/` folder and no `mcp({ tools })`, `/mcp` is not mounted and a
-warning is logged. A name served twice, a file that does not default-export a
-`tool()`, or an invalid field fails startup.
+warning is logged. A name served twice (including two tools renamed to the same
+name), a file that does not default-export a `tool()`, or an invalid field or
+toolkit option (for example `only` that is not a list of names) fails startup.
 
 ```ts
 // server/mcp/tools/whoami.ts
