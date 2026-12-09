@@ -252,6 +252,15 @@ All notable changes to this project will be documented in this file.
 
 # Changelog
 
+# Changelog
+
+## [0.107.5](https://github.com/databricks/appkit/compare/v0.107.4...v0.107.5) (2026-12-09)
+
+### appkit
+
+* **appkit:** restore dev sp fallback for proxied requests without a token ([#781](https://github.com/databricks/appkit/issues/781)) ([5c08bc3](https://github.com/databricks/appkit/commit/5c08bc310d02cc51f017f9ebebcb9dd239145206))
+
+
 ## [0.107.4](https://github.com/databricks/appkit/compare/v0.107.3...v0.107.4) (2026-12-09)
 
 ### deps
