@@ -143,4 +143,16 @@ describe("loadMcpDir", () => {
       'MCP tool "query.whoami" is defined twice',
     );
   });
+
+  it.each(["__proto__", "constructor"])(
+    "rejects a tool file named %s instead of dropping it",
+    async (name) => {
+      write(`dist/mcp/tools/${name}.mjs`, toolFile(name));
+      fs.mkdirSync(path.join(cwd, "server/mcp"), { recursive: true });
+      const found = await loadMcpDir(cwd);
+      expect(() => found?.tools({} as Plugins)).toThrow(
+        `MCP tool name "${name}" is reserved`,
+      );
+    },
+  );
 });
