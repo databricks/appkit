@@ -254,6 +254,15 @@ All notable changes to this project will be documented in this file.
 
 # Changelog
 
+# Changelog
+
+## [0.108.0](https://github.com/databricks/appkit/compare/v0.107.5...v0.108.0) (2026-12-09)
+
+### appkit
+
+* **appkit:** apply committed database migrations on deploy start, in schema app by default ([#654](https://github.com/databricks/appkit/issues/654)) ([c7cf736](https://github.com/databricks/appkit/commit/c7cf736ad964735b10bf41fc2f3519afc995eebf))
+
+
 ## [0.107.5](https://github.com/databricks/appkit/compare/v0.107.4...v0.107.5) (2026-12-09)
 
 ### appkit
