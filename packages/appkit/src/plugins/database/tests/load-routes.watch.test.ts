@@ -47,6 +47,8 @@ test("the standard watcher reloads first, edited, shared, added, and deleted ope
   await write(
     "server/main.ts",
     `
+    import { existsSync, writeFileSync } from "node:fs";
+    import path from "node:path";
     import { loadDefaultDatabaseRoutes } from ${source("plugins/database/load-routes.ts")};
     import { appKitTypesPlugin } from ${source("type-generator/vite-plugin.ts")};
     import { createServer } from ${JSON.stringify(require.resolve("vite"))};
@@ -54,6 +56,32 @@ test("the standard watcher reloads first, edited, shared, added, and deleted ope
     await routes.schema();
     const modules = await Promise.all(routes.modules.map(module => module.load()));
     const vite = await createServer({ configFile: false, root: ${JSON.stringify(path.join(root, "client"))}, plugins: [appKitTypesPlugin()], server: { middlewareMode: true, hmr: false } });
+    // chokidar reads a directory before it attaches its fs.watch, so a route
+    // file created right after boot can fall into that gap and never be
+    // reported. Hold BOOT until the watcher proves it sees writes in routes/.
+    const routesDir = path.resolve("server/database/routes");
+    if (existsSync(routesDir)) {
+      const probe = path.join(routesDir, ".watch-probe.txt");
+      let seen = false;
+      for (let attempt = 0; !seen && attempt < 40; attempt++) {
+        const noticed = new Promise((resolve) => {
+          const onEvent = (_event: string, changed: string) => {
+            if (changed === probe) {
+              vite.watcher.off("all", onEvent);
+              resolve(true);
+            }
+          };
+          vite.watcher.on("all", onEvent);
+          setTimeout(() => {
+            vite.watcher.off("all", onEvent);
+            resolve(false);
+          }, 250);
+        });
+        writeFileSync(probe, String(attempt));
+        seen = await noticed;
+      }
+      if (!seen) throw new Error("the routes watcher never noticed the probe write");
+    }
     console.log("BOOT " + JSON.stringify(modules.map(module => ({ name: module.operation.name, marker: module.marker, type: module.operation.output.shape.body.type }))));
     process.on("SIGTERM", async () => { await vite.close(); process.exit(0); });
     setInterval(() => {}, 1000);
