@@ -128,8 +128,9 @@ export function resolveTools(
         const identity = toolkitIdentity(name, runAs);
         const entries = resolveToolkitFromProvider(name, provider, rest);
         for (const [key, entry] of Object.entries(entries)) {
+          // Only a real list of names may publish write tools; `only: null` or a string must not.
           if (
-            rest.only === undefined &&
+            !Array.isArray(rest.only) &&
             (entry.annotations ?? entry.def.annotations)?.effect !== "read"
           )
             delete entries[key];

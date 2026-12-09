@@ -55,6 +55,21 @@ describe("MCP tools", () => {
     ]);
   });
 
+  it("keeps toolkits read-only when only is not a list", () => {
+    const fake = createTestPluginContext({
+      sample: { read: "", write: "" },
+    });
+    const defs = fake.providers.get("sample")?.tools ?? [];
+    defs[0].annotations = { effect: "read" };
+    defs[1].annotations = { effect: "write" };
+    for (const only of [null, "write"]) {
+      const tools = resolveTools(fake.ctx, (plugins) =>
+        plugins.sample.toolkit({ only: only as unknown as string[] }),
+      );
+      expect(tools.map((t) => t.name)).not.toContain("sample.write");
+    }
+  });
+
   it("maps effects, legacy hints and idempotency", () => {
     expect(mapAnnotations({ effect: "read", idempotent: true })).toEqual({
       readOnlyHint: true,

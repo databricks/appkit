@@ -85,6 +85,10 @@ export async function loadMcpDir(
         `MCP server (${mdPath}) lists '${parsed.toolName}' in 'tools:'; only 'plugin:NAME' entries are allowed. ` +
           `Files in ${TOOLS_DIR}/ are served without being listed.`,
       );
+    checkToolkitOptions(
+      parsed.opts,
+      `MCP server (${mdPath}) 'plugin:${parsed.pluginName}'`,
+    );
     return parsed;
   });
   const queries = field<string[]>("queries", isStrings, "a list of names");
@@ -127,6 +131,41 @@ export async function loadMcpDir(
       return out;
     },
   };
+}
+
+const OPTION_CHECKS: Record<string, [(v: unknown) => boolean, string]> = {
+  only: [isStrings, "a list of tool names"],
+  except: [isStrings, "a list of tool names"],
+  prefix: [isString, "a string"],
+  rename: [
+    (v) =>
+      typeof v === "object" &&
+      v !== null &&
+      !Array.isArray(v) &&
+      Object.values(v).every(isString),
+    "a map of tool names to new names",
+  ],
+  // The value itself is checked where the identity is resolved (tools.ts).
+  runAs: [isString, '"user" or "app"'],
+};
+
+/**
+ * YAML gives toolkit options any shape. A malformed `only` (null, a string)
+ * must not slip past the read-only default, so reject anything but the
+ * documented shapes.
+ */
+function checkToolkitOptions(opts: object | undefined, owner: string): void {
+  for (const [key, value] of Object.entries(opts ?? {})) {
+    const check = Object.hasOwn(OPTION_CHECKS, key)
+      ? OPTION_CHECKS[key]
+      : undefined;
+    if (!check)
+      throw new Error(
+        `${owner} has unknown option '${key}'; expected only, except, prefix, rename or runAs.`,
+      );
+    if (!check[0](value))
+      throw new Error(`${owner} has invalid '${key}': expected ${check[1]}.`);
+  }
 }
 
 async function loadToolFiles(cwd: string): Promise<[string, AgentTool][]> {

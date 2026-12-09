@@ -106,6 +106,21 @@ describe("loadMcpDir", () => {
     );
   });
 
+  it.each([
+    ["{ only: null }", "invalid 'only': expected a list of tool names"],
+    ["{ only: writer }", "invalid 'only': expected a list of tool names"],
+    ["[read, 1]", "invalid 'only': expected a list of tool names"],
+    ["{ except: x }", "invalid 'except': expected a list of tool names"],
+    ["{ prefix: [a] }", "invalid 'prefix': expected a string"],
+    ["{ rename: { a: [b] } }", "invalid 'rename'"],
+    ["{ runAs: 1 }", "invalid 'runAs'"],
+    ["{ onlyy: [a] }", "unknown option 'onlyy'"],
+    ["{ constructor: [a] }", "unknown option 'constructor'"],
+  ])("rejects malformed toolkit options %s", async (opts, message) => {
+    write("server/mcp/mcp.md", `---\ntools:\n  - plugin:files: ${opts}\n---\n`);
+    await expect(loadMcpDir(cwd)).rejects.toThrow(message);
+  });
+
   it("serves each tool file by its file name, skipping subfolders", async () => {
     write("server/mcp/tools/whoami.ts", toolFile("source"));
     write("server/mcp/tools/nested/skip.ts", toolFile("nested"));
