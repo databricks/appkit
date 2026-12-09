@@ -350,16 +350,14 @@ describe("applyPendingMigrations", () => {
       );
     });
 
-    test("what it throws reaches the caller unchanged: nothing applied, the lock released", async () => {
+    test("its refusal reaches the caller unchanged: nothing applied, the lock released", async () => {
       const folder = twoMigrations();
       const { pool, client, state } = fakePool({ recorded: null });
       const refusal = new Error("tables left in public");
 
       const error = await applyPendingMigrations(pool, {
         ...options(folder),
-        beforeApply: async () => {
-          throw refusal;
-        },
+        beforeApply: async () => refusal,
       }).catch((caught: unknown) => caught);
 
       expect(error).toBe(refusal);

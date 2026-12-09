@@ -162,6 +162,7 @@ describe("migrateOnStart", () => {
   test("applies from <root>/config/database/migrations into the schema's own journal, and logs one summary", async () => {
     const root = appRootWithMigrations();
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     applyPendingMigrations.mockResolvedValueOnce({
       ...nothingDone,
       applied: ["0001_migration"],
@@ -177,6 +178,9 @@ describe("migrateOnStart", () => {
       onDrift: "refuse",
       beforeApply: expect.any(Function),
     });
+    expect(warn.mock.calls.flat().join(" ")).toContain(
+      "column types, indexes and constraints were not verified",
+    );
     const logged = log.mock.calls.map((call) => call.map(String).join(" "));
     expect(logged).toEqual([
       expect.stringMatching(
@@ -415,7 +419,7 @@ describe("migrateOnStart: tables an earlier release left in public", () => {
 
   function deployBranch(
     recorded: readonly string[],
-    catalog: readonly { schema_name: string; table_name: string }[],
+    catalog: readonly { schema_name: string; table_name: string }[] | Error,
   ) {
     const statements: string[] = [];
     const client = {
@@ -442,7 +446,10 @@ describe("migrateOnStart: tables an earlier release left in public", () => {
         if (text.includes("pg_try_advisory_lock(")) {
           return { rows: [{ locked: true }] };
         }
-        if (text.includes("'public'")) return { rows: catalog };
+        if (text.includes("'public'")) {
+          if (catalog instanceof Error) throw catalog;
+          return { rows: catalog };
+        }
         return { rows: [] };
       }),
     };
@@ -471,6 +478,24 @@ describe("migrateOnStart: tables an earlier release left in public", () => {
       expect.stringContaining("c.relowner"),
       expect.stringMatching(/^select hash, created_at/),
     ]);
+  });
+
+  test("catalog failure names the check and SQLSTATE without exposing driver text", async () => {
+    const { root } = appRootWithNotesMigration();
+    const branch = deployBranch(
+      [],
+      Object.assign(new Error("private driver detail"), { code: "08006" }),
+    );
+    await expect(
+      migrateOnStart(pool, schema, root, deployEnv),
+    ).rejects.toMatchObject({
+      category: "SETUP_FAILED",
+      message: expect.stringContaining(
+        "Checking for tables left in public failed (SQLSTATE 08006)",
+      ),
+      clientMessage: "Database setup failed",
+    });
+    expect(branch.statements).not.toContain("begin");
   });
 
   test("a pending migration, the default schema and every declared table in public: refused, nothing applied", async () => {

@@ -117,7 +117,9 @@ export async function migrateOnStart(
           schema,
         );
         if (leftInPublic) {
-          throw databaseSetupFailed(`not applying migrations: ${leftInPublic}`);
+          return databaseSetupFailed(
+            `not applying migrations: ${leftInPublic}`,
+          );
         }
       },
     });
@@ -132,6 +134,13 @@ export async function migrateOnStart(
       throw databaseSetupFailed(error.message);
     }
     throw error;
+  }
+  if (result.adopted.length > 0) {
+    logger.warn(
+      "Adopted %s in schema %s by table and column names only; column types, indexes and constraints were not verified.",
+      result.adopted.join(", "),
+      schema.$schemaName,
+    );
   }
   logger.info(
     "Migrations for schema %s from %s: applied=%d adopted=%d edited=%d unknown=%d lock_wait_ms=%d duration_ms=%d",

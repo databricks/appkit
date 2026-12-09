@@ -39,7 +39,7 @@ interface ApplyMigrationsOptions {
   readonly lockWaitMs?: number;
   readonly lockTimeoutMs?: number;
   readonly onDrift?: DriftPolicy;
-  readonly beforeApply?: (client: PoolClient) => Promise<void>;
+  readonly beforeApply?: (client: PoolClient) => Promise<Error | void>;
 }
 
 interface ApplyMigrationsResult {
@@ -1044,8 +1044,11 @@ export async function applyPendingMigrations(
 
     const toApply = [...history.pending];
     run.pending = tags(toApply);
-    if (toApply.length > 0 && options.beforeApply) {
-      await options.beforeApply(client);
+    const { beforeApply } = options;
+    if (toApply.length > 0 && beforeApply) {
+      run.step = "Checking for tables left in public";
+      const refusal = await wrapped(() => beforeApply(client));
+      if (refusal) throw refusal;
     }
 
     return await wrapped(async () => {
