@@ -91,7 +91,7 @@ describe("detectTablesLeftInPublic", () => {
     const reason = await detectTablesLeftInPublic(sql, implicit);
 
     expect(reason).toContain(
-      'none of the declared tables exist in schema "app", but public has boards, notes',
+      'missing declared tables in schema "app": public has boards, notes',
     );
     expect(reason).toContain(
       'pass { schemaName: "public" } as the second argument of defineSchema()',
@@ -108,12 +108,23 @@ describe("detectTablesLeftInPublic", () => {
     );
   });
 
+  test("blocks only the tables that are missing in app", async () => {
+    const { sql } = catalog([
+      { schema_name: "app", table_name: "boards" },
+      { schema_name: "public", table_name: "boards" },
+      { schema_name: "public", table_name: "notes" },
+    ]);
+    const reason = await detectTablesLeftInPublic(sql, implicit);
+    expect(reason).toContain("public has notes.");
+    expect(reason).not.toContain("boards");
+  });
+
   test.each([
     [
-      "a declared table already in app",
+      "the same declared table already in app and public",
       [
         { schema_name: "app", table_name: "boards" },
-        { schema_name: "public", table_name: "notes" },
+        { schema_name: "public", table_name: "boards" },
       ],
     ],
     ["a fresh database", []],

@@ -484,7 +484,7 @@ describe("migrateOnStart: tables an earlier release left in public", () => {
     expect(error).toBeInstanceOf(DatabasePluginError);
     expect(error).toMatchObject({ category: "SETUP_FAILED", phase: "setup" });
     expect((error as Error).message).toContain(
-      'not applying migrations: none of the declared tables exist in schema "app", but public has notes.',
+      'not applying migrations: missing declared tables in schema "app": public has notes.',
     );
     expect((error as Error).message).toContain(
       'pass { schemaName: "public" } as the second argument of defineSchema()',

@@ -191,10 +191,11 @@ tables to `app`. The check runs whether or not the app migrates. When it finds e
 error says the default moved to `app` and offers `{ schemaName: "public" }`.
 
 The upgrade does not start migrating, because the deploy flag below is off unless the app's `app.yaml` sets it. With
-migrate on start and no `schemaName`, startup refuses before it applies anything when some declared tables exist in
-`public` and none exist in `app`. Otherwise an upgraded app would create empty tables in `app` and serve them.
+migrate on start and no `schemaName`, startup refuses before it applies anything when a declared table exists in
+`public` but not in `app`, even if other tables have already moved. Otherwise an upgraded app would create empty tables in `app` and serve them.
 `appkit db migrate` refuses the same case. Both errors say to set `{ schemaName: "public" }` or move the tables. The
-release notes carry an upgrade section.
+release notes carry an upgrade section. The `database.sql` and `tx.sql` tags preserve the connection's `search_path`;
+qualify app tables in raw queries (for example, `FROM app.notes`).
 
 The operation stack separately replaces the beta AutoCRUD HTTP surface and entity hooks. Applications move those calls
 to named operations, as design 002 describes. No compatibility layer keeps the removed HTTP API.

@@ -70,9 +70,10 @@ export async function detectTablesLeftInPublic(
   const schemaName = schema.$schemaName;
   const declared = Object.values(schema.$tables).map((table) => table.$name);
   const { inSchema, inPublic } = await locateTables(sql, schemaName, declared);
-  if (inSchema.length > 0 || inPublic.length === 0) return undefined;
+  const leftInPublic = inPublic.filter((name) => !inSchema.includes(name));
+  if (leftInPublic.length === 0) return undefined;
   return (
-    `none of the declared tables exist in schema "${schemaName}", but public has ${inPublic.join(", ")}. ` +
+    `missing declared tables in schema "${schemaName}": public has ${leftInPublic.join(", ")}. ` +
     `Migrating would create empty copies in "${schemaName}" and the app would serve those. ` +
     `${keepInPublicAdvice(schemaName)} ` +
     `To use schema "${schemaName}", move the tables there first (ALTER TABLE public.<table> SET SCHEMA ${schemaName}), ` +
