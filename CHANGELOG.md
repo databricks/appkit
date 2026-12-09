@@ -250,6 +250,15 @@ All notable changes to this project will be documented in this file.
 
 # Changelog
 
+# Changelog
+
+## [0.107.4](https://github.com/databricks/appkit/compare/v0.107.3...v0.107.4) (2026-12-09)
+
+### deps
+
+* **deps:** move to standard vite 7.3.8 and clear security advisories ([#776](https://github.com/databricks/appkit/issues/776)) ([e494772](https://github.com/databricks/appkit/commit/e49477240a3b8c2e46b52b0b83e81d625e8d60ee))
+
+
 ## [0.107.3](https://github.com/databricks/appkit/compare/v0.107.2...v0.107.3) (2026-12-08)
 
 ### appkit
