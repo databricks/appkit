@@ -93,9 +93,23 @@ describe.skipIf(!url)("runMigrate against Postgres", () => {
 
   test("a migration that fails on the branch's data is removed, and the fixed schema.ts applies", async () => {
     writeSchema("id: id(), body: text()");
+    expect(
+      (await admin.query("select to_regnamespace($1) as schema", [schema]))
+        .rows,
+    ).toEqual([{ schema: null }]);
     await expect(
       runMigrate(ctx, { interactive: false }),
     ).resolves.toMatchObject({ applied: ["0000_migration"] });
+    await expect(
+      runMigrate(ctx, { interactive: false }),
+    ).resolves.toMatchObject({ generated: null, applied: [] });
+    expect(
+      (
+        await admin.query(
+          `select count(*)::int as count from "${schema}".__drizzle_migrations`,
+        )
+      ).rows,
+    ).toEqual([{ count: 1 }]);
     await admin.query(`insert into "${schema}".notes (body) values ('kept')`);
 
     writeSchema("id: id(), body: text(), title: text().notNull()");
