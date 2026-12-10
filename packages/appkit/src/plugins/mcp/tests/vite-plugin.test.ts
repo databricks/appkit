@@ -1,4 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -6,6 +12,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   listViews,
+  removeStaleViews,
   viewEntryHtml,
   viewEntryModule,
   warnIfOversized,
@@ -106,5 +113,23 @@ describe("warnIfOversized", () => {
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain("big.html");
     expect(warnings[0]).toContain("1001 kB");
+  });
+});
+
+describe("removeStaleViews", () => {
+  it("deletes built views without a source and keeps the rest", () => {
+    const app = makeTempDir("stale");
+    mkdirSync(join(app, "dist/mcp/views"), { recursive: true });
+    writeFileSync(join(app, "dist/mcp/views/kept.html"), "");
+    writeFileSync(join(app, "dist/mcp/views/gone.html"), "");
+    writeFileSync(join(app, "dist/mcp/views/notes.txt"), "");
+    removeStaleViews(app, ["kept"]);
+    expect(existsSync(join(app, "dist/mcp/views/kept.html"))).toBe(true);
+    expect(existsSync(join(app, "dist/mcp/views/gone.html"))).toBe(false);
+    expect(existsSync(join(app, "dist/mcp/views/notes.txt"))).toBe(true);
+  });
+
+  it("does nothing when nothing was built yet", () => {
+    expect(() => removeStaleViews(makeTempDir("none"), [])).not.toThrow();
   });
 });

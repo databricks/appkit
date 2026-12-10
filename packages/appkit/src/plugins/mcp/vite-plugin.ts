@@ -109,16 +109,20 @@ function publish(
 ): void {
   const builtHtml = path.join(cacheOutDir, path.relative(viteRoot, entryHtml));
   const finalHtml = path.join(appRoot, OUT_DIR, `${name}.html`);
-  try {
-    fs.mkdirSync(path.dirname(finalHtml), { recursive: true });
-    fs.copyFileSync(builtHtml, finalHtml);
-  } catch (error) {
-    logger?.warn(
-      `[appkit-mcp-views] could not publish ${name}.html: ${error instanceof Error ? error.message : String(error)}`,
-    );
-    return;
-  }
+  // A failed copy fails the build: mcp() would otherwise serve an old view.
+  fs.mkdirSync(path.dirname(finalHtml), { recursive: true });
+  fs.copyFileSync(builtHtml, finalHtml);
   if (logger) warnIfOversized(logger, finalHtml);
+}
+
+/** Deletes built views whose source is gone, so mcp() cannot serve them. @internal */
+export function removeStaleViews(appRoot: string, views: string[]): void {
+  const dir = path.join(appRoot, OUT_DIR);
+  if (!fs.existsSync(dir)) return;
+  for (const file of fs.readdirSync(dir)) {
+    if (file.endsWith(".html") && !views.includes(file.slice(0, -5)))
+      fs.rmSync(path.join(dir, file));
+  }
 }
 
 /**
@@ -221,7 +225,9 @@ export function appKitMcpViewsPlugin(): Plugin {
       // shortcut: a view file added while dev runs needs a restart, the
       // watchers are set up once here.
       started = (async () => {
-        for (const name of listViews(viteRoot)) {
+        const views = listViews(viteRoot);
+        removeStaleViews(path.dirname(viteRoot), views);
+        for (const name of views) {
           if (closed) return;
           const watcher = await buildView(viteRoot, name, true);
           if (watcher) {
@@ -243,7 +249,9 @@ export function appKitMcpViewsPlugin(): Plugin {
       if (nested) return;
       if (command === "serve") return stopWatchers();
       return (async () => {
-        for (const name of listViews(viteRoot)) {
+        const views = listViews(viteRoot);
+        removeStaleViews(path.dirname(viteRoot), views);
+        for (const name of views) {
           await buildView(viteRoot, name, false);
         }
       })();
