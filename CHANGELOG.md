@@ -262,6 +262,15 @@ All notable changes to this project will be documented in this file.
 
 # Changelog
 
+# Changelog
+
+## [0.111.1](https://github.com/databricks/appkit/compare/v0.111.0...v0.111.1) (2026-12-10)
+
+### deps
+
+* **deps:** move to Vite 8 and drop the rolldown-vite alias ([#777](https://github.com/databricks/appkit/issues/777)) ([381e8a0](https://github.com/databricks/appkit/commit/381e8a00b5888f6bb4b70a820c2ef1f31e525ffe))
+
+
 ## [0.111.0](https://github.com/databricks/appkit/compare/v0.110.0...v0.111.0) (2026-12-10)
 
 ### appkit
