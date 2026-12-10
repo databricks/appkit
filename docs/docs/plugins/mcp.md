@@ -21,6 +21,9 @@ direct calls exists. Restrict access to the App accordingly.
 
 ## Setup
 
+`databricks apps init` does not offer this plugin yet. Add it to your server
+entry yourself:
+
 ```ts
 import { createApp, genie, server } from "@databricks/appkit";
 import { mcp, tool } from "@databricks/appkit/beta";
