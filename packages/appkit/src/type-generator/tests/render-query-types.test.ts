@@ -1,6 +1,27 @@
 import { describe, expect, test } from "vitest";
 
-import { generateQueryTypeDeclarations } from "../render-query-types";
+import {
+  buildQueryMetadataBundle,
+  generateQueryTypeDeclarations,
+} from "../render-query-types";
+
+describe("buildQueryMetadataBundle", () => {
+  test("keeps the columns of described queries and leaves out the rest", () => {
+    const bundle = buildQueryMetadataBundle([
+      {
+        name: "ok",
+        type: "",
+        columns: [{ name: "id", type: "BIGINT" }],
+      },
+      { name: "failed", type: "", degraded: true },
+      { name: "empty", type: "", degraded: true, columns: [] },
+    ]);
+    expect(bundle).toEqual({
+      version: 1,
+      queries: { ok: { columns: [{ name: "id", type: "BIGINT" }] } },
+    });
+  });
+});
 
 describe("generateQueryTypeDeclarations", () => {
   test("quotes invalid identifiers and preserves valid identifiers", () => {

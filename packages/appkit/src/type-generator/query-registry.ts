@@ -23,6 +23,7 @@ import { type DescribeFormatMemo, describeAdaptive } from "./statement-result";
 import { createTypegenWorkspaceClient } from "./typegen-client";
 import {
   type DatabricksStatementExecutionResponse,
+  type QueryColumn,
   type QueryFatalError,
   type QueryGenerationResult,
   type QuerySchema,
@@ -153,7 +154,7 @@ export function convertToQueryType(
   result: DatabricksStatementExecutionResponse,
   sql: string,
   queryName: string,
-): { type: string; hasResults: boolean } {
+): { type: string; hasResults: boolean; columns: QueryColumn[] } {
   const dataRows = result.result?.dataArray || [];
   let columns = dataRows.map((row) => ({
     name: row[0] || "",
@@ -209,7 +210,11 @@ export function convertToQueryType(
     };
   }`;
 
-  return { type, hasResults };
+  return {
+    type,
+    hasResults,
+    columns: columns.map(({ name, type_name }) => ({ name, type: type_name })),
+  };
 }
 
 /**
@@ -237,11 +242,11 @@ function degradedType(
   queryName: string,
   sql: string,
   sqlHash: string,
-): Pick<QuerySchema, "type" | "degraded"> {
+): Pick<QuerySchema, "type" | "degraded" | "columns"> {
   const prior = cache.queries[queryName];
   const canReusePrior = prior?.hash === sqlHash && !prior.retry;
   return canReusePrior
-    ? { type: prior.type }
+    ? { type: prior.type, columns: prior.columns }
     : {
         type: generateUnknownResultQuery(sql, queryName),
         degraded: true,
@@ -596,10 +601,15 @@ export async function generateQueriesFromDescribe(
     const sqlHash = hashSQL(sql);
 
     const cached = cache.queries[queryName];
-    if (cached && cached.hash === sqlHash && !cached.retry) {
+    // An entry without columns predates them: describe again to fill the metadata bundle.
+    if (cached && cached.hash === sqlHash && !cached.retry && cached.columns) {
       cachedResults.push({
         index: i,
-        schema: { name: queryName, type: cached.type },
+        schema: {
+          name: queryName,
+          type: cached.type,
+          columns: cached.columns,
+        },
       });
       logEntries.push({ queryName, status: "HIT" });
     } else {
@@ -639,7 +649,12 @@ export async function generateQueriesFromDescribe(
         status: "ok";
         index: number;
         schema: QuerySchema;
-        cacheEntry: { hash: string; type: string; retry: boolean };
+        cacheEntry: {
+          hash: string;
+          type: string;
+          retry: boolean;
+          columns: QueryColumn[];
+        };
       }
     | {
         // Reachable warehouse ran DESCRIBE and rejected the statement — a
@@ -898,7 +913,11 @@ export async function generateQueriesFromDescribe(
           };
         }
 
-        const { type, hasResults } = convertToQueryType(result, sql, queryName);
+        const { type, hasResults, columns } = convertToQueryType(
+          result,
+          sql,
+          queryName,
+        );
         if (!hasResults) {
           // Described, but no result columns. Emit `unknown` and retry next run;
           // do not cache (we never persist `result: unknown`).
@@ -911,8 +930,8 @@ export async function generateQueriesFromDescribe(
         return {
           status: "ok",
           index,
-          schema: { name: queryName, type },
-          cacheEntry: { hash: sqlHash, type, retry: false },
+          schema: { name: queryName, type, columns },
+          cacheEntry: { hash: sqlHash, type, retry: false, columns },
         };
       };
 

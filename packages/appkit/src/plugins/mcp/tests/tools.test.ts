@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { QUERY_METADATA_FILE } from "../../../../../shared/src/schemas/query-metadata-bundle";
 import {
   getCallerContext,
   runInCallerContext,
@@ -462,6 +463,71 @@ describe("MCP tools", () => {
         {},
         signal,
       );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("checks real query results against the outputSchema from their bundle", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mcp-query-schema-"));
+    try {
+      writeFileSync(join(dir, "wide.sql"), "-- @description Wide\nSELECT 1");
+      writeFileSync(
+        join(dir, QUERY_METADATA_FILE),
+        JSON.stringify({
+          version: 1,
+          queries: {
+            wide: {
+              columns: [
+                { name: "id", type: "BIGINT" },
+                { name: "price", type: "DECIMAL(10,2)" },
+                { name: "active", type: "BOOLEAN" },
+                { name: "note", type: "STRING" },
+                { name: "day", type: "DATE" },
+                { name: "tags", type: "ARRAY<STRING>" },
+              ],
+            },
+          },
+        }),
+      );
+      // Cells as the warehouse and the Arrow fallback deliver them: NULLs, NaN as a string, a parsed JSON string.
+      const rows = Array.from({ length: 101 }, (_, i) => ({
+        id: i % 2 ? "7" : i,
+        price: i % 2 ? "NaN" : 1.5,
+        active: i % 2 ? "false" : true,
+        note: i % 2 ? null : { k: 1 },
+        day: null,
+        tags: null,
+      }));
+      const registry = buildQueryTools(
+        dir,
+        undefined,
+        vi.fn().mockResolvedValue(rows),
+      );
+      const fake = createTestPluginContext({ analytics: {} });
+      const provider = fake.ctx.getToolProviders()[0].provider;
+      Object.assign(provider, {
+        queries: () =>
+          buildToolkitEntries("analytics", registry, { prefix: "" }),
+      });
+      vi.spyOn(provider, "executeAgentTool").mockImplementation(
+        async (name, args, signal) => registry[name].execute(args, signal),
+      );
+      const [wide] = resolveTools(fake.ctx, (plugins) =>
+        plugins.analytics.queries(),
+      );
+
+      const result = await wide.run(
+        createMockRequest(),
+        {},
+        new AbortController().signal,
+      );
+      expect(result.isError).toBeUndefined();
+      expect(result.structuredContent).toMatchObject({
+        rowCount: 101,
+        truncated: true,
+      });
+      expect(result.structuredContent?.rows).toHaveLength(100);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
