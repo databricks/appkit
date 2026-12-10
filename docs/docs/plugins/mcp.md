@@ -387,8 +387,9 @@ renders views locally:
 
 3. Open `http://localhost:8080`, select `top_pickup_zones` and call it.
 
-basic-host calls `/mcp` from the browser, so the playground's `mcp.md` lists
-`http://localhost:8080` in `allowedOrigins`. Do the same for your own App.
+basic-host calls `/mcp` from the browser, so in development the playground
+passes `allowedOrigins: ["http://localhost:8080"]` to `mcp()`. Do the same for
+your own App, and keep that local origin out of production.
 
 #### Claude
 
@@ -403,8 +404,9 @@ call its tools. Tunnel only an App that serves the tools you are testing, keep
 the tunnel up only while you test, and do not share the URL.
 :::
 
-Expose the App over a public HTTPS tunnel, for example
-`npx cloudflared tunnel --url http://localhost:8000`, and add
+Expose the App over a public HTTPS tunnel, for example with Cloudflare's
+[`cloudflared`](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/)
+binary: `cloudflared tunnel --url http://localhost:8000`. Then add
 `https://<tunnel host>/mcp` as a custom connector. See
 [Get started with custom connectors using remote MCP](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
 and [Add a connector that isn't in the directory](https://claude.com/docs/connectors/custom/add-unlisted).
