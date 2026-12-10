@@ -4,6 +4,7 @@ import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { useAnalyticsQuery } from "../../hooks/use-analytics-query";
 import { AreaChart } from "../area";
 import { BarChart } from "../bar";
+import { FALLBACK_COLORS_SEQUENTIAL } from "../constants";
 import { LineChart } from "../line";
 import { RadarChart } from "../radar";
 import { chartOption, installEChartsEnv } from "./helpers/echarts-env";
@@ -378,5 +379,25 @@ describe("many series", () => {
       warn.mock.calls.some(([m]) => String(m).includes("colors repeat")),
     ).toBe(true);
     warn.mockRestore();
+  });
+});
+
+describe('colorPalette="sequential" on series', () => {
+  test("series skip the ramp steps next to the background", async () => {
+    const { container } = render(
+      <BarChart
+        data={[{ c: "A", a: 1, b: 2, d: 3 }]}
+        xKey="c"
+        yKey={["a", "b", "d"]}
+        colorPalette="sequential"
+      />,
+    );
+    await waitFor(() => expect(chartOption(container)).toBeDefined());
+    const option = chartOption<{ color: string[] }>(container);
+    expect(option?.color).toEqual([
+      FALLBACK_COLORS_SEQUENTIAL[2],
+      FALLBACK_COLORS_SEQUENTIAL[5],
+      FALLBACK_COLORS_SEQUENTIAL[7],
+    ]);
   });
 });

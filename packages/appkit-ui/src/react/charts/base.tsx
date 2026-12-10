@@ -55,6 +55,7 @@ import {
 import {
   useChartUITokens,
   useResolvedColors,
+  sampleRampForSeries,
   useThemeColors,
   withThemeFallback,
 } from "./theme";
@@ -556,7 +557,7 @@ export function BaseChart({
   const themeColors = useThemeColors(resolvedPalette);
   // Theme tokens such as var(--chart-cat-1) are resolved before ECharts.
   const resolvedCustomColors = useResolvedColors(customColors);
-  const colors = useMemo(
+  const paletteColors = useMemo(
     () =>
       withThemeFallback(
         resolvedCustomColors,
@@ -755,6 +756,20 @@ export function BaseChart({
       : chartType === "heatmap"
         ? 0
         : normalized.yFields.length;
+  // colorPalette="sequential" on series or slices: spread them over the ramp.
+  const sampleRamp =
+    resolvedPalette === "sequential" &&
+    chartType !== "heatmap" &&
+    !resolvedCustomColors?.some((color) => color !== undefined);
+  const rampCount = colorCount || normalized.xData.length;
+  const colors = useMemo(
+    () =>
+      sampleRamp
+        ? sampleRampForSeries(paletteColors, rampCount)
+        : paletteColors,
+    [sampleRamp, paletteColors, rampCount],
+  );
+
   useEffect(() => {
     if (colorCount > MAX_DISTINCT_COLORS) {
       console.warn(

@@ -13,6 +13,7 @@ import {
 } from "../constants";
 import {
   resetThemeCache,
+  sampleRampForSeries,
   toEChartsColor,
   withThemeFallback,
   useAllThemeColors,
@@ -1163,5 +1164,28 @@ describe("inline style theme changes", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(result.current).toBe(before);
     document.documentElement.style.removeProperty("overflow");
+  });
+});
+
+describe("sampleRampForSeries", () => {
+  const ramp = ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"];
+
+  test("skips the two steps next to the background", () => {
+    expect(sampleRampForSeries(ramp, 2)).toEqual(["s3", "s8"]);
+    expect(sampleRampForSeries(ramp, 3)).toEqual(["s3", "s6", "s8"]);
+  });
+
+  test("one series takes a strong step", () => {
+    expect(sampleRampForSeries(ramp, 1)).toEqual(["s7"]);
+  });
+
+  test("7 or 8 series skip fewer steps so colors don't repeat", () => {
+    expect(sampleRampForSeries(ramp, 7)).toEqual(ramp.slice(1));
+    expect(sampleRampForSeries(ramp, 8)).toEqual(ramp);
+    expect(sampleRampForSeries(ramp, 10)).toEqual(ramp);
+  });
+
+  test("a short ramp is used as is", () => {
+    expect(sampleRampForSeries(["a", "b"], 2)).toEqual(["a", "b"]);
   });
 });

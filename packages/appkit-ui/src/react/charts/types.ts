@@ -105,7 +105,9 @@ export interface ChartBaseProps {
   /**
    * Color palette to use. Auto-selected based on chart type if not specified.
    * - "categorical": Distinct colors for different categories (bar, pie, line)
-   * - "sequential": Gradient for magnitude/intensity (heatmap)
+   * - "sequential": Gradient for magnitude/intensity (heatmap). On series and
+   *   slices the colors are spread over the ramp, skipping the light steps
+   *   next to the background
    * - "diverging": Two-tone for positive/negative values
    */
   colorPalette?: ChartColorPalette;

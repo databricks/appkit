@@ -446,6 +446,25 @@ export function withThemeFallback(
 }
 
 /**
+ * Colors for `count` series or slices drawn from a sequential ramp. The first
+ * steps sit next to the background (near white in light mode, near black in
+ * dark mode), so series 1 used to be almost invisible: up to two are skipped
+ * (fewer when 7 or 8 series each need a color), and the series are spread over
+ * the rest of the ramp.
+ */
+export function sampleRampForSeries(ramp: string[], count: number): string[] {
+  // Skip up to two light steps, fewer when more series need their own color.
+  const skip = Math.max(0, Math.min(2, ramp.length - Math.max(count, 2)));
+  const usable = ramp.slice(skip);
+  if (count <= 1) return [usable[Math.floor((usable.length * 2) / 3)]];
+  if (count >= usable.length) return usable;
+  return Array.from(
+    { length: count },
+    (_, i) => usable[Math.round((i * (usable.length - 1)) / (count - 1))],
+  );
+}
+
+/**
  * Hook to get all three color palettes at once.
  * Useful when a component needs access to multiple palette types.
  */
