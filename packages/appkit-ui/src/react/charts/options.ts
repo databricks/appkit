@@ -1091,6 +1091,22 @@ export interface HeatmapContext extends OptionBuilderContext {
 const SCALE_BAR_WIDTH = 14;
 /** Approximate width of one character of a scale label, in px. */
 const SCALE_CHAR_WIDTH = 7;
+/** ECharts' default length of a continuous color scale bar, in px. */
+const SCALE_BAR_MAX_HEIGHT = 140;
+/** Space an end label takes above or below the scale bar, in px. */
+const SCALE_END_LABEL_SPACE = 24;
+
+/**
+ * Length of the color scale bar: ECharts' 140 px, shorter when the chart is
+ * too short for the bar and its end labels (they were clipped in a 140 px
+ * card, and the bar ran the whole height).
+ */
+function scaleBarHeight(ctx: HeatmapContext): number | undefined {
+  if (!ctx.chartHeight) return undefined;
+  const top = ctx.title ? 40 : 12;
+  const room = ctx.chartHeight - top - 8 - 2 * SCALE_END_LABEL_SPACE;
+  return Math.max(20, Math.min(SCALE_BAR_MAX_HEIGHT, room));
+}
 
 /** Most cells a heatmap labels by default. */
 const HEATMAP_MAX_LABELLED_CELLS = 100;
@@ -1120,6 +1136,7 @@ export function buildHeatmapOption(
   const valueField = ctx.yFields[0];
   const formatter = ctx.valueFormatter;
   const axisFormatter = ctx.axisValueFormatter ?? formatter;
+  const barHeight = scaleBarHeight(ctx);
   const formatHeatmapValue = (value: number) =>
     formatter && valueField ? formatter(value, valueField) : String(value);
   const formatScaleValue = (value: number) =>
@@ -1183,6 +1200,7 @@ export function buildHeatmapOption(
       right: 4,
       top: "center",
       itemWidth: SCALE_BAR_WIDTH,
+      ...(barHeight ? { itemHeight: barHeight } : {}),
       textStyle: { color: ui.axisTitle },
       // `calculable: false` also removed the handle labels, so the scale had
       // no numbers: print the largest and smallest value at its ends.

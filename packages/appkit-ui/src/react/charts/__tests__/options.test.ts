@@ -791,6 +791,22 @@ describe("buildHeatmapOption", () => {
     showLabels: false,
   });
 
+  test("the color scale fits a short chart", () => {
+    const scaleHeight = (chartHeight?: number) =>
+      (
+        buildHeatmapOption({
+          ...createHeatmapContext(),
+          title: undefined,
+          chartHeight,
+        }).visualMap as { itemHeight?: number }
+      ).itemHeight;
+    expect(scaleHeight(undefined)).toBeUndefined();
+    expect(scaleHeight(400)).toBe(140);
+    // 140 px: 140 - 12 top - 8 bottom - 2 × 24 for the end labels.
+    expect(scaleHeight(140)).toBe(72);
+    expect(scaleHeight(60)).toBe(20);
+  });
+
   test("creates heatmap with category axes", () => {
     const ctx = createHeatmapContext();
     const opt = asOption(buildHeatmapOption(ctx));
