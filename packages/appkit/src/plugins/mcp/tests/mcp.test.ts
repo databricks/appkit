@@ -216,6 +216,74 @@ describe("MCP HTTP", () => {
       expect(res.headers.get("allow")).toBe("POST");
     }
   });
+
+  it("answers CORS for allowedOrigins and leaves same-origin alone", async () => {
+    const preflight = await fetch(url, {
+      method: "OPTIONS",
+      headers: {
+        origin: "https://allowed.example",
+        "access-control-request-method": "POST",
+        "access-control-request-headers": "content-type, mcp-session-id",
+      },
+    });
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get("access-control-allow-origin")).toBe(
+      "https://allowed.example",
+    );
+    expect(preflight.headers.get("access-control-allow-methods")).toBe(
+      "GET, POST, DELETE",
+    );
+    expect(preflight.headers.get("access-control-allow-headers")).toBe(
+      "content-type, mcp-session-id",
+    );
+    expect(preflight.headers.get("access-control-max-age")).toBe("600");
+    expect(
+      preflight.headers.get("access-control-allow-credentials"),
+    ).toBeNull();
+
+    const posted = await rpc(
+      "tools/list",
+      {},
+      { origin: "https://allowed.example" },
+    );
+    expect(posted.response.status).toBe(200);
+    expect(posted.response.headers.get("access-control-allow-origin")).toBe(
+      "https://allowed.example",
+    );
+    expect(posted.response.headers.get("vary")).toContain("Origin");
+    expect(posted.response.headers.get("access-control-expose-headers")).toBe(
+      "mcp-session-id, mcp-protocol-version",
+    );
+    expect(
+      posted.response.headers.get("access-control-allow-credentials"),
+    ).toBeNull();
+
+    // Same-origin and no-Origin requests get no CORS headers.
+    for (const extra of [{ origin: new URL(url).origin }, {}]) {
+      const sameOrigin = await rpc("tools/list", {}, extra);
+      expect(sameOrigin.response.status).toBe(200);
+      expect(
+        sameOrigin.response.headers.get("access-control-allow-origin"),
+      ).toBeNull();
+    }
+
+    // A disallowed origin is still 403, preflight included.
+    for (const method of ["OPTIONS", "POST"] as const) {
+      const denied = await fetch(url, {
+        method,
+        headers: {
+          ...headers,
+          origin: "https://foreign.example",
+          ...(method === "OPTIONS"
+            ? { "access-control-request-method": "POST" }
+            : {}),
+        },
+        ...(method === "POST" ? { body: "{}" } : {}),
+      });
+      expect(denied.status).toBe(403);
+      expect(denied.headers.get("access-control-allow-origin")).toBeNull();
+    }
+  });
   it("works with AppKitMcpClient 2025-03-26", async () => {
     const client = new AppKitMcpClient(
       "https://workspace.example",
