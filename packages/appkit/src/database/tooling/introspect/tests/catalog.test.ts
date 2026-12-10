@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import { buildTables, readCatalog } from "../catalog";
-import { catalogResponder, catalogRows } from "./fixture";
+import { catalogResponder, catalogRows, serialSequence } from "./fixture";
 
 describe("readCatalog", () => {
   test("maps catalog rows to tables, columns, keys, foreign keys and enums", async () => {
@@ -26,6 +26,7 @@ describe("readCatalog", () => {
           identity: "",
           generated: false,
           defaultExpr: "nextval('app.authors_id_seq'::regclass)",
+          sequence: serialSequence,
         },
         {
           name: "email",

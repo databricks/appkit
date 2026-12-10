@@ -13,7 +13,7 @@ import {
 } from "../../../schema-builder";
 import type { IntrospectedForeignKey, IntrospectedTable } from "../catalog";
 import { renderSchemaSource } from "../render";
-import { col, richTables, tableOf, uniqueKey } from "./fixture";
+import { col, richTables, serialSequence, tableOf, uniqueKey } from "./fixture";
 
 const golden = (name: string) =>
   fs.readFileSync(path.join(import.meta.dirname, "golden", name), "utf-8");
@@ -399,6 +399,7 @@ describe("renderSchemaSource", () => {
             col("id", "bigint", {
               notNull: true,
               defaultExpr: "nextval('t_id_seq'::regclass)",
+              sequence: { ...serialSequence, max: "9223372036854775807" },
             }),
             col("code", "character varying(2)", {
               defaultExpr: "'toolong'::character varying",

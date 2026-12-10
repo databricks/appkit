@@ -4,6 +4,7 @@ import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { type CatalogQuery, readCatalog, readUnreadObjects } from "../catalog";
+import { renderSchemaSource } from "../render";
 
 const url = process.env.APPKIT_TEST_PG_URL;
 
@@ -169,6 +170,65 @@ describe.skipIf(!url)("readCatalog against Postgres", () => {
     expect(byName.events?.primaryKey).toEqual(["a", "b"]);
     expect(byName.parts?.partitioned).toBe(true);
     expect(byName.refs?.foreignKeys.map((fk) => fk.table)).toEqual(["parts"]);
+  });
+
+  test("does not render a shared sequence as independent identity keys", async () => {
+    const s = `"${schema}"`;
+    await pool.query(
+      `create table ${s}.borrowed (id serial primary key); alter table ${s}.borrowed alter id set default nextval('${schema}.standalone'); create table ${s}.shared (id bigint primary key default nextval('${schema}.standalone'))`,
+    );
+    try {
+      const tables = (await readCatalog(query, schema)).filter((t) =>
+        ["shared", "borrowed"].includes(t.name),
+      );
+      const out = renderSchemaSource(tables, schema, { previous: null });
+      expect(out.source).toContain("integer().primaryKey()");
+      expect(out.source).toContain("bigint().primaryKey()");
+      expect(out.skipped.map((s) => s.column)).toEqual(["id", "id"]);
+      expect(
+        out.warnings.filter((w) => w.includes("requires a value")),
+      ).toHaveLength(2);
+    } finally {
+      await pool.query(`drop table ${s}.borrowed, ${s}.shared`);
+    }
+  });
+
+  test("reports UNIQUE NULLS NOT DISTINCT without rendering ordinary unique", async (ctx) => {
+    const version = (await pool.query("show server_version_num")).rows[0]
+      .server_version_num;
+    ctx.skip(
+      Number(version) < 150000,
+      "NULLS NOT DISTINCT requires PostgreSQL 15+",
+    );
+    const name = `"${schema}".null_keys`;
+    await pool.query(
+      `create table ${name} (id integer primary key, code text, constraint unique_code unique nulls not distinct (code))`,
+    );
+    try {
+      const tables = (await readCatalog(query, schema)).filter(
+        (t) => t.name === "null_keys",
+      );
+      const out = renderSchemaSource(tables, schema, { previous: null });
+      expect(out.source).not.toContain(".unique()");
+      expect(out.warnings).toContainEqual(
+        expect.stringContaining("unique_code uses NULLS NOT DISTINCT"),
+      );
+      expect(out.skipped).toContainEqual(
+        expect.objectContaining({
+          table: "null_keys",
+          reason: expect.stringContaining("NULLS NOT DISTINCT"),
+        }),
+      );
+      expect(out.unexpressed).toContainEqual(
+        expect.objectContaining({
+          kind: "constraint",
+          name: "null_keys",
+          member: "unique_code",
+        }),
+      );
+    } finally {
+      await pool.query(`drop table ${name}`);
+    }
   });
 
   test("names what it does not read, leaving out sequences that belong to a column", async () => {

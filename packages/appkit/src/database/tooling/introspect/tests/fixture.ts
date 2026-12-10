@@ -65,6 +65,15 @@ export const uniqueKey = (
   deferrable: false,
 });
 
+export const serialSequence = {
+  start: "1",
+  increment: "1",
+  min: "1",
+  max: "2147483647",
+  cache: "1",
+  cycle: false,
+};
+
 const status = {
   name: "ticket_status",
   schema: "app",
@@ -119,6 +128,7 @@ export const richTables: IntrospectedTable[] = [
       col("id", "integer", {
         notNull: true,
         defaultExpr: "nextval('app.authors_id_seq'::regclass)",
+        sequence: serialSequence,
       }),
       col("email", "character varying(255)", { notNull: true }),
       col("bio", "text", { defaultExpr: "'it''s me'::text" }),
@@ -188,6 +198,7 @@ export const catalogRows = {
     columnRow("authors", "id", "integer", {
       not_null: true,
       default_expr: "nextval('app.authors_id_seq'::regclass)",
+      sequence: serialSequence,
     }),
     columnRow("authors", "email", "character varying(255)", {
       not_null: true,

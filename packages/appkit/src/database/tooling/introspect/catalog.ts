@@ -46,6 +46,7 @@ export interface IntrospectedForeignKey {
 }
 
 export interface IntrospectedUnique {
+  readonly nullsNotDistinct?: boolean;
   readonly name: string;
   readonly columns: readonly string[];
   readonly deferrable: boolean;
@@ -101,6 +102,7 @@ export interface ConstraintRow {
   on_delete: string;
   on_update: string;
   deferrable?: boolean;
+  nulls_not_distinct?: boolean;
   /** confmatchtype: "f" full, "s" simple. */
   match_type?: string;
 }
@@ -151,6 +153,8 @@ select c.relname::text as table_name, a.attname::text as name,
        and sd.refclassid = 'pg_catalog.pg_class'::regclass
        and sd.refobjid = a.attrelid and sd.refobjsubid = a.attnum
        and sd.deptype in ('a', 'i')
+       and (a.attidentity <> '' or pg_catalog.pg_get_expr(d.adbin, d.adrelid) =
+            pg_catalog.format('nextval(%L::regclass)', s.seqrelid::regclass::text))
      limit 1) seq on true
  where n.nspname = $1 and c.relkind in ('r', 'p') and not c.relispartition
    and c.relname <> $2 and a.attnum > 0 and not a.attisdropped
@@ -168,8 +172,11 @@ select c.relname::text as table_name, k.conname::text as name, k.contype::text a
                join pg_catalog.pg_attribute a on a.attrelid = k.confrelid and a.attnum = u.attnum
               order by u.ord) as ref_columns,
        k.confdeltype::text as on_delete, k.confupdtype::text as on_update,
-       k.condeferrable as deferrable, k.confmatchtype::text as match_type
+       k.condeferrable as deferrable, k.confmatchtype::text as match_type,
+       -- indnullsnotdistinct was added in PG15. Older catalogs have only ordinary UNIQUE.
+       coalesce((to_jsonb(i) ->> 'indnullsnotdistinct')::boolean, false) as nulls_not_distinct
   from pg_catalog.pg_constraint k
+  left join pg_catalog.pg_index i on i.indexrelid = k.conindid
   join pg_catalog.pg_class c on c.oid = k.conrelid
   join pg_catalog.pg_namespace n on n.oid = c.relnamespace
   left join pg_catalog.pg_class rc on rc.oid = k.confrelid
@@ -291,6 +298,7 @@ export function buildTables(
         .map((row) => ({
           name: row.name,
           columns: row.columns,
+          ...(row.nulls_not_distinct ? { nullsNotDistinct: true } : {}),
           deferrable: row.deferrable === true,
         })),
       foreignKeys: own

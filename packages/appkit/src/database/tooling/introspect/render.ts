@@ -509,18 +509,36 @@ export function renderSchemaSource(
     }
     const singleUnique = new Map(
       table.unique
-        .filter((unique) => unique.columns.length === 1)
+        .filter(
+          (unique) => unique.columns.length === 1 && !unique.nullsNotDistinct,
+        )
         .map((unique) => [unique.columns[0] as string, unique]),
     );
-    for (const unique of table.unique.filter((u) => u.columns.length > 1)) {
+    for (const unique of table.unique.filter(
+      (u) => u.columns.length > 1 || u.nullsNotDistinct,
+    )) {
+      if (unique.nullsNotDistinct)
+        warnings.push(
+          `${qualified(table.name)}: unique constraint ${unique.name} uses NULLS NOT DISTINCT; a database recreated from this baseline will not enforce it.`,
+        );
       omit(
         {
           kind: "constraint",
           table: table.name,
-          names: [unique.name],
+          names:
+            unique.columns.length === 1
+              ? [
+                  ...new Set([
+                    unique.name,
+                    pgName(`${table.name}_${unique.columns[0]}_unique`),
+                  ]),
+                ]
+              : [unique.name],
           columns: null,
           listed: true,
-          reason: `unique constraint (${list(unique.columns)}) spans several columns, which is not supported`,
+          reason: unique.nullsNotDistinct
+            ? `UNIQUE NULLS NOT DISTINCT (${list(unique.columns)}) is not supported`
+            : `unique constraint (${list(unique.columns)}) spans several columns, which is not supported`,
         },
         plan.comments,
       );
@@ -570,7 +588,9 @@ export function renderSchemaSource(
         }
       }
       const generatesKey =
-        column.identity !== "" || isSequenceDefault(column.defaultExpr);
+        column.identity !== "" ||
+        (column.sequence !== undefined &&
+          isSequenceDefault(column.defaultExpr));
       if (
         isPrimaryKey &&
         generatesKey &&
