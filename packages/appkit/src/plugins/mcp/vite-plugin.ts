@@ -160,6 +160,8 @@ async function buildView(
   let sizeLogger: Pick<Logger, "warn"> | undefined;
   const config = mergeConfig(loaded?.config ?? {}, {
     root: viteRoot,
+    // Its own Vite cache, so a view build never touches the dev server's optimized deps.
+    cacheDir: path.join(cacheDir, "vite"),
     plugins: [
       viteSingleFile(),
       { name: NESTED_PLUGIN },
