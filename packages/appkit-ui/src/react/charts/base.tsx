@@ -679,7 +679,6 @@ export function BaseChart({
   const normalized = useMemo(() => {
     if (chartType === "heatmap") {
       return normalizeHeatmapData(data, xKey, yAxisKey, yKey, {
-        keepNulls: v3,
         xOrder,
         yOrder,
       });
