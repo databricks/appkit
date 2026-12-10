@@ -53,7 +53,8 @@ jobs:
 
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
         with:
-          node-version: 22
+          node-version-file: .nvmrc
+          cache: 'pnpm'
 
       # Pack the appkit-ui that this ref's doc examples import. DevHub's docs
       # sync copies the examples into DevHub and typechecks them against the
