@@ -150,3 +150,4 @@ export {
 
 // Hidden from the template until a release ships it, so exported here, not by the generated barrel.
 export { mcp, type McpPluginConfig } from "./plugins/mcp";
+export { appKitMcpViewsPlugin } from "./plugins/mcp/vite-plugin";

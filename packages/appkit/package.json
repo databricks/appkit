@@ -124,6 +124,7 @@
     "semver": "7.7.3",
     "shared": "workspace:*",
     "vite": "npm:rolldown-vite@7.1.14",
+    "vite-plugin-singlefile": "2.3.4",
     "ws": "8.21.0",
     "zod": "4.6.7"
   },
