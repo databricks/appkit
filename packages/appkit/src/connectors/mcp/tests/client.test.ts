@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi, type Mock } from "vitest";
 
 import { APPKIT_USER_AGENT } from "../../../context/client-options";
 import { AppKitMcpClient } from "../client";
@@ -54,7 +54,7 @@ function jsonResponse(body: unknown, headers: Record<string, string> = {}) {
 }
 
 describe("AppKitMcpClient — host allowlist", () => {
-  let authSpy: ReturnType<typeof vi.fn>;
+  let authSpy: Mock<typeof workspaceAuth>;
 
   beforeEach(() => {
     authSpy = vi.fn(workspaceAuth);
@@ -528,7 +528,7 @@ describe("AppKitMcpClient — caller abort signal composition", () => {
 });
 
 describe("AppKitMcpClient — callTool result hardening", () => {
-  let authSpy: ReturnType<typeof vi.fn>;
+  let authSpy: Mock<typeof workspaceAuth>;
 
   beforeEach(() => {
     authSpy = vi.fn(workspaceAuth);
@@ -604,7 +604,7 @@ describe("AppKitMcpClient — callTool result hardening", () => {
 });
 
 describe("AppKitMcpClient — response body size cap", () => {
-  let authSpy: ReturnType<typeof vi.fn>;
+  let authSpy: Mock<typeof workspaceAuth>;
 
   beforeEach(() => {
     authSpy = vi.fn(workspaceAuth);
@@ -659,7 +659,7 @@ describe("AppKitMcpClient — response body size cap", () => {
 });
 
 describe("AppKitMcpClient — sendNotification HTTP error surfacing", () => {
-  let authSpy: ReturnType<typeof vi.fn>;
+  let authSpy: Mock<typeof workspaceAuth>;
 
   beforeEach(() => {
     authSpy = vi.fn(workspaceAuth);

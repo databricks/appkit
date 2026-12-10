@@ -18,14 +18,19 @@ const { mockWebSocketServerCtor } = vi.hoisted(() => ({
 }));
 
 vi.mock("ws", () => ({
-  WebSocketServer: mockWebSocketServerCtor.mockImplementation((_opts: any) => ({
-    on: vi.fn(),
-    emit: vi.fn(),
-    handleUpgrade: vi.fn((_req: any, _socket: any, _head: any, cb: any) =>
-      cb({}),
-    ),
-    close: vi.fn(),
-  })),
+  // Function impl: vitest 4 requires it for mocks called with `new`.
+  WebSocketServer: mockWebSocketServerCtor.mockImplementation(function (
+    _opts: any,
+  ) {
+    return {
+      on: vi.fn(),
+      emit: vi.fn(),
+      handleUpgrade: vi.fn((_req: any, _socket: any, _head: any, cb: any) =>
+        cb({}),
+      ),
+      close: vi.fn(),
+    };
+  }),
 }));
 
 import { REMOTE_TUNNEL_ASSET_PREFIXES } from "./gate";

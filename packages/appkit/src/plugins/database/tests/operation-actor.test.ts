@@ -14,6 +14,43 @@ describe("selectActorBoundary", () => {
     ).toEqual({ kind: "apps", host: `https://${host}` });
   });
 
+  test("Builder development verifies forwarded tokens instead of enabling local OBO", () => {
+    expect(
+      selectActorBoundary(host, {
+        NODE_ENV: "development",
+        DATABRICKS_APP_NAME: "notes",
+        DATABRICKS_APPS_AGENTIC_MODE: "true",
+        APPKIT_DEV_OBO: "false",
+      }),
+    ).toEqual({ kind: "apps", host: `https://${host}` });
+  });
+
+  test.each([undefined, "", "false"])(
+    "an app name without an enabled Builder marker (%s) does not enable forwarded auth in development",
+    (marker) => {
+      expect(
+        selectActorBoundary(host, {
+          NODE_ENV: "development",
+          DATABRICKS_APP_NAME: "notes",
+          DATABRICKS_APPS_AGENTIC_MODE: marker,
+          APPKIT_DEV_OBO: "false",
+        }),
+      ).toEqual({ kind: "unsupported" });
+    },
+  );
+
+  test("a Builder marker without an app name or workspace authenticates no one", () => {
+    const env = {
+      NODE_ENV: "development",
+      DATABRICKS_APPS_AGENTIC_MODE: "true",
+      APPKIT_DEV_OBO: "false",
+    };
+    expect(selectActorBoundary(host, env)).toEqual({ kind: "unsupported" });
+    expect(
+      selectActorBoundary(undefined, { ...env, DATABRICKS_APP_NAME: "notes" }),
+    ).toEqual({ kind: "unsupported" });
+  });
+
   test("local development needs explicit credentials and keeps local OBO switchable", () => {
     const local = selectActorBoundary(`https://${host}/`, {
       NODE_ENV: "development",

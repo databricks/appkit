@@ -87,7 +87,10 @@ vi.mock("../../../telemetry", () => ({
 useTestCache();
 
 vi.mock("../../../app", () => ({
-  AppManager: vi.fn().mockImplementation(() => ({})),
+  // Function impl: vitest 4 requires it for mocks called with `new`.
+  AppManager: vi.fn().mockImplementation(function () {
+    return {};
+  }),
 }));
 
 vi.mock("../../../plugin/dev-reader", () => ({
@@ -97,10 +100,13 @@ vi.mock("../../../plugin/dev-reader", () => ({
 }));
 
 vi.mock("../../../stream", () => ({
-  StreamManager: vi.fn().mockImplementation(() => ({
-    abortAll: vi.fn(),
-    stream: vi.fn(),
-  })),
+  // Function impl: vitest 4 requires it for mocks called with `new`.
+  StreamManager: vi.fn().mockImplementation(function () {
+    return {
+      abortAll: vi.fn(),
+      stream: vi.fn(),
+    };
+  }),
 }));
 
 const validVsResponse = {

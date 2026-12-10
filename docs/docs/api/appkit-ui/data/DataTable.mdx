@@ -6,17 +6,37 @@ Production-ready data table with automatic data fetching and state management
 ## Example
 
 ```tsx
-"use client";
-
 import { DataTable } from "@databricks/appkit-ui/react";
+
+// Detail rows with typed columns. In an app, pass the query instead of rows:
+//   <DataTable queryKey="recent_orders" columns={columns} defaultSort={{ key: "amount", desc: true }} />
+const rows = [
+  { order_id: "00412", customer: "Acme", amount: 1840.5, shipped: true },
+  { order_id: "00413", customer: "Globex", amount: 215.0, shipped: false },
+  { order_id: "00414", customer: "Initech", amount: 9310.25, shipped: true },
+  { order_id: "00415", customer: "Hooli", amount: null, shipped: false },
+];
+
+const usd = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+});
 
 export default function DataTableExample() {
   return (
     <DataTable
-      queryKey="example_query"
-      parameters={{}}
-      filterColumn="name"
-      filterPlaceholder="Filter by name..."
+      data={rows}
+      columns={[
+        { key: "order_id", label: "Order" },
+        { key: "customer" },
+        {
+          key: "amount",
+          format: (value) => (value == null ? "—" : usd.format(Number(value))),
+          align: "right",
+        },
+        { key: "shipped" },
+      ]}
+      defaultSort={{ key: "amount", desc: true }}
       pageSize={10}
     />
   );
@@ -29,6 +49,15 @@ export default function DataTableExample() {
 
 Production-ready data table with automatic data fetching and state management
 
+**Use when:** readers need the exact records (detail rows, a top N with a link column).
+
+**Not when:** one number (a KPI tile) or a trend (a chart). On a dashboard, pick at most 8 columns with `columns`.
+
+**Rows:** detail rows with aliased snake_case columns; pass `queryKey` or `data`.
+
+**Gotchas:** formats come from the values, so cast in SQL what should read as a number, and use `columns` for
+labels, money and percent formats, widths and link cells.
+
 Features:
  - Automatic column generation from data structure
  - Integrated with useAnalyticsQuery for data fetching
@@ -38,11 +67,11 @@ Features:
  - Responsive design
  - Supports opinionated mode (auto columns) and full-control mode (`children(table)`)
 
-In opinionated mode the columns are the keys of the first row that match `/^[a-zA-Z_][a-zA-Z0-9_]*$/` (other
-keys are dropped), headed by the key in Title Case. Every cell whose value parses as a number, numeric strings
-included, is right-aligned and formatted: a key containing `cost`, `price`, `spend`, `revenue` or `usd` shows as
-USD, and any other value of 1000 or more is abbreviated (10021 shows as 10K). For ids, zip codes or years, render
-a `Table` from `useAnalyticsQuery` rows instead.
+In opinionated mode the columns are `columns` when given, otherwise every key of the first row, headed by the key
+in Title Case (a key such as `count(1)` is shown as written). Cells are formatted by the column's type, inferred from all
+of its values and never from its name: numbers (and numeric text such as DECIMAL strings) are right-aligned at full
+precision, with separators above four digits; text with a leading zero ("02134") stays text; booleans show as
+true/false; timestamps as `YYYY-MM-DD HH:MM:SS`; objects as JSON; null and empty values as a dash.
 
 
 **Source:** [`packages/appkit-ui/src/react/table/data-table.tsx`](https://github.com/databricks/appkit/blob/main/packages/appkit-ui/src/react/table/data-table.tsx)
@@ -52,19 +81,28 @@ a `Table` from `useAnalyticsQuery` rows instead.
 
 | Prop | Type | Required | Default | Description |
 |------|------|----------|---------|-------------|
-| `queryKey` | `string` | ✓ | - | The query key to fetch the data |
-| `parameters` | `Record<string, any>` | ✓ | - | The parameters to pass to the query |
-| `filterColumn` | `string` |  | - | The column to filter by |
+| `queryKey` | `string` |  | - | The query key to fetch the data |
+| `parameters` | `Record<string, any>` |  | - | The parameters to pass to the query. Optional, as on charts. |
+| `loading` | `boolean` |  | - | Show the loading state in data mode; ignored in query mode. |
+| `error` | `string \| Error \| null` |  | - | Show an error in data mode; ignored in query mode. |
+| `data` | `ChartDataInput` |  | - | Rows to show, or an Arrow Table: the same contract as a chart's `data`. Use it for stub rows while building the UI, Lakebase rows, or a result already fetched with `useAnalyticsQuery` for a chart on the same screen. |
+| `defaultSort` | `DataTableSort` |  | - | Initial sort, e.g. `&#123; key: "revenue", desc: true &#125;`. Headers show the direction and set `aria-sort`. |
+| `columns` | `DataTableColumn<any>[]` |  | - | Columns to show, in order, with label, format, alignment, width and custom cell content. Defaults to every key of the first row with the format inferred from the values. |
+| `toolbar` | `boolean \| { search?: boolean; columns?: boolean; } \| undefined` |  | `true` | The toolbar above the table: a search box and a Columns menu. `false` hides it; an object hides either part. |
+| `filterColumn` | `string` |  | - | Filter only this column. Without it, the search box matches any column. |
 | `filterPlaceholder` | `string` |  | - | Optional placeholder for the filter input |
-| `transform` | `((data: any[]) => any[])` |  | - | Optional function to transform data before creating table. A new function reference re-runs it and resets the table to the first page, so keep it stable: define it outside the component, or rely on the React Compiler (enabled in the AppKit template); without the compiler, wrap it in `useCallback`. |
+| `transform` | `((data: any[]) => any[])` |  | - | Optional function to transform data before creating table (rows in, rows out). An inline function is fine: when it returns the same rows the table keeps its page and columns. |
 | `labels` | `DataTableLabels` |  | - | Optional labels for the DataTable component |
 | `ariaLabel` | `string` |  | - | Optional accessibility label for the DataTable component |
 | `testId` | `string` |  | - | Optional test ID for the DataTable component |
 | `className` | `string` |  | - | Optional CSS class name for the DataTable component |
 | `enableRowSelection` | `boolean` |  | - | Enable row selection with checkboxes |
-| `onRowSelectionChange` | `((rowSelection: RowSelectionState) => void)` |  | - | Callback function to handle row selection changes |
+| `onRowSelectionChange` | `((rowSelection: RowSelectionState) => void)` |  | - | Callback function to handle row selection changes (TanStack index map; prefer `onSelectionChange`) |
+| `onSelectionChange` | `((rows: any[]) => void)` |  | - | Called with the selected rows themselves whenever the selection changes. Needs `enableRowSelection`. Rows are selected by position, so a new `data` array clears the selection. Memoize `data` to keep it across renders. |
+| `onRowClick` | `((row: any) => void)` |  | - | Called with the row when a row is clicked, or activated with Enter. Rows become focusable. |
 | `children` | `((table: Table<any>) => ReactNode)` |  | - | Optional children for full control mode |
 | `pageSize` | `number` |  | - | Number of rows to display per page |
+| `maxHeight` | `string \| number` |  | `600` | Height at which the table body scrolls (pixels or a CSS length), with the header kept in view. |
 | `pageSizeOptions` | `number[]` |  | - | Options for the page size selector |
 
 
@@ -72,7 +110,7 @@ a `Table` from `useAnalyticsQuery` rows instead.
 ### Usage
 
 ```tsx
-import { DataTable } from '@databricks/appkit-ui';
+import { DataTable } from '@databricks/appkit-ui/react';
 
 <DataTable /* props */ />
 ```

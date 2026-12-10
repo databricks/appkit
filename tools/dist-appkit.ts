@@ -156,6 +156,18 @@ if (fs.existsSync(sharedBin)) {
     });
   }
 
+  // Shared CLI modules import migration history outside dist/cli. Both SDK
+  // tarballs need that implementation rather than appkit's re-export shim.
+  const sharedMigrationHistory = path.join(
+    __dirname,
+    "../packages/shared/dist/database/migration-history.js",
+  );
+  fs.mkdirSync("tmp/dist/database", { recursive: true });
+  fs.copyFileSync(
+    sharedMigrationHistory,
+    "tmp/dist/database/migration-history.js",
+  );
+
   // Copy JSON schemas so CLI (e.g. plugin validate/sync) can load them at runtime.
   // Place in both dist/schemas and dist/cli/schemas so resolution works whether
   // the running module's __dirname is under dist/ or dist/cli/ (e.g. after bundling).

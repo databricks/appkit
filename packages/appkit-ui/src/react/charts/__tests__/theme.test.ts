@@ -15,6 +15,7 @@ import {
   resetThemeCache,
   useAllThemeColors,
   useChartUITokens,
+  useResolvedColors,
   useThemeColors,
 } from "../theme";
 import type { ChartColorPalette } from "../types";
@@ -318,10 +319,12 @@ describe("useThemeColors", () => {
       const observeSpy = vi.fn();
       const disconnectSpy = vi.fn();
 
-      const MockMutationObserver = vi.fn().mockImplementation(() => ({
-        observe: observeSpy,
-        disconnect: disconnectSpy,
-      }));
+      const MockMutationObserver = vi.fn().mockImplementation(function () {
+        return {
+          observe: observeSpy,
+          disconnect: disconnectSpy,
+        };
+      });
 
       window.MutationObserver = MockMutationObserver;
 
@@ -355,10 +358,12 @@ describe("useThemeColors", () => {
       }));
 
       // Also mock MutationObserver since the effect uses it
-      window.MutationObserver = vi.fn().mockImplementation(() => ({
-        observe: vi.fn(),
-        disconnect: vi.fn(),
-      }));
+      window.MutationObserver = vi.fn().mockImplementation(function () {
+        return {
+          observe: vi.fn(),
+          disconnect: vi.fn(),
+        };
+      });
 
       let callCount = 0;
       vi.spyOn(window, "getComputedStyle").mockImplementation(() => {
@@ -388,13 +393,15 @@ describe("useThemeColors", () => {
     test("updates colors when theme attributes change via MutationObserver", () => {
       let mutationCallback: () => void = () => {};
 
-      const MockMutationObserver = vi.fn().mockImplementation((callback) => {
-        mutationCallback = callback;
-        return {
-          observe: vi.fn(),
-          disconnect: vi.fn(),
-        };
-      });
+      const MockMutationObserver = vi
+        .fn()
+        .mockImplementation(function (callback) {
+          mutationCallback = callback;
+          return {
+            observe: vi.fn(),
+            disconnect: vi.fn(),
+          };
+        });
 
       window.MutationObserver = MockMutationObserver;
 
@@ -439,10 +446,12 @@ describe("useThemeColors", () => {
         dispatchEvent: vi.fn(),
       }));
 
-      window.MutationObserver = vi.fn().mockImplementation(() => ({
-        observe: vi.fn(),
-        disconnect: disconnectSpy,
-      }));
+      window.MutationObserver = vi.fn().mockImplementation(function () {
+        return {
+          observe: vi.fn(),
+          disconnect: disconnectSpy,
+        };
+      });
 
       const { unmount } = renderHook(() => useThemeColors());
 
@@ -469,10 +478,12 @@ describe("useThemeColors", () => {
         dispatchEvent: vi.fn(),
       }));
 
-      window.MutationObserver = vi.fn().mockImplementation(() => ({
-        observe: observeSpy,
-        disconnect: disconnectSpy,
-      }));
+      window.MutationObserver = vi.fn().mockImplementation(function () {
+        return {
+          observe: observeSpy,
+          disconnect: disconnectSpy,
+        };
+      });
 
       const { rerender, unmount } = renderHook(
         ({ palette }: { palette: ChartColorPalette }) =>
@@ -516,10 +527,12 @@ describe("useAllThemeColors", () => {
     window.matchMedia = createMockMatchMedia() as typeof window.matchMedia;
 
     // Mock MutationObserver
-    window.MutationObserver = vi.fn().mockImplementation(() => ({
-      observe: vi.fn(),
-      disconnect: vi.fn(),
-    }));
+    window.MutationObserver = vi.fn().mockImplementation(function () {
+      return {
+        observe: vi.fn(),
+        disconnect: vi.fn(),
+      };
+    });
 
     // Reset to empty CSS variables - will use fallbacks
     vi.spyOn(window, "getComputedStyle").mockImplementation(
@@ -589,10 +602,12 @@ describe("useChartUITokens", () => {
   beforeEach(() => {
     resetThemeCache();
     window.matchMedia = createMockMatchMedia() as typeof window.matchMedia;
-    window.MutationObserver = vi.fn().mockImplementation(() => ({
-      observe: vi.fn(),
-      disconnect: vi.fn(),
-    }));
+    window.MutationObserver = vi.fn().mockImplementation(function () {
+      return {
+        observe: vi.fn(),
+        disconnect: vi.fn(),
+      };
+    });
     // Default: empty CSS variables → fallbacks
     vi.spyOn(window, "getComputedStyle").mockImplementation(
       () =>
@@ -698,10 +713,12 @@ describe("useChartUITokens", () => {
         removeEventListener: vi.fn(),
         dispatchEvent: vi.fn(),
       }));
-      window.MutationObserver = vi.fn().mockImplementation(() => ({
-        observe: vi.fn(),
-        disconnect: vi.fn(),
-      }));
+      window.MutationObserver = vi.fn().mockImplementation(function () {
+        return {
+          observe: vi.fn(),
+          disconnect: vi.fn(),
+        };
+      });
 
       let callCount = 0;
       vi.spyOn(window, "getComputedStyle").mockImplementation(() => {
@@ -729,7 +746,7 @@ describe("useChartUITokens", () => {
     test("updates tokens when theme attributes change via MutationObserver", () => {
       let mutationCallback: () => void = () => {};
 
-      window.MutationObserver = vi.fn().mockImplementation((callback) => {
+      window.MutationObserver = vi.fn().mockImplementation(function (callback) {
         mutationCallback = callback;
         return {
           observe: vi.fn(),
@@ -800,10 +817,12 @@ describe("shared theme-change subscription", () => {
 
     const observeSpy = vi.fn();
     const disconnectSpy = vi.fn();
-    window.MutationObserver = vi.fn().mockImplementation(() => ({
-      observe: observeSpy,
-      disconnect: disconnectSpy,
-    }));
+    window.MutationObserver = vi.fn().mockImplementation(function () {
+      return {
+        observe: observeSpy,
+        disconnect: disconnectSpy,
+      };
+    });
 
     // Three independent hook instances — what a dashboard with several charts
     // looks like. The old per-hook design installed three listeners + observers.
@@ -825,5 +844,35 @@ describe("shared theme-change subscription", () => {
     c.unmount();
     expect(removeEventListenerSpy).toHaveBeenCalledTimes(1);
     expect(disconnectSpy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("useResolvedColors", () => {
+  const originalMatchMedia = window.matchMedia;
+  beforeEach(() => {
+    resetThemeCache();
+    window.matchMedia = createMockMatchMedia() as typeof window.matchMedia;
+  });
+  afterEach(() => {
+    resetThemeCache();
+    window.matchMedia = originalMatchMedia;
+  });
+
+  test("resolves var() tokens against the root element", () => {
+    document.documentElement.style.setProperty("--chart-cat-1", "#123456");
+    const { result } = renderHook(() =>
+      useResolvedColors([
+        "var(--chart-cat-1)",
+        "#abcdef",
+        "var(--missing, #00ff00)",
+      ]),
+    );
+    expect(result.current).toEqual(["#123456", "#abcdef", "#00ff00"]);
+    document.documentElement.style.removeProperty("--chart-cat-1");
+  });
+
+  test("undefined stays undefined", () => {
+    const { result } = renderHook(() => useResolvedColors(undefined));
+    expect(result.current).toBeUndefined();
   });
 });
