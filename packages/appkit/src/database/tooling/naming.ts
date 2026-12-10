@@ -1,0 +1,57 @@
+import { createHash } from "node:crypto";
+
+import {
+  DEV_PREFIX,
+  USER_HASH_HEX_LENGTH,
+  LAKEBASE_MAX_BRANCH_ID_LENGTH,
+  SESSION_ID_LENGTH,
+  SESSION_PREFIX,
+} from "../branch-names";
+
+// Branch IDs: 1-63 chars, start with a lowercase letter, lowercase letters,
+// digits and hyphens only.
+
+const SESSION_ID = new RegExp(`^[a-z0-9]{1,${SESSION_ID_LENGTH}}$`);
+
+function slug(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+function normalized(userName: string): string {
+  return userName.trim().toLowerCase();
+}
+
+function userHash(userName: string): string {
+  return createHash("sha256")
+    .update(normalized(userName))
+    .digest("hex")
+    .slice(0, USER_HASH_HEX_LENGTH);
+}
+
+export function devBranchId(userName: string): string {
+  const room =
+    LAKEBASE_MAX_BRANCH_ID_LENGTH -
+    DEV_PREFIX.length -
+    1 -
+    USER_HASH_HEX_LENGTH;
+  const local = slug(normalized(userName).split("@")[0] ?? "")
+    .slice(0, room)
+    .replace(/-+$/, "");
+  return `${DEV_PREFIX}${local || "user"}-${userHash(userName)}`;
+}
+
+export function isValidSessionId(sessionId: string): boolean {
+  return SESSION_ID.test(sessionId);
+}
+
+export function sessionBranchId(userName: string, sessionId: string): string {
+  if (!isValidSessionId(sessionId)) {
+    throw new Error(
+      `Invalid APPKIT_DB_SESSION ${JSON.stringify(sessionId)}: use 1-${SESSION_ID_LENGTH} lowercase letters or digits.`,
+    );
+  }
+  return `${SESSION_PREFIX}${userHash(userName)}-${sessionId}`;
+}

@@ -35,9 +35,10 @@ Apps scaffolded with the Database plugin selected include an empty
 tables. Replace the empty declaration with your tables once they exist in
 PostgreSQL. The plugin creates and migrates tables only in a deployed app that
 sets `APPKIT_DB_MIGRATE_ON_START=true`. That app applies the committed migrations
-in `config/database/migrations` at startup, as its service principal. After any
-migrations, setup checks that every declared table and column exists and fails
-if one is missing.
+in `config/database/migrations` at startup, as its service principal. On your
+own branch, `npx appkit db migrate` creates them instead (see
+[Generate and apply migrations locally](#generate-and-apply-migrations-locally)). After any migrations, setup
+checks that every declared table and column exists and fails if one is missing.
 
 For local development, the PostgreSQL username is resolved from your Databricks
 credentials when `PGUSER` and `DATABRICKS_CLIENT_ID` are absent. An explicitly
@@ -105,7 +106,8 @@ Earlier releases put tables in `public` by default. An app that created its
 tables there fails setup after the upgrade, and the error says the tables are in
 `public`. With `APPKIT_DB_MIGRATE_ON_START=true`, startup refuses before any
 migration runs when `defineSchema()` was given no `schemaName` and any declared
-table exists in `public` but not in `app`, even if other tables have moved. Otherwise the first
+table exists in `public` but not in `app`, even if other tables have moved.
+`npx appkit db migrate` refuses to apply on a dev branch in the same case. Otherwise the first
 migration would create empty copies in `app`, the check would pass, and the app
 would serve the empty tables. Keep the tables in `public` with:
 
@@ -120,8 +122,8 @@ export const schema = defineSchema(
 
 To use `app` instead, move the tables first
 (`ALTER TABLE public.notes SET SCHEMA app`). When the tables in `public` belong
-to another app, pass `{ schemaName: "app" }` explicitly and startup does not
-refuse.
+to another app, pass `{ schemaName: "app" }` explicitly and neither startup nor
+`migrate` refuses.
 
 When moving a table, update `database.sql` and `tx.sql` queries to name its
 schema, for example `SELECT id FROM app.notes`. Unlike the typed table client,
@@ -131,6 +133,103 @@ still read `public.notes`, or fail if that table no longer exists.
 Migrations applied on start into `public` also need
 `GRANT CREATE ON SCHEMA public` to the app's service principal, because it does
 not own `public`.
+
+## Generate and apply migrations locally
+
+:::note
+`appkit db` is hidden from `appkit --help` while the database development flow is
+in beta. Its logic ships in `@databricks/appkit/beta/database-tooling`, which
+only the AppKit CLI of the same release imports. It has no semver guarantee.
+:::
+
+`npx appkit db migrate` compares `config/database/schema.ts` with the latest
+committed snapshot. When they differ, it writes
+`config/database/migrations/NNNN_migration.sql`. It regenerates
+`shared/appkit-types/database.d.ts` and
+`shared/appkit-types/database-operations.d.ts`, then applies pending migrations
+to the branch `.env` names. Commit the migrations with `schema.ts`.
+
+Migration generation refuses identifiers containing a double quote (`"`) and
+PostgreSQL enum labels containing an apostrophe (`'`). drizzle-kit 0.31.10
+does not quote them consistently. The check covers the current schema and the
+previous snapshot, including names that a migration would remove. On refusal,
+AppKit names the incompatible entry and leaves the migration history unchanged.
+
+### Warnings about a generated migration
+
+`migrate` prints a warning for each of two classes of statement in the
+migration it wrote, and names the statements. One statement can be in both
+classes.
+
+Statements that break instances still running the previous release. Drops,
+renames, type changes, `SET NOT NULL` and a new `NOT NULL` column without a
+default are in this class. Those instances can still serve while the new one
+migrates on start, and a code rollback does not undo a migration. Deploy code
+that works with both the old and the new schema first, then this change in a
+later deploy.
+
+Statements that may fail on existing rows. `SET NOT NULL`, a new `NOT NULL`
+column without a default, a type change, a new constraint (`UNIQUE`,
+`PRIMARY KEY`, `CHECK`, `FOREIGN KEY` or `EXCLUDE`) and a unique index are in
+this class. Postgres checks them against the rows already in the table. A new
+dev branch has no rows, so they pass there and can fail on the deploy branch.
+Test the migration on a branch that has a copy of the deploy branch's data
+before you deploy.
+
+`migrate` applies migrations only to your dev branch or to this checkout's
+session branch. A session branch name includes a hash of the user who created
+it, so a `.env` copied from another developer does not make their session branch
+yours.
+
+The development server and `appkit db` both select a working target from `.env`
+when `LAKEBASE_ENDPOINT` names an AppKit dev or session branch. Set `PGHOST`,
+`PGDATABASE` and `PGUSER` in the same file: missing values never come from an
+attached database. The endpoint determines the project, the port defaults to
+5432, and the connection requires certificate-verified TLS (`PGSSLMODE=require`).
+The CLI also uses this rule when `NODE_ENV` is unset. Workspace credentials and
+other settings keep normal shell-over-file precedence. A missing,
+malformed or non-development endpoint does not enable this exception, and
+production processes always keep the platform's values.
+
+### Branches `databricks.yml` deploys to
+
+`migrate` never applies migrations to a branch that `databricks.yml` deploys to.
+It reads every target, every `postgres` resource of every app, the
+`postgres_branch` variable, and the files that `include:` names. It also reads
+the variable values `databricks bundle` keeps for a target in
+`.databricks/bundle/<target>/variable-overrides.json`. A branch named there
+counts as well as the one `databricks.yml` names, because a deploy from this
+checkout uses the file's value.
+
+If a branch or database reference has no value in those files, `migrate` cannot
+tell which branch the reference names. Examples are a target that leaves
+`postgres_branch` unset and `${workspace.current_user.short_name}`. The same
+holds for a `${var.…}` reference in place of an app's `resources` list, one of
+its entries, or a `postgres` block, because the files do not say what it binds.
+While any such reference exists, `migrate` applies migrations to no branch. The message names
+the target and where the reference is. To continue, give the reference a value
+in `databricks.yml`, or in the `variable-overrides.json` the message names. A
+`variable-overrides.json` that is not a JSON object stops `migrate` too.
+
+The check reads only this checkout's files. It does not see values passed at
+deploy time with `--var` or `BUNDLE_VAR_*`, or resources defined in Python. It
+protects branches from the CLI, and does not replace Lakebase permissions or
+protected branches.
+
+### One command at a time
+
+While `migrate` runs, it holds `config/database/.appkit-db.lock`. A second
+`appkit db` command in the same checkout fails and names the process that holds
+the lock. The lock goes when the command finishes or exits.
+
+A command stopped by a signal, such as SIGKILL, can leave the file behind. The
+next command then names the holder. When that process no longer runs, the
+message says the holder stopped. When its pid runs on this machine, the message
+says to wait for it. A pid can also belong to an unrelated process, for example
+after a reboot reused it. In either case, if no `appkit db` command runs in the
+checkout, delete `config/database/.appkit-db.lock` and run the command again.
+AppKit never deletes a lock it does not hold. Scaffolded apps list the file in
+`.gitignore`.
 
 ## Schema discovery and overrides
 

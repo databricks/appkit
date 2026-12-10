@@ -17,7 +17,9 @@ allowBuilds:
   autoevals: false
   core-js: false
   core-js-pure: false
-  esbuild: true
+  esbuild@0.18.20: false
+  esbuild@0.25.10: true
+  esbuild@0.28.2: false
   protobufjs: false
 patchedDependencies:
   '@databricks/sdk-genie@0.54.0': patches/@databricks__sdk-genie@0.54.0.patch

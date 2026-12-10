@@ -373,8 +373,10 @@ and `clean --delete-branch` take none. A second `appkit db` command that needs t
 says who holds it. `init` holds one lock for its whole run, so no other command that takes the lock runs between its
 clean and its migrate. `init --schema none` changes no migration history and takes no lock.
 
-A command killed by a signal leaves the file behind. The next command fails the same way and says whether the
-holder's pid still runs on this machine. AppKit never takes over or deletes a lock it does not hold. Once no
+A command releases the lock when it finishes or exits, and on SIGINT or SIGTERM when nothing else in the process handles
+the signal. When another handler keeps the process running, the command keeps the lock until it exits. A command that
+ends any other way, such as SIGKILL, can leave the file behind. The next command fails the same way, reports the lock as
+stale, and says whether the holder's pid still runs on this machine. AppKit never takes over or deletes a lock it does not hold. Once no
 `appkit db` command runs in the checkout, the developer deletes the file and reruns the command. The template's
 `.gitignore` lists the file.
 
@@ -523,6 +525,9 @@ is a host of `LAKEBASE_ENDPOINT`.
 drizzle-kit 0.31.10 generates migrations through `drizzle-kit/api`. It is an exact optional peer dependency, loaded
 lazily from the `@databricks/appkit/beta/database-tooling` entry point that the runtime never imports. The
 loader checks the installed version and the `drizzle-orm` it resolves, and prints the install command on a mismatch.
+Before requesting SQL, AppKit checks both sides of the diff. An identifier containing a double quote or an enum label
+containing an apostrophe stops generation without changing migration history. This restriction also applies to a schema
+read by introspection; AppKit does not rename or silently skip these entries.
 
 The stack ships on drizzle-kit 0.31's journal, version 7, as decided in review. drizzle-kit v1's folder format
 removes the journal and its merge conflicts, but moving to it changes the layout of every app's committed migrations.
@@ -604,7 +609,8 @@ scaffold to deploy in six steps:
    committed migrations, so the new branch holds no copied app rows. With `--schema none`, init stops after it writes
    `.env`, and a later plain init still rebuilds.
 3. The developer declares a table in `schema.ts` and runs `appkit db migrate`. It writes `0000_migration.sql`,
-   regenerates `shared/appkit-types/database.d.ts`, and applies the migration to the dev branch.
+   regenerates `shared/appkit-types/database.d.ts` and `database-operations.d.ts`, and applies the migration to the
+   dev branch.
 4. The developer adds authorized operations in `server/database/routes/` and uses them in the UI, as design 002
    describes. Changes to storage still require `appkit db migrate`, and editing an operation never applies DDL.
 5. The developer commits `config/database/`, the operations with their generated contracts, and the UI changes. After
@@ -750,6 +756,9 @@ the `applied`, `adopted`, `edited` and `unknown` (the `ahead` rows) counts, `loc
   is missing, init writes its own keys and the profile or host it authenticated with. It never copies `.env.example`,
   whose `DATABRICKS_HOST` is a placeholder. It replaces a `PGSSLMODE` of `prefer` or `disable` with `require` and says
   so, because `prefer` does not verify the server's certificate.
+- **`appkit db` connects only with TLS that verifies.** Of the modes the Lakebase pool takes, only `PGSSLMODE=require`
+  verifies the server's certificate, and an unset `PGSSLMODE` means `require`. The CLI refuses `prefer`, `disable` and
+  `allow`, says why, and does not connect.
 - **Session branches are bound to a user.** With the user hash in the name, a copied `.env` fails the guard for
   everyone but its creator.
 

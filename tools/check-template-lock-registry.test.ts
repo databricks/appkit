@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,19 +18,30 @@ afterEach(() => {
 });
 
 function runCheck(args: string[]) {
-  const result = spawnSync(
-    process.execPath,
-    [
-      "--import",
-      join(root, "node_modules/tsx/dist/loader.mjs"),
-      join(root, "tools/check-template-lock-registry.ts"),
-      ...args,
-    ],
-    { encoding: "utf-8", timeout: 10_000 },
+  return new Promise<{ status: number; stdout: string; stderr: string }>(
+    (resolve, reject) => {
+      execFile(
+        process.execPath,
+        [
+          "--import",
+          join(root, "node_modules/tsx/dist/loader.mjs"),
+          join(root, "tools/check-template-lock-registry.ts"),
+          ...args,
+        ],
+        { encoding: "utf8", timeout: 10_000 },
+        (error, stdout, stderr) => {
+          if (!error) resolve({ status: 0, stdout, stderr });
+          else if (
+            typeof error.code === "number" &&
+            !error.signal &&
+            !error.killed
+          )
+            resolve({ status: error.code, stdout, stderr });
+          else reject(error);
+        },
+      );
+    },
   );
-  if (result.error) throw result.error;
-  expect(result.signal).toBeNull();
-  return result;
 }
 
 function checkFixture(format: Format, document: unknown, args: string[] = []) {
@@ -58,8 +69,8 @@ function integrity(algorithm: string): string {
 describe.each(["npm", "pnpm"] as const)("%s lock schema", (format) => {
   test.each([null, [], 42, false, "invalid"])(
     "rejects a non-object document: %j",
-    (document) => {
-      const result = checkFixture(format, document);
+    async (document) => {
+      const result = await checkFixture(format, document);
       expect(result.status).toBe(1);
       expect(result.stderr).toContain("expected an object document");
       expect(result.stdout).not.toContain("✓");
@@ -68,8 +79,8 @@ describe.each(["npm", "pnpm"] as const)("%s lock schema", (format) => {
 
   test.each([undefined, null, [], 42, false, "invalid"])(
     "rejects missing or non-object packages: %j",
-    (packages) => {
-      const result = checkFixture(format, lock(format, packages));
+    async (packages) => {
+      const result = await checkFixture(format, lock(format, packages));
       expect(result.status).toBe(1);
       expect(result.stderr).toContain("packages must be an object");
       expect(result.stdout).not.toContain("✓");
@@ -78,15 +89,18 @@ describe.each(["npm", "pnpm"] as const)("%s lock schema", (format) => {
 
   test.each([null, [], "invalid"])(
     "rejects a non-object package entry: %j",
-    (entry) => {
-      const result = checkFixture(format, lock(format, { example: entry }));
+    async (entry) => {
+      const result = await checkFixture(
+        format,
+        lock(format, { example: entry }),
+      );
       expect(result.status).toBe(1);
       expect(result.stderr).toContain("must be an object");
     },
   );
 
-  test("accepts an object map for a project without dependencies", () => {
-    expect(checkFixture(format, lock(format, {})).status).toBe(0);
+  test("accepts an object map for a project without dependencies", async () => {
+    expect((await checkFixture(format, lock(format, {}))).status).toBe(0);
   });
 
   test.each([
@@ -95,13 +109,13 @@ describe.each(["npm", "pnpm"] as const)("%s lock schema", (format) => {
     ["file:./example-1.0.0.tgz", ["--allow-file"], 0],
   ] as const)(
     "preserves tarball handling for %s with %j",
-    (tarball, flags, status) => {
+    async (tarball, flags, status) => {
       const packages =
         format === "npm"
           ? { "node_modules/example": { resolved: tarball } }
           : { "example@1.0.0": { resolution: { tarball } } };
       expect(
-        checkFixture(format, lock(format, packages), [...flags]).status,
+        (await checkFixture(format, lock(format, packages), [...flags])).status,
       ).toBe(status);
     },
   );
@@ -121,8 +135,8 @@ test.each([
   { integrity: integrity("sha512"), tarball: null },
   { integrity: integrity("sha512"), tarball: false },
   { integrity: integrity("sha512"), tarball: "" },
-])("pnpm rejects malformed resolution %j", (resolution) => {
-  const result = checkFixture(
+])("pnpm rejects malformed resolution %j", async (resolution) => {
+  const result = await checkFixture(
     "pnpm",
     lock("pnpm", { "example@1.0.0": { resolution } }),
   );
@@ -138,36 +152,34 @@ test.each([
   integrity("sha512"),
   integrity("sha512").replace(/=+$/, ""),
   `${integrity("sha1")} ${integrity("sha512")}`,
-])("pnpm accepts a valid integrity-only resolution: %s", (hash) => {
-  expect(
-    checkFixture(
-      "pnpm",
-      lock("pnpm", {
-        "example@1.0.0": { resolution: { integrity: hash } },
-      }),
-    ).status,
-  ).toBe(0);
+])("pnpm accepts a valid integrity-only resolution: %s", async (hash) => {
+  const result = await checkFixture(
+    "pnpm",
+    lock("pnpm", {
+      "example@1.0.0": { resolution: { integrity: hash } },
+    }),
+  );
+  expect(result.status).toBe(0);
 });
 
-test("npm retains root, workspace link, and bundled entries", () => {
-  expect(
-    checkFixture(
-      "npm",
-      lock("npm", {
-        "": { name: "template" },
-        "node_modules/workspace": { link: true },
-        "node_modules/bundled": { inBundle: true },
-      }),
-    ).status,
-  ).toBe(0);
+test("npm retains root, workspace link, and bundled entries", async () => {
+  const result = await checkFixture(
+    "npm",
+    lock("npm", {
+      "": { name: "template" },
+      "node_modules/workspace": { link: true },
+      "node_modules/bundled": { inBundle: true },
+    }),
+  );
+  expect(result.status).toBe(0);
 });
 
-test("both committed locks still pass without being rewritten", () => {
+test("both committed locks still pass without being rewritten", async () => {
   const paths = ["template/pnpm-lock.yaml", "template/package-lock.json"].map(
     (file) => join(root, file),
   );
   const before = paths.map((path) => readFileSync(path, "utf-8"));
-  const result = runCheck([]);
+  const result = await runCheck([]);
   expect(result.status).toBe(0);
   expect(result.stdout).toContain("✓ template/pnpm-lock.yaml");
   expect(result.stdout).toContain("✓ template/package-lock.json");
