@@ -1789,6 +1789,22 @@ describe("radar metric names", () => {
     expect(formatter(name)).toBe("Net revenue ...");
     expect(formatter("Short")).toBe("Short");
   });
+
+  test("names that fit are not cut", () => {
+    const names = Array.from({ length: 24 }, (_, i) => `Metric ${i + 1}`);
+    const option = buildRadarOption({
+      xData: names,
+      yDataMap: { a: names.map(() => 1) },
+      yFields: ["a"],
+      colors: ["#f00"],
+      showLegend: false,
+      chartWidth: 460,
+      chartHeight: 340,
+    }) as unknown as {
+      radar: { axisName: { formatter: (n: string) => string } };
+    };
+    expect(names.map(option.radar.axisName.formatter)).toEqual(names);
+  });
 });
 
 describe("radar ring values", () => {

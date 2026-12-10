@@ -407,6 +407,13 @@ function radarLayout(ctx: OptionBuilderContext): Record<string, unknown> {
     return { axisName: { color: ui.axisTitle } };
   }
   const longest = Math.max(0, ...ctx.xData.map((x) => String(x).length));
+  // Characters that fit: every name when the longest fits in a quarter of the
+  // width. The cut used to take three more off for the ellipsis even then, so
+  // 24 names "Metric 1".."Metric 24" all read "Metric...".
+  const fitChars =
+    longest * RADAR_NAME_CHAR_WIDTH <= width * 0.25
+      ? longest
+      : Math.floor((width * 0.25) / RADAR_NAME_CHAR_WIDTH);
   const nameWidth = Math.round(
     Math.min(longest * RADAR_NAME_CHAR_WIDTH, width * 0.25),
   );
@@ -436,10 +443,9 @@ function radarLayout(ctx: OptionBuilderContext): Record<string, unknown> {
       // The width and overflow above are not applied to radar axis names, so
       // the names still ran past the card edges: cut them here as well.
       formatter: (name: string) =>
-        truncateLabel(
-          String(name),
-          Math.max(4, Math.floor(nameWidth / RADAR_NAME_CHAR_WIDTH) - 3),
-        ),
+        String(name).length <= fitChars
+          ? String(name)
+          : truncateLabel(String(name), Math.max(4, fitChars - 3)),
     },
   };
 }
