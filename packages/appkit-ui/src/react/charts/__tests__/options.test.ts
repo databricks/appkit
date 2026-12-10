@@ -715,6 +715,23 @@ describe("buildPieOption", () => {
     expect(insideData.every((d) => d.label?.show !== false)).toBe(true);
   });
 
+  test("slices under 1% of the total are not labelled", () => {
+    const ctx = createBaseContext({
+      xData: ["Big", "Mid", "Tiny1", "Tiny2"],
+      yDataMap: { value: [1_000_000, 200_000, 12, 5] },
+      yFields: ["value"],
+      chartHeight: 300,
+    });
+    const opt = asOption(buildPieOption(ctx, "pie", 0, true, "outside"));
+    const data = opt.series[0].data as Array<{
+      name: string;
+      label?: { show?: boolean };
+    }>;
+    expect(
+      data.filter((d) => d.label?.show !== false).map((d) => d.name),
+    ).toEqual(["Big", "Mid"]);
+  });
+
   test("a few slices all keep their labels", () => {
     const ctx = createBaseContext({ chartHeight: 300 });
     const opt = asOption(buildPieOption(ctx, "pie", 0, true, "outside"));

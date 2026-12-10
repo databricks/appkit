@@ -582,12 +582,17 @@ const PIE_LABEL_PITCH = 18;
 /** Height above and below the pie that labels can't use, in px. */
 const PIE_LABEL_VERTICAL_PADDING = 40;
 
+/** Share of the total below which a slice is not labelled. */
+const PIE_MIN_LABEL_SHARE = 0.01;
+
 /**
  * Names of the slices that get a label. Outside labels: the largest ones, as
  * many as fit down the chart's height in the left and right columns. With 60
  * slices every outside label was drawn and they piled into an unreadable
  * block (hideOverlap did not catch it); the rest are named by the legend and
- * tooltip. Inside labels sit on their own slice and are not capped.
+ * tooltip. Inside labels sit on their own slice and are not capped. Slices
+ * under 1% of the total get no label either: next to a large slice they read
+ * "0%" and printed on top of each other.
  */
 function labelledSlices(
   slices: PieSlice[],
@@ -601,9 +606,13 @@ function labelledSlices(
         Math.floor((height - PIE_LABEL_VERTICAL_PADDING) / PIE_LABEL_PITCH),
       )
     : Infinity;
-  if (slices.length <= capacity) return new Set(slices.map((s) => s.name));
+  const total = slices.reduce((sum, s) => sum + sliceValue(s), 0);
+  const visible = slices.filter(
+    (s) => total === 0 || sliceValue(s) / total >= PIE_MIN_LABEL_SHARE,
+  );
+  if (visible.length <= capacity) return new Set(visible.map((s) => s.name));
   return new Set(
-    [...slices]
+    [...visible]
       .sort((a, b) => sliceValue(b) - sliceValue(a))
       .slice(0, capacity)
       .map((s) => s.name),
