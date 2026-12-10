@@ -1,8 +1,10 @@
 import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { defineConfig } from "tsdown";
 
-function preserveBetaDeprecations() {
+// `outDir` is tsdown's resolved (absolute) output dir, so `--out-dir` is honoured.
+function preserveBetaDeprecations({ outDir }: { outDir: string }) {
   const source = readFileSync(
     new URL("./src/beta.ts", import.meta.url),
     "utf8",
@@ -12,7 +14,7 @@ function preserveBetaDeprecations() {
       /\/\*\* @deprecated Import from "@databricks\/appkit" instead\. \*\/\s*(?:type )?(\w+),/g,
     ),
   ].map((match) => match[1]);
-  const path = new URL("./dist/beta.d.ts", import.meta.url);
+  const path = join(outDir, "beta.d.ts");
   const declaration = readFileSync(path, "utf8");
   const exports = declaration.match(/export \{ ([^{}]*) \};\s*$/);
   if (!exports || names.length === 0)
