@@ -165,9 +165,10 @@ async function buildView(viteRoot: string, name: string): Promise<Set<string>> {
         },
         buildEnd() {
           files = new Set(
-            [...this.getModuleIds()].map((id) =>
-              path.resolve(id.split("?")[0]),
-            ),
+            [...this.getModuleIds()]
+              .map((id) => id.split("?")[0])
+              .filter((id) => path.isAbsolute(id))
+              .map((id) => path.resolve(id)),
           );
         },
         writeBundle() {
@@ -226,7 +227,17 @@ export function appKitMcpViewsPlugin(): Plugin {
           for (const name of pending) {
             if (closed) return;
             pending.delete(name);
-            filesByView.set(name, await buildView(viteRoot, name));
+            const files = await buildView(viteRoot, name);
+            filesByView.set(name, files);
+            // The dev server watches only the client folder: also watch the
+            // view's own files outside it (node_modules never changes in dev).
+            server.watcher.add(
+              [...files].filter(
+                (file) =>
+                  !file.startsWith(viteRoot + path.sep) &&
+                  !file.split(path.sep).includes("node_modules"),
+              ),
+            );
           }
         } catch (error) {
           server.config.logger.warn(
