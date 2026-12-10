@@ -1,5 +1,6 @@
 import "reflect-metadata";
 import {
+  agents,
   analytics,
   createApp,
   createWorkspaceClient,
@@ -11,7 +12,6 @@ import {
   server,
   serving,
   WRITE_ACTIONS,
-  agents,
 } from "@databricks/appkit";
 import { aiSearch, database } from "@databricks/appkit/beta";
 
