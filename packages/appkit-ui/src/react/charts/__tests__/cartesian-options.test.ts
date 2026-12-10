@@ -413,6 +413,15 @@ describe("value labels", () => {
     expect(label.formatter({ value: 5 })).toBe("5");
   });
 
+  test("without a formatter labels are grouped like the axis", () => {
+    const option = cartesian({ yFields: ["a"], showValues: true });
+    const label = option.series[0].label as Label;
+    expect(label.formatter({ value: 4.2e12 })).toBe(
+      (4.2e12).toLocaleString(undefined, { maximumFractionDigits: 2 }),
+    );
+    expect(label.formatter({ value: 0.00000012 })).not.toContain("e-");
+  });
+
   test("unstacked bars still print 0", () => {
     const option = cartesian({ yFields: ["a"], showValues: true });
     expect((option.series[0].label as Label).formatter({ value: 0 })).toBe("0");

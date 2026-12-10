@@ -13,6 +13,7 @@ import {
   createTimeSeriesData,
   escapeHtml,
   formatCompactNumber,
+  formatFullNumber,
   formatLabel,
   formatLocalDate,
   formatTimeLabel,
@@ -1408,8 +1409,7 @@ function valueLabel(
 ): Record<string, unknown> | undefined {
   if (!ctx.showValues) return undefined;
   const ui = ctx.ui ?? FALLBACK_UI_TOKENS;
-  const format =
-    ctx.valueLabelFormatter ?? ctx.axisValueFormatter ?? ctx.valueFormatter;
+  const format = valueLabelFormat(ctx);
   return {
     show: true,
     position,
@@ -1419,7 +1419,7 @@ function valueLabel(
       if (position === "inside" && (value === "" || Number(value) === 0)) {
         return "";
       }
-      return format && value !== "" ? format(value, field) : String(value);
+      return value !== "" ? format(value, field) : String(value);
     },
   };
 }
@@ -1478,19 +1478,33 @@ function valueSplitNumber(ctx: OptionBuilderContext): Record<string, unknown> {
 const VALUE_LABEL_CHAR_WIDTH = 7;
 
 /**
+ * Formatter of `showValues` labels. Without one, numbers are grouped like the
+ * default ticks and tooltip: labels read "4200000000000" and "1.2e-7".
+ */
+function valueLabelFormat(
+  ctx: OptionBuilderContext,
+): NonNullable<OptionBuilderContext["valueFormatter"]> {
+  return (
+    ctx.valueLabelFormatter ??
+    ctx.axisValueFormatter ??
+    ctx.valueFormatter ??
+    formatFullNumber
+  );
+}
+
+/**
  * Width the widest value label of the unstacked bars needs, so the label of
  * the longest horizontal bar does not run off the canvas (`containLabel` does
  * not count series labels).
  */
 function valueLabelWidth(ctx: OptionBuilderContext): number {
   if (!ctx.showValues) return 0;
-  const format =
-    ctx.valueLabelFormatter ?? ctx.axisValueFormatter ?? ctx.valueFormatter;
+  const format = valueLabelFormat(ctx);
   let chars = 0;
   for (const field of ctx.yFields) {
     for (const value of chartValues(ctx)[field] ?? []) {
       if (value === null || value === "") continue;
-      const text = format ? format(value, field) : String(value);
+      const text = format(value, field);
       chars = Math.max(chars, text.length);
     }
   }
