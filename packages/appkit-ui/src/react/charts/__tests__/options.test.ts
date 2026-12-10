@@ -686,6 +686,42 @@ describe("buildPieOption", () => {
     expect(center.series[0].label?.position).toBe("center");
   });
 
+  test("only as many slices are labelled as fit down the chart", () => {
+    const n = 60;
+    const ctx = createBaseContext({
+      xData: Array.from({ length: n }, (_, i) => `Cat ${i + 1}`),
+      // Every slice is over 1% of the total, so only the cap applies.
+      yDataMap: { value: Array.from({ length: n }, (_, i) => i + 100) },
+      yFields: ["value"],
+      chartHeight: 300,
+    });
+    const opt = asOption(buildPieOption(ctx, "pie", 0, true, "outside"));
+    const data = opt.series[0].data as Array<{
+      name: string;
+      label?: { show?: boolean };
+    }>;
+    const labelled = data.filter((d) => d.label?.show !== false);
+    // Two columns (left and right) of 18 px label rows, less the padding.
+    expect(labelled).toHaveLength(2 * Math.floor((300 - 40) / 18));
+    // The largest slices keep their labels.
+    expect(labelled.map((d) => d.name)).toContain("Cat 60");
+    expect(labelled.map((d) => d.name)).not.toContain("Cat 1");
+
+    const inside = asOption(buildPieOption(ctx, "pie", 0, true, "inside"));
+    const insideData = inside.series[0].data as Array<{
+      label?: { show?: boolean };
+    }>;
+    // Inside labels are not capped.
+    expect(insideData.every((d) => d.label?.show !== false)).toBe(true);
+  });
+
+  test("a few slices all keep their labels", () => {
+    const ctx = createBaseContext({ chartHeight: 300 });
+    const opt = asOption(buildPieOption(ctx, "pie", 0, true, "outside"));
+    const data = opt.series[0].data as Array<{ label?: unknown }>;
+    expect(data.every((d) => d.label === undefined)).toBe(true);
+  });
+
   test("a center label is readable over a pie and in a donut's hole", () => {
     const ctx = createBaseContext();
     const pie = asOption(buildPieOption(ctx, "pie", 0, true, "center"));

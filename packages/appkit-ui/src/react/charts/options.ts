@@ -577,6 +577,39 @@ interface PieSlice {
   sourceIndex?: number;
 }
 
+/** Vertical pitch an outside pie label needs, in px. */
+const PIE_LABEL_PITCH = 18;
+/** Height above and below the pie that labels can't use, in px. */
+const PIE_LABEL_VERTICAL_PADDING = 40;
+
+/**
+ * Names of the slices that get a label. Outside labels: the largest ones, as
+ * many as fit down the chart's height in the left and right columns. With 60
+ * slices every outside label was drawn and they piled into an unreadable
+ * block (hideOverlap did not catch it); the rest are named by the legend and
+ * tooltip. Inside labels sit on their own slice and are not capped.
+ */
+function labelledSlices(
+  slices: PieSlice[],
+  height: number,
+  outside: boolean,
+): Set<string> {
+  const capacity = outside
+    ? 2 *
+      Math.max(
+        1,
+        Math.floor((height - PIE_LABEL_VERTICAL_PADDING) / PIE_LABEL_PITCH),
+      )
+    : Infinity;
+  if (slices.length <= capacity) return new Set(slices.map((s) => s.name));
+  return new Set(
+    [...slices]
+      .sort((a, b) => sliceValue(b) - sliceValue(a))
+      .slice(0, capacity)
+      .map((s) => s.name),
+  );
+}
+
 function sliceValue(slice: PieSlice): number {
   const n = Number(slice.value);
   return Number.isFinite(n) ? n : 0;
@@ -834,6 +867,12 @@ export function buildPieOption(
     return `${truncateLabel(name, budget)}${stats}`;
   };
 
+  const labelled = labelledSlices(
+    pieData,
+    ctx.chartHeight ?? 300,
+    labelPosition === "outside",
+  );
+
   const centerLabel =
     extras.centerLabel ?? (ctx.v3 && chartType === "donut" ? true : undefined);
   const center = centerFit(
@@ -916,7 +955,18 @@ export function buildPieOption(
           ? [`${hole * radiusScale}%`, `${PIE_OUTER_RADIUS * radiusScale}%`]
           : `${PIE_OUTER_RADIUS * radiusScale}%`,
         center: layout.center,
-        data: pieData,
+        data:
+          showLabels && labelPosition !== "center"
+            ? pieData.map((slice) =>
+                labelled.has(slice.name)
+                  ? slice
+                  : {
+                      ...slice,
+                      label: { show: false },
+                      labelLine: { show: false },
+                    },
+              )
+            : pieData,
         ...(outsideLabels ? { labelLayout: { hideOverlap: true } } : {}),
         // Inside labels in the slice color vanished on their own slice; they
         // are white with a dark outline. "center" used to draw only the first
