@@ -920,7 +920,9 @@ export function buildPieOption(
         ...(outsideLabels ? { labelLayout: { hideOverlap: true } } : {}),
         // Inside labels in the slice color vanished on their own slice; they
         // are white with a dark outline. "center" used to draw only the first
-        // slice's label in the middle; it now shows the hovered slice.
+        // slice's label in the middle; it now shows the hovered slice. On a
+        // pie it sits over the slices, so it is drawn like an inside label;
+        // in a donut's hole it takes the text color.
         label: {
           show: showLabels && labelPosition !== "center",
           position: labelPosition,
@@ -928,13 +930,15 @@ export function buildPieOption(
           ...(outsideLabels
             ? { alignTo: "edge", edgeDistance: 8, minMargin: 4 }
             : {}),
-          ...(labelPosition === "inside"
-            ? {
-                color: "#fff",
-                textBorderColor: "rgba(0, 0, 0, 0.45)",
-                textBorderWidth: 2,
-              }
-            : { color: "inherit", textBorderWidth: 0 }),
+          ...(labelPosition === "center" && isDonut
+            ? { color: ui.axisTitle, textBorderWidth: 0 }
+            : labelPosition === "inside" || labelPosition === "center"
+              ? {
+                  color: "#fff",
+                  textBorderColor: "rgba(0, 0, 0, 0.45)",
+                  textBorderWidth: 2,
+                }
+              : { color: "inherit", textBorderWidth: 0 }),
         },
         emphasis: {
           ...(showLabels && labelPosition === "center"

@@ -686,6 +686,20 @@ describe("buildPieOption", () => {
     expect(center.series[0].label?.position).toBe("center");
   });
 
+  test("a center label is readable over a pie and in a donut's hole", () => {
+    const ctx = createBaseContext();
+    const pie = asOption(buildPieOption(ctx, "pie", 0, true, "center"));
+    expect(pie.series[0].label).toMatchObject({
+      color: "#fff",
+      textBorderWidth: 2,
+    });
+    const donut = asOption(buildPieOption(ctx, "donut", 50, true, "center"));
+    expect(donut.series[0].label).toMatchObject({
+      color: (ctx.ui ?? FALLBACK_UI_TOKENS).axisTitle,
+      textBorderWidth: 0,
+    });
+  });
+
   test("formats tooltip values and preserves tooltip theming", () => {
     const ctx = createBaseContext({
       valueFormatter: (value, field) => `${field}: $${value}`,
