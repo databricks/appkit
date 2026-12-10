@@ -78,6 +78,10 @@ describe("top_pickup_zones", () => {
     );
   });
 
+  test("publishes limit as optional, so a call with {} is valid", () => {
+    expect(topPickupZones.parameters.required).toBeUndefined();
+  });
+
   test("reports a warehouse failure as an error", async () => {
     executeStatement.mockResolvedValueOnce({ status: { state: "PENDING" } });
     await expect(topPickupZones.execute({ limit: 5 })).rejects.toThrow(

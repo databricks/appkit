@@ -20,13 +20,15 @@ export default tool({
     "Ranks the busiest NYC taxi pickup zones by trip count, with the average fare per zone. " +
     "Returns up to 25 zones. Rendered as a chart-and-table view in hosts that support MCP Apps.",
   schema: z.object({
+    // Optional, not .default(): zod's JSON schema output would publish a
+    // defaulted field as required, and then a host calling with {} fails.
     limit: z
       .number()
       .int()
       .min(1)
       .max(25)
-      .default(10)
-      .describe("How many zones to return (1-25)."),
+      .optional()
+      .describe("How many zones to return (1-25). Defaults to 10."),
   }),
   output: zonesOutput,
   // A host without MCP Apps must be able to answer from this text alone.
@@ -43,6 +45,7 @@ export default tool({
   runAs: "app",
   annotations: { effect: "read" },
   execute: async ({ limit }, { client }) => {
+    const count = limit ?? 10;
     const warehouseId = await getWarehouseId();
     // The statement API returns every value as a string, so the result
     // coerces them back to the numbers the output schema declares. z.object
@@ -59,11 +62,11 @@ export default tool({
         GROUP BY pickup_zip
         ORDER BY trips DESC
         LIMIT :limit`,
-      parameters: [{ name: "limit", value: String(limit), type: "INT" }],
+      parameters: [{ name: "limit", value: String(count), type: "INT" }],
       waitTimeout: "30s",
       disposition: "INLINE",
       format: "JSON_ARRAY",
-      rowLimit: limit,
+      rowLimit: count,
     });
     if (response.status?.state !== "SUCCEEDED") {
       throw new Error(
