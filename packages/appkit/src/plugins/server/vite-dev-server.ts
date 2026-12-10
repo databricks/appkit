@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import type { Server as HTTPServer } from "node:http";
 import path from "node:path";
 
 import type express from "express";
@@ -25,7 +26,7 @@ const logger = createLogger("server:vite");
  * @example
  * ```ts
  * const viteDevServer = new ViteDevServer(app, endpoints);
- * await viteDevServer.setup();
+ * await viteDevServer.setup(httpServer);
  * ```
  */
 export class ViteDevServer extends BaseServer {
@@ -48,7 +49,7 @@ export class ViteDevServer extends BaseServer {
    *
    * @returns
    */
-  async setup() {
+  async setup(server: HTTPServer) {
     const {
       createServer: createViteServer,
       loadConfigFromFile,
@@ -70,16 +71,13 @@ export class ViteDevServer extends BaseServer {
 
     const userConfig = loadedConfig?.config ?? {};
     const viteClientPort = process.env.VITE_CLIENT_PORT;
-    const serverHmr = viteClientPort
-      ? { hmr: { clientPort: viteClientPort } }
-      : {};
 
     const coreConfig = {
       configFile: false,
       root: clientRoot,
       server: {
         middlewareMode: true,
-        ...serverHmr,
+        hmr: { server, ...(viteClientPort && { clientPort: viteClientPort }) },
         watch: {
           useFsEvents: true,
           ignored: ["**/node_modules/**", "!**/node_modules/@databricks/**"],
