@@ -392,13 +392,23 @@ basic-host calls `/mcp` from the browser, so the playground's `mcp.md` lists
 
 #### Claude
 
-Claude cannot reach `localhost`. Expose the App over a public HTTPS tunnel,
-for example `npx cloudflared tunnel --url http://localhost:8000`, and add
+Claude cannot reach `localhost`, so trying a view in Claude means making your
+local App public.
+
+:::warning
+A tunnel exposes every route of the local App, not just `/mcp`. In local
+development, requests run with your own Databricks credentials, so anyone who
+has the tunnel URL can use the App as you: run its queries, use its files and
+call its tools. Tunnel only an App that serves the tools you are testing, keep
+the tunnel up only while you test, and do not share the URL.
+:::
+
+Expose the App over a public HTTPS tunnel, for example
+`npx cloudflared tunnel --url http://localhost:8000`, and add
 `https://<tunnel host>/mcp` as a custom connector. See
 [Get started with custom connectors using remote MCP](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
 and [Add a connector that isn't in the directory](https://claude.com/docs/connectors/custom/add-unlisted).
-Anyone with the tunnel URL can call the tools, so stop the tunnel when you
-are done.
+Stop the tunnel when you are done.
 
 #### Genie One
 
