@@ -280,8 +280,19 @@ function toSparkline(opt: Record<string, unknown>): Record<string, unknown> {
     ...extra,
   });
   const { legend: _legend, title: _title, dataZoom: _zoom, ...rest } = opt;
+  // The y axis fits the data (scale), so its zero line is hidden mid-tile: an
+  // area that crossed zero filled a detached band between the line and 0.
+  // Unstacked areas fill down to the bottom of the tile instead.
+  const series = Array.isArray(opt.series)
+    ? opt.series.map((s: Record<string, unknown>) =>
+        s.areaStyle && !s.stack
+          ? { ...s, areaStyle: { ...(s.areaStyle as object), origin: "start" } }
+          : s,
+      )
+    : opt.series;
   return {
     ...rest,
+    series,
     grid: { left: 2, right: 2, top: 4, bottom: 4, containLabel: false },
     xAxis: hidden(opt.xAxis),
     yAxis: Array.isArray(opt.yAxis)
