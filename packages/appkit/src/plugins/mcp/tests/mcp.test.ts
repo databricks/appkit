@@ -216,6 +216,92 @@ describe("MCP HTTP", () => {
       expect(res.headers.get("allow")).toBe("POST");
     }
   });
+
+  it("answers CORS for allowedOrigins and leaves same-origin alone", async () => {
+    const preflight = await fetch(url, {
+      method: "OPTIONS",
+      headers: {
+        origin: "https://allowed.example",
+        "access-control-request-method": "POST",
+        "access-control-request-headers": "content-type, mcp-session-id",
+      },
+    });
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get("access-control-allow-origin")).toBe(
+      "https://allowed.example",
+    );
+    expect(preflight.headers.get("access-control-allow-methods")).toBe(
+      "GET, POST, DELETE",
+    );
+    expect(preflight.headers.get("access-control-allow-headers")).toBe(
+      "content-type, mcp-session-id",
+    );
+    expect(preflight.headers.get("access-control-max-age")).toBe("600");
+    expect(
+      preflight.headers.get("access-control-allow-credentials"),
+    ).toBeNull();
+
+    const posted = await rpc(
+      "tools/list",
+      {},
+      { origin: "https://allowed.example" },
+    );
+    expect(posted.response.status).toBe(200);
+    expect(posted.response.headers.get("access-control-allow-origin")).toBe(
+      "https://allowed.example",
+    );
+    expect(posted.response.headers.get("vary")).toContain("Origin");
+    expect(posted.response.headers.get("access-control-expose-headers")).toBe(
+      "mcp-session-id, mcp-protocol-version",
+    );
+    expect(
+      posted.response.headers.get("access-control-allow-credentials"),
+    ).toBeNull();
+
+    // A listed origin on the same host gets CORS too: its scheme may differ.
+    const sameHost = await fetch(url, {
+      method: "OPTIONS",
+      headers: {
+        origin: "https://allowed.example",
+        "x-forwarded-host": "allowed.example",
+        "access-control-request-method": "POST",
+      },
+    });
+    expect(sameHost.status).toBe(204);
+    expect(sameHost.headers.get("access-control-allow-origin")).toBe(
+      "https://allowed.example",
+    );
+
+    // Same-origin and no-Origin requests get no CORS headers.
+    const noCorsHeaders: Record<string, string>[] = [
+      { origin: new URL(url).origin },
+      {},
+    ];
+    for (const extra of noCorsHeaders) {
+      const sameOrigin = await rpc("tools/list", {}, extra);
+      expect(sameOrigin.response.status).toBe(200);
+      expect(
+        sameOrigin.response.headers.get("access-control-allow-origin"),
+      ).toBeNull();
+    }
+
+    // A disallowed origin is still 403, preflight included.
+    for (const method of ["OPTIONS", "POST"] as const) {
+      const denied = await fetch(url, {
+        method,
+        headers: {
+          ...headers,
+          origin: "https://foreign.example",
+          ...(method === "OPTIONS"
+            ? { "access-control-request-method": "POST" }
+            : {}),
+        },
+        ...(method === "POST" ? { body: "{}" } : {}),
+      });
+      expect(denied.status).toBe(403);
+      expect(denied.headers.get("access-control-allow-origin")).toBeNull();
+    }
+  });
   it("works with AppKitMcpClient 2025-03-26", async () => {
     const client = new AppKitMcpClient(
       "https://workspace.example",
@@ -400,5 +486,151 @@ describe("MCP through AppKit", () => {
     } finally {
       await app.close();
     }
+  });
+
+  describe("views and structured output", () => {
+    const views = {
+      "client/mcp/views/pickup.tsx": "export default null;\n",
+      "dist/mcp/views/pickup.html": "<html>pickup</html>",
+    };
+    async function appWith(
+      tools: Record<string, ReturnType<typeof tool>>,
+      name = "sales team",
+    ) {
+      const { createTestApp } =
+        await import("../../../testing/create-test-app");
+      const { mcp } = await import("../mcp");
+      return createTestApp({ plugins: [mcp({ name, tools: () => tools })] });
+    }
+
+    it("publishes outputSchema and _meta.ui, lists each view once and checks results", async () => {
+      chdirWithMcp(views);
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      const wrong: unknown = { count: "many" };
+      const app = await appWith({
+        zones: tool({
+          description: "zones",
+          schema: z.object({ limit: z.number() }),
+          runAs: "app",
+          output: z.object({ count: z.number() }),
+          text: (result) => `${result.count} zones`,
+          view: "pickup",
+          execute: ({ limit }) => ({ count: limit }),
+        }),
+        again: tool({
+          description: "again",
+          schema: z.object({}),
+          runAs: "app",
+          output: z.object({ count: z.number() }),
+          view: "pickup",
+          execute: () => ({ count: 0 }),
+        }),
+        hidden: tool({
+          description: "hidden",
+          schema: z.object({}),
+          runAs: "app",
+          visibility: "app",
+          execute: () => "hidden",
+        }),
+        broken: tool({
+          description: "broken",
+          schema: z.object({}),
+          runAs: "app",
+          output: z.object({ count: z.number() }),
+          execute: () => wrong as { count: number },
+        }),
+      });
+      try {
+        const list = (await rpc(app, "tools/list")).result.tools as any[];
+        const zones = list.find((t) => t.name === "zones");
+        expect(zones.outputSchema.properties.count.type).toBe("number");
+        expect(zones._meta.ui).toEqual({
+          resourceUri: "ui://sales%20team/pickup.html",
+        });
+        expect(list.find((t) => t.name === "hidden")._meta.ui).toEqual({
+          visibility: ["app"],
+        });
+        expect(
+          list.find((t) => t.name === "hidden")._meta.ui,
+        ).not.toHaveProperty("resourceUri");
+        expect(list.find((t) => t.name === "plain")).toBeUndefined();
+
+        const resources = (await rpc(app, "resources/list")).result.resources;
+        expect(
+          resources.filter(
+            (r: any) => r.uri === "ui://sales%20team/pickup.html",
+          ),
+        ).toHaveLength(1);
+
+        const read = (
+          await rpc(app, "resources/read", {
+            uri: "ui://sales%20team/pickup.html",
+          })
+        ).result.contents[0];
+        expect(read).toMatchObject({
+          uri: "ui://sales%20team/pickup.html",
+          mimeType: "text/html;profile=mcp-app",
+          text: "<html>pickup</html>",
+        });
+        expect(read._meta).toBeUndefined();
+
+        const ok = (
+          await rpc(app, "tools/call", {
+            name: "zones",
+            arguments: { limit: 2 },
+          })
+        ).result;
+        expect(ok.structuredContent).toEqual({ count: 2 });
+        expect(ok.content[0].text).toBe("2 zones");
+
+        const bad = (
+          await rpc(app, "tools/call", { name: "broken", arguments: {} })
+        ).result;
+        expect(bad.isError).toBe(true);
+        expect(bad.content[0].text).toBe(
+          'Tool "broken" returned output that does not match its output schema.',
+        );
+        expect(error.mock.calls.flat().join(" ")).toContain("broken");
+      } finally {
+        await app.close();
+      }
+    });
+
+    it("fails setup for an unknown or invalid view name", async () => {
+      chdirWithMcp({});
+      const view = (name: string) =>
+        tool({
+          description: name,
+          schema: z.object({}),
+          view: name,
+          execute: () => "",
+        });
+      await expect(appWith({ a: view("missing") })).rejects.toThrow(
+        'MCP view "missing" not found',
+      );
+      await expect(appWith({ a: view("../secret") })).rejects.toThrow(
+        "must match",
+      );
+    });
+
+    it("reports a view whose HTML is not built on resources/read", async () => {
+      chdirWithMcp({ "client/mcp/views/pickup.tsx": "export default null;\n" });
+      const app = await appWith({
+        zones: tool({
+          description: "zones",
+          schema: z.object({}),
+          view: "pickup",
+          execute: () => "",
+        }),
+      });
+      try {
+        const { error } = await rpc(app, "resources/read", {
+          uri: "ui://sales%20team/pickup.html",
+        });
+        expect(error.message).toContain("view not built: run the client build");
+      } finally {
+        await app.close();
+      }
+    });
   });
 });

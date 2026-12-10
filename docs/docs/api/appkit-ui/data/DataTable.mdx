@@ -31,7 +31,7 @@ Production-ready data table with automatic data fetching and state management
 
 Features:
  - Automatic column generation from data structure
- - Integrated with useAnalyticsQuery for data fetching
+ - Fetches with useAnalyticsQuery, or renders `data` rows without a query
  - Built-in loading, error, and empty states
  - Dynamic filtering, sorting and pagination
  - Column visibility controls
@@ -52,8 +52,9 @@ a `Table` from `useAnalyticsQuery` rows instead.
 
 | Prop | Type | Required | Default | Description |
 |------|------|----------|---------|-------------|
-| `queryKey` | `string` | ✓ | - | The query key to fetch the data |
-| `parameters` | `Record<string, any>` | ✓ | - | The parameters to pass to the query |
+| `queryKey` | `string` |  | - | The query key to fetch the data. Required unless `data` is set. |
+| `parameters` | `Record<string, any>` |  | - | The parameters to pass to the query. Used only when `data` is not set. |
+| `data` | `any[]` |  | - | Rows to render directly, for example in an MCP view that cannot fetch. When set, no query runs. |
 | `filterColumn` | `string` |  | - | The column to filter by |
 | `filterPlaceholder` | `string` |  | - | Optional placeholder for the filter input |
 | `transform` | `((data: any[]) => any[])` |  | - | Optional function to transform data before creating table. A new function reference re-runs it and resets the table to the first page, so keep it stable: define it outside the component, or rely on the React Compiler (enabled in the AppKit template); without the compiler, wrap it in `useCallback`. |

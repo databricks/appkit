@@ -27,6 +27,14 @@ export interface FunctionTool {
   runAs?: "user" | "app";
   /** Honoured by mcp() only. */
   scopes?: string[];
+  /** Honoured by mcp() only: JSON Schema of the result, sent as `outputSchema`. */
+  outputSchema?: Record<string, unknown>;
+  /** Honoured by mcp() only: text content for a result, in place of its JSON. */
+  text?: (result: unknown) => string;
+  /** Honoured by mcp() only: name of a `client/mcp/views/<name>.tsx` MCP App. */
+  view?: string;
+  /** Honoured by mcp() only: `"app"` hides the tool from the model. */
+  visibility?: "app";
   /**
    * Returns any shape; downstream `normalizeToolResult` serializes to a
    * string before handing the value to the LLM.

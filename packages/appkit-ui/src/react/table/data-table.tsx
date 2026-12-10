@@ -33,7 +33,7 @@ import type { DataTableLabels, DataTableProps } from "./types";
  *
  * Features:
  *  - Automatic column generation from data structure
- *  - Integrated with useAnalyticsQuery for data fetching
+ *  - Fetches with useAnalyticsQuery, or renders `data` rows without a query
  *  - Built-in loading, error, and empty states
  *  - Dynamic filtering, sorting and pagination
  *  - Column visibility controls
@@ -47,8 +47,9 @@ import type { DataTableLabels, DataTableProps } from "./types";
  * a `Table` from `useAnalyticsQuery` rows instead.
  *
  * @param props - Props for the DataTable component
- * @param props.queryKey - The query key to fetch the data
- * @param props.parameters - The parameters to pass to the query. Required - use `{}` if none.
+ * @param props.queryKey - The query key to fetch the data. Not needed when `data` is set.
+ * @param props.parameters - The parameters to pass to the query. Required with `queryKey` - use `{}` if none.
+ * @param props.data - Rows to render without fetching, for example inside an MCP view.
  * @param props.filterColumn - The column to filter by
  * @param props.filterPlaceholder - The placeholder for the filter input
  * @param props.children - Optional children for full control mode
@@ -79,6 +80,7 @@ export function DataTable(props: DataTableProps) {
   const {
     parameters,
     queryKey,
+    data: rows,
     filterColumn,
     filterPlaceholder,
     transform,
@@ -109,6 +111,7 @@ export function DataTable(props: DataTableProps) {
     <TableWrapper
       queryKey={queryKey}
       parameters={parameters}
+      data={rows}
       ariaLabel={ariaLabel}
       testId={testId}
       className={className}

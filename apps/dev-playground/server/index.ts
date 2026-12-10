@@ -130,8 +130,13 @@ createApp({
         },
       },
     }),
-    // Serves server/mcp/ (mcp.md and tools/*.ts) at POST /mcp.
-    mcp(),
+    // Serves server/mcp/ (mcp.md and tools/*.ts) at POST /mcp. In development it
+    // also answers ext-apps examples/basic-host (port 8080), for MCP Apps testing.
+    mcp(
+      process.env.NODE_ENV === "development"
+        ? { allowedOrigins: ["http://localhost:8080"] }
+        : {},
+    ),
   ],
   ...(process.env.APPKIT_E2E_TEST && { client: createMockClient() }),
   async onPluginsReady(appkit) {

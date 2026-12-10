@@ -112,6 +112,14 @@ export interface QuerySchema {
   name: string;
   type: string;
   degraded?: boolean;
+  /** Result columns from DESCRIBE QUERY; absent when the query was not described. */
+  columns?: QueryColumn[];
+}
+
+/** One result column of a described query, as DESCRIBE QUERY reports it. */
+export interface QueryColumn {
+  name: string;
+  type: string;
 }
 
 /**

@@ -42,6 +42,13 @@ export {
   skipToken,
 } from "./hooks/use-database-query";
 
+// MCP Apps views. Track the `mcp()` plugin, which ships at beta from '@databricks/appkit/beta'.
+export {
+  McpViewProvider,
+  type ToolResult,
+  useToolResult,
+} from "./mcp/use-tool-result";
+
 // For pages of the dev-only `design` plugin ('@databricks/appkit/beta').
 export { useDesignReady } from "./hooks/use-design-ready";
 export {

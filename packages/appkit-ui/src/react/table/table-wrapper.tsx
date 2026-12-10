@@ -31,35 +31,21 @@ import type { TableWrapperProps } from "./types";
 const CHECKBOX_COLUMN_WIDTH = 40;
 const EMPTY_DATA: never[] = [];
 
-/**
- * Wrapper component for tables with automatic data fetching and state management
- * This component handles:
- * - Data fetching via useAnalyticsQuery
- * - Loading, error, and empty states with proper UI components
- * - Data transformation (optional)
- * - Dynamic column generation from data structure
- * - TanStack Table instance creation with all features (sorting, filtering, pagination, etc.)
- *
- * @template TRaw - The raw data type returned by the analytics query
- * @template TProcessed - The processed data type after transformation
- *
- * @param props - Props for the TableWrapper component
- * @param props.queryKey - The query key to fetch the data
- * @param props.parameters - The parameters to pass to the query
- * @param props.transformer - Optional function to transform raw data before creating table
- * @param props.children - Render function that receives the TanStack Table instance
- * @param props.className - Optional CSS class name for the wrapper
- * @param props.ariaLabel - Optional accessibility label
- * @param props.testId - Optional test ID for testing
- *
- * @returns The rendered table with state management
- */
-export function TableWrapper<TRaw = any, TProcessed = any>(
-  props: TableWrapperProps<TRaw, TProcessed>,
-) {
+type TableViewProps<TRaw, TProcessed> = Omit<
+  TableWrapperProps<TRaw, TProcessed>,
+  "queryKey" | "parameters" | "data"
+> & {
+  data: TRaw[] | null | undefined;
+  loading: boolean;
+  error: unknown;
+};
+
+/** Renders the table for rows that are already in hand: no fetching, no query hooks. */
+function TableView<TRaw, TProcessed>(props: TableViewProps<TRaw, TProcessed>) {
   const {
-    queryKey,
-    parameters,
+    data,
+    loading,
+    error,
     transformer,
     children,
     className,
@@ -74,11 +60,6 @@ export function TableWrapper<TRaw = any, TProcessed = any>(
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
-
-  const { data, loading, error } = useAnalyticsQuery<TRaw[]>(
-    queryKey,
-    parameters,
-  );
 
   useEffect(() => {
     if (onRowSelectionChange && enableRowSelection) {
@@ -218,4 +199,53 @@ export function TableWrapper<TRaw = any, TProcessed = any>(
       {children(table)}
     </section>
   );
+}
+
+/** Fetches the rows for `queryKey` and renders them with `TableView`. */
+function QueryTableWrapper<TRaw, TProcessed>(
+  props: TableWrapperProps<TRaw, TProcessed>,
+) {
+  const { queryKey, parameters, ...rest } = props;
+  // An empty key makes useAnalyticsQuery throw its own "queryKey must be non-empty" error.
+  const { data, loading, error } = useAnalyticsQuery<TRaw[]>(
+    queryKey ?? "",
+    parameters,
+  );
+
+  return <TableView {...rest} data={data} loading={loading} error={error} />;
+}
+
+/**
+ * Wrapper component for tables with automatic data fetching and state management
+ * This component handles:
+ * - Data fetching via useAnalyticsQuery, or the rows passed as `data` (no fetch)
+ * - Loading, error, and empty states with proper UI components
+ * - Data transformation (optional)
+ * - Dynamic column generation from data structure
+ * - TanStack Table instance creation with all features (sorting, filtering, pagination, etc.)
+ *
+ * @template TRaw - The raw data type returned by the analytics query
+ * @template TProcessed - The processed data type after transformation
+ *
+ * @param props - Props for the TableWrapper component
+ * @param props.queryKey - The query key to fetch the data; ignored when `data` is set
+ * @param props.parameters - The parameters to pass to the query; ignored when `data` is set
+ * @param props.data - Rows to render instead of fetching them
+ * @param props.transformer - Optional function to transform raw data before creating table
+ * @param props.children - Render function that receives the TanStack Table instance
+ * @param props.className - Optional CSS class name for the wrapper
+ * @param props.ariaLabel - Optional accessibility label
+ * @param props.testId - Optional test ID for testing
+ *
+ * @returns The rendered table with state management
+ */
+export function TableWrapper<TRaw = any, TProcessed = any>(
+  props: TableWrapperProps<TRaw, TProcessed>,
+) {
+  if (props.data) {
+    return (
+      <TableView {...props} data={props.data} loading={false} error={null} />
+    );
+  }
+  return <QueryTableWrapper {...props} />;
 }

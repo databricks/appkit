@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { QUERY_METADATA_FILE } from "../../../../../shared/src/schemas/query-metadata-bundle";
 import {
   getCallerContext,
   runInCallerContext,
@@ -108,6 +109,80 @@ describe("MCP tools", () => {
       idempotentHint: false,
     });
     expect(mapAnnotations()).toEqual({});
+  });
+
+  it("checks output against its schema: structuredContent, text(), a sanitized error and string errors", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const fake = createTestPluginContext({});
+    const wrong: unknown = { count: "many" };
+    const message: unknown =
+      "Invalid arguments for count: fail: expected boolean";
+    const tools = resolveTools(fake.ctx, () => ({
+      count: tool({
+        description: "count",
+        schema: z.object({}),
+        runAs: "app" as const,
+        output: z.object({ count: z.number() }),
+        text: (result) => `${result.count} items`,
+        execute: () => ({ count: 3 }),
+      }),
+      mismatch: tool({
+        description: "mismatch",
+        schema: z.object({}),
+        runAs: "app" as const,
+        output: z.object({ count: z.number() }),
+        execute: () => wrong as { count: number },
+      }),
+      rejected: tool({
+        description: "rejected",
+        schema: z.object({}),
+        runAs: "app" as const,
+        output: z.object({ count: z.number() }),
+        execute: () => message as { count: number },
+      }),
+      json: tool({
+        description: "json",
+        schema: z.object({}),
+        runAs: "app" as const,
+        output: z.object({ count: z.number() }),
+        execute: () => ({ count: 1 }),
+      }),
+      plain: tool({
+        description: "plain",
+        schema: z.object({}),
+        runAs: "app" as const,
+        execute: () => ({ count: 1 }),
+      }),
+    }));
+    const [count, mismatch, rejected, json, plain] = await Promise.all(
+      tools.map((t) =>
+        t.run(createMockRequest(), {}, new AbortController().signal),
+      ),
+    );
+
+    expect(count).toEqual({
+      content: [{ type: "text", text: "3 items" }],
+      structuredContent: { count: 3 },
+    });
+    expect(mismatch).toEqual({
+      isError: true,
+      content: [
+        {
+          type: "text",
+          text: 'Tool "mismatch" returned output that does not match its output schema.',
+        },
+      ],
+    });
+    expect(error.mock.calls.flat().join(" ")).toContain("count");
+    expect(rejected).toEqual({
+      isError: true,
+      content: [{ type: "text", text: message }],
+    });
+    expect(json).toEqual({
+      content: [{ type: "text", text: '{"count":1}' }],
+      structuredContent: { count: 1 },
+    });
+    expect(plain).toEqual({ content: [{ type: "text", text: '{"count":1}' }] });
   });
 
   it("records user scopes and logs their union and app identity", async () => {
@@ -388,6 +463,71 @@ describe("MCP tools", () => {
         {},
         signal,
       );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("checks real query results against the outputSchema from their bundle", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mcp-query-schema-"));
+    try {
+      writeFileSync(join(dir, "wide.sql"), "-- @description Wide\nSELECT 1");
+      writeFileSync(
+        join(dir, QUERY_METADATA_FILE),
+        JSON.stringify({
+          version: 1,
+          queries: {
+            wide: {
+              columns: [
+                { name: "id", type: "BIGINT" },
+                { name: "price", type: "DECIMAL(10,2)" },
+                { name: "active", type: "BOOLEAN" },
+                { name: "note", type: "STRING" },
+                { name: "day", type: "DATE" },
+                { name: "tags", type: "ARRAY<STRING>" },
+              ],
+            },
+          },
+        }),
+      );
+      // Cells as the warehouse and the Arrow fallback deliver them: NULLs, NaN as a string, a parsed JSON string.
+      const rows = Array.from({ length: 101 }, (_, i) => ({
+        id: i % 2 ? "7" : i,
+        price: i % 2 ? "NaN" : 1.5,
+        active: i % 2 ? "false" : true,
+        note: i % 2 ? null : { k: 1 },
+        day: null,
+        tags: null,
+      }));
+      const registry = buildQueryTools(
+        dir,
+        undefined,
+        vi.fn().mockResolvedValue(rows),
+      );
+      const fake = createTestPluginContext({ analytics: {} });
+      const provider = fake.ctx.getToolProviders()[0].provider;
+      Object.assign(provider, {
+        queries: () =>
+          buildToolkitEntries("analytics", registry, { prefix: "" }),
+      });
+      vi.spyOn(provider, "executeAgentTool").mockImplementation(
+        async (name, args, signal) => registry[name].execute(args, signal),
+      );
+      const [wide] = resolveTools(fake.ctx, (plugins) =>
+        plugins.analytics.queries(),
+      );
+
+      const result = await wide.run(
+        createMockRequest(),
+        {},
+        new AbortController().signal,
+      );
+      expect(result.isError).toBeUndefined();
+      expect(result.structuredContent).toMatchObject({
+        rowCount: 101,
+        truncated: true,
+      });
+      expect(result.structuredContent?.rows).toHaveLength(100);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

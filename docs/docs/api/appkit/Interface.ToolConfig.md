@@ -1,10 +1,11 @@
-# Interface: ToolConfig\<S\>
+# Interface: ToolConfig\<S, O\>
 
 ## Type Parameters
 
-| Type Parameter |
-| ------ |
-| `S` *extends* `z.ZodType` |
+| Type Parameter | Default type |
+| ------ | ------ |
+| `S` *extends* `z.ZodType` | - |
+| `O` *extends* `z.ZodObject` \| `undefined` | `undefined` |
 
 ## Properties
 
@@ -46,7 +47,7 @@ time instead of debugging a confused agent later.
 ### execute()
 
 ```ts
-execute: (args: output<S>, ctx: ToolContext) => unknown;
+execute: (args: output<S>, ctx: ToolContext) => ToolResult<O> | Promise<ToolResult<O>>;
 ```
 
 Returning a non-string value is fine: the agent runtime serializes
@@ -66,7 +67,7 @@ the identity the tool runs as.
 
 #### Returns
 
-`unknown`
+`ToolResult`\<`O`\> \| `Promise`\<`ToolResult`\<`O`\>\>
 
 ***
 
@@ -82,6 +83,18 @@ Optional. When the tool is placed in a keyed record (the standard
 overrides the tool's LLM-visible name with the record key. Set
 `name` explicitly only if you're constructing a `FunctionTool`
 outside any keyed-record context — otherwise the record key wins.
+
+***
+
+### output?
+
+```ts
+optional output: O;
+```
+
+Honoured by mcp() only. Declares the result shape: it is published as the
+tool's `outputSchema`, and `execute` and `text` are typed with it. mcp()
+checks every result against it, and a mismatch is a tool error.
 
 ***
 
@@ -110,3 +123,45 @@ optional scopes: string[];
 ```
 
 User API scopes required when served by mcp(); ignored by agents.
+
+***
+
+### text()?
+
+```ts
+optional text: (result: ToolResult<O>) => string;
+```
+
+Honoured by mcp() only. Text content for a result, in place of its JSON,
+so text-only hosts still get a readable answer.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `result` | `ToolResult`\<`O`\> |
+
+#### Returns
+
+`string`
+
+***
+
+### view?
+
+```ts
+optional view: string;
+```
+
+Honoured by mcp() only. Name of a `client/mcp/views/<name>.tsx` MCP App
+that renders this tool's result.
+
+***
+
+### visibility?
+
+```ts
+optional visibility: "app";
+```
+
+Honoured by mcp() only. `"app"` hides the tool from the model; only the view can call it.

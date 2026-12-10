@@ -60,6 +60,16 @@ keyed-record context.
 
 ***
 
+### outputSchema?
+
+```ts
+optional outputSchema: Record<string, unknown>;
+```
+
+Honoured by mcp() only: JSON Schema of the result, sent as `outputSchema`.
+
+***
+
 ### parameters?
 
 ```ts
@@ -96,8 +106,48 @@ optional strict: boolean | null;
 
 ***
 
+### text()?
+
+```ts
+optional text: (result: unknown) => string;
+```
+
+Honoured by mcp() only: text content for a result, in place of its JSON.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `result` | `unknown` |
+
+#### Returns
+
+`string`
+
+***
+
 ### type
 
 ```ts
 type: "function";
 ```
+
+***
+
+### view?
+
+```ts
+optional view: string;
+```
+
+Honoured by mcp() only: name of a `client/mcp/views/<name>.tsx` MCP App.
+
+***
+
+### visibility?
+
+```ts
+optional visibility: "app";
+```
+
+Honoured by mcp() only: `"app"` hides the tool from the model.

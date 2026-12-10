@@ -11,6 +11,7 @@ import {
   vi,
 } from "vitest";
 
+import { QUERY_METADATA_FILE } from "../../../../shared/src/schemas/query-metadata-bundle";
 import type { DatabricksStatementExecutionResponse } from "../types";
 
 const mocks = vi.hoisted(() => ({
@@ -1943,6 +1944,59 @@ describe("generateFromEntryPoint — anti-clobber for blocking mode", () => {
     const finalContent = fs.readFileSync(outFile, "utf-8");
     expect(finalContent).toBe(committedContent);
     expect(finalContent).not.toContain("offline_query");
+  });
+
+  test("writes metadata.generated.json with the columns alongside analytics.d.ts", async () => {
+    mocks.generateQueriesFromDescribe.mockResolvedValue({
+      schemas: [
+        {
+          name: "good_query",
+          type: `{ name: "good_query"; parameters: Record<string, never>; result: unknown }`,
+          columns: [{ name: "id", type: "BIGINT" }],
+        },
+        degradedQuerySchema("offline_query"),
+      ],
+      syntaxErrors: [],
+      fatalErrors: [],
+    });
+
+    await generateFromEntryPoint({
+      outFile,
+      queryFolder,
+      warehouseId: "wh-1",
+      mode: "non-blocking",
+    });
+
+    const bundle = JSON.parse(
+      fs.readFileSync(path.join(queryFolder, QUERY_METADATA_FILE), "utf-8"),
+    );
+    expect(bundle).toEqual({
+      version: 1,
+      queries: { good_query: { columns: [{ name: "id", type: "BIGINT" }] } },
+    });
+  });
+
+  test("blocking mode + degraded query: keeps the committed metadata bundle", async () => {
+    mocks.generateQueriesFromDescribe.mockResolvedValue({
+      schemas: [degradedQuerySchema("offline_query")],
+      syntaxErrors: [],
+      fatalErrors: [],
+    });
+    const committed = '{"version":1,"queries":{"kept":{"columns":[]}}}\n';
+    fs.mkdirSync(path.dirname(outFile), { recursive: true });
+    fs.writeFileSync(outFile, "// committed types", "utf-8");
+    fs.writeFileSync(path.join(queryFolder, QUERY_METADATA_FILE), committed);
+
+    await generateFromEntryPoint({
+      outFile,
+      queryFolder,
+      warehouseId: "wh-1",
+      mode: "blocking",
+    });
+
+    expect(
+      fs.readFileSync(path.join(queryFolder, QUERY_METADATA_FILE), "utf-8"),
+    ).toBe(committed);
   });
 
   test("blocking mode + non-degraded query: writes to outFile normally", async () => {

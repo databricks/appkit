@@ -737,7 +737,12 @@ describe("generateQueriesFromDescribe", () => {
     mocks.loadCache.mockReturnValueOnce({
       version: CACHE_VERSION,
       queries: {
-        t: { hash: hashSQL(sql), type: CACHED_GOOD_TYPE, retry: false },
+        t: {
+          hash: hashSQL(sql),
+          type: CACHED_GOOD_TYPE,
+          retry: false,
+          columns: [{ name: "id", type: "INT" }],
+        },
       },
     });
 
@@ -748,7 +753,31 @@ describe("generateQueriesFromDescribe", () => {
 
     expect(mocks.executeStatement).not.toHaveBeenCalled();
     expect(schemas[0].type).toBe(CACHED_GOOD_TYPE);
+    expect(schemas[0].columns).toEqual([{ name: "id", type: "INT" }]);
     expect(syntaxErrors).toEqual([]);
+  });
+
+  test("cache entry written before columns were stored is described again", async () => {
+    const sql = "SELECT id FROM t";
+    mocks.readdir.mockResolvedValue(["t.sql"]);
+    mocks.readFile.mockResolvedValue(sql);
+    mocks.loadCache.mockReturnValueOnce({
+      version: CACHE_VERSION,
+      queries: {
+        t: { hash: hashSQL(sql), type: CACHED_GOOD_TYPE, retry: false },
+      },
+    });
+    mocks.executeStatement.mockResolvedValue(
+      succeededResult([["id", "INT", null]]),
+    );
+
+    const { schemas } = await describeQueries("/queries", "wh-123");
+
+    expect(mocks.executeStatement).toHaveBeenCalledTimes(1);
+    expect(schemas[0].columns).toEqual([{ name: "id", type: "INT" }]);
+    expect(lastSavedQueries()?.t).toMatchObject({
+      columns: [{ name: "id", type: "INT" }],
+    });
   });
 
   test("stale retry-flagged cache entry is re-described, not reused", async () => {

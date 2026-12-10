@@ -6,6 +6,7 @@ import dotenv from "dotenv";
 import pc from "picocolors";
 
 import { METRIC_METADATA_FILE } from "../../../shared/src/schemas/metric-metadata-bundle";
+import { QUERY_METADATA_FILE } from "../../../shared/src/schemas/query-metadata-bundle";
 import { createLogger } from "../logging/logger";
 import type { WorkspaceClient } from "../workspace-client";
 import {
@@ -43,7 +44,10 @@ import type {
 } from "./mv-registry/types";
 import { decidePreflight, type PreflightMode } from "./preflight";
 import { generateQueriesFromDescribe } from "./query-registry";
-import { generateQueryTypeDeclarations } from "./render-query-types";
+import {
+  buildQueryMetadataBundle,
+  generateQueryTypeDeclarations,
+} from "./render-query-types";
 import { generateServingTypes as generateServingTypesImpl } from "./serving/generator";
 import { createTypegenWorkspaceClient } from "./typegen-client";
 import type { QueryFatalError, QuerySchema, QuerySyntaxError } from "./types";
@@ -454,6 +458,13 @@ export async function generateFromEntryPoint(options: {
   if (shouldWriteQueries) {
     await fs.mkdir(path.dirname(outFile), { recursive: true });
     await fs.writeFile(outFile, typeDeclarations, "utf-8");
+    if (queryFolder && existsSync(queryFolder)) {
+      await fs.writeFile(
+        path.join(queryFolder, QUERY_METADATA_FILE),
+        `${JSON.stringify(buildQueryMetadataBundle(queryRegistry), null, 2)}\n`,
+        "utf-8",
+      );
+    }
   }
 
   // Metric-view types: emit whenever a metric-views folder is resolved (gated
