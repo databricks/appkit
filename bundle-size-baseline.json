@@ -3,25 +3,25 @@
     {
       "name": "@databricks/appkit",
       "tarball": {
-        "packed": 1590507,
-        "unpacked": 5505055
+        "packed": 1593812,
+        "unpacked": 5518220
       },
       "dist": {
         "total": {
-          "raw": 5489279,
-          "gzip": 1853816
+          "raw": 5502444,
+          "gzip": 1857150
         },
         "js": {
-          "raw": 1685051,
-          "gzip": 593022
+          "raw": 1689441,
+          "gzip": 594201
         },
         "types": {
-          "raw": 508957,
-          "gzip": 182714
+          "raw": 509189,
+          "gzip": 182775
         },
         "maps": {
-          "raw": 3284476,
-          "gzip": 1074262
+          "raw": 3293019,
+          "gzip": 1076356
         },
         "css": {
           "raw": 0,
@@ -64,17 +64,17 @@
         },
         {
           "id": "./beta",
-          "gzip": 137274,
+          "gzip": 137359,
           "composition": {
-            "initialGzip": 131303,
+            "initialGzip": 131388,
             "lazyGzip": 5971,
-            "totalGzip": 137274,
-            "own": 397640,
+            "totalGzip": 137359,
+            "own": 397976,
             "nodeModules": null,
             "chunks": [
               {
                 "label": "beta.js",
-                "gzip": 103923,
+                "gzip": 104008,
                 "kind": "initial"
               },
               {
@@ -142,17 +142,17 @@
         },
         {
           "id": "./beta/database-tooling",
-          "gzip": 59321,
+          "gzip": 65585,
           "composition": {
-            "initialGzip": 59321,
+            "initialGzip": 65585,
             "lazyGzip": 0,
-            "totalGzip": 59321,
-            "own": 177004,
+            "totalGzip": 65585,
+            "own": 196584,
             "nodeModules": null,
             "chunks": [
               {
                 "label": "index.js",
-                "gzip": 59321,
+                "gzip": 65585,
                 "kind": "initial"
               }
             ]

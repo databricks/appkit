@@ -35,14 +35,19 @@ export interface DbContext {
 }
 
 export function createDbContext(
-  options: { root?: string; env?: NodeJS.ProcessEnv } = {},
+  options: {
+    root?: string;
+    env?: NodeJS.ProcessEnv;
+    useWorkingDatabase?: boolean;
+  } = {},
 ): DbContext {
   const root = options.root ?? process.cwd();
   const env = options.env ?? { ...process.env };
   loadDatabaseEnv(
     root,
     env,
-    env.NODE_ENV === undefined || env.NODE_ENV === "development",
+    options.useWorkingDatabase !== false &&
+      (env.NODE_ENV === undefined || env.NODE_ENV === "development"),
   );
   let client: ToolingWorkspaceClient | undefined;
   let api: LakebaseApi | undefined;
@@ -65,6 +70,13 @@ export function createDbContext(
     },
   };
   return ctx;
+}
+
+export function profileHost(profile: string): Promise<string> {
+  return createWorkspaceClient({
+    profile,
+    clientOptions: getClientOptions(),
+  }).getHost();
 }
 
 async function assertHostServesEndpoint(

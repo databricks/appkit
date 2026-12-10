@@ -6,6 +6,7 @@
  * Beta and internal to the AppKit CLI: it has no semver guarantee, and only
  * the CLI of the same AppKit release should import it.
  */
+export { type CheckReport, runCheck } from "./check";
 export {
   type CleanReport,
   deleteSessionBranch,
@@ -29,3 +30,4 @@ export {
 export { type MigrateOptions, type MigrateReport, runMigrate } from "./migrate";
 export { runSeed } from "./seed";
 export type { BranchMode } from "./targets";
+export { runVerify, type VerifyOptions, type VerifyReport } from "./verify";

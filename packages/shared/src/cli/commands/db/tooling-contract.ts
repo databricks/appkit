@@ -85,6 +85,55 @@ export type InitStart =
     }
   | ({ readonly kind: "clean" } & Rebuild);
 
+export interface VerifyOptions {
+  readonly deployed?: boolean;
+  readonly target?: string;
+}
+
+export interface LocalVerifyReport {
+  readonly kind: "local";
+  readonly branch: string;
+  readonly notYours: string | null;
+  readonly refusesEveryBranch: string | null;
+  readonly schemaProblems: readonly string[];
+  readonly tablesInPublicAdvice: string | null;
+  readonly pendingMigrations: readonly string[];
+  readonly strandedMigrations: readonly string[];
+  readonly editedMigrations: readonly string[];
+  readonly unknownMigrations: number;
+  readonly forkCopy: string | null;
+  readonly ok: boolean;
+}
+
+export interface DeployVerifyReport {
+  readonly kind: "deploy";
+  readonly target: string;
+  readonly host: string | null;
+  readonly branch: string;
+  readonly app: string | null;
+  readonly migrations:
+    | { readonly evidence: "verified" }
+    | {
+        readonly evidence: "differs";
+        readonly missing: readonly string[];
+        readonly changed: readonly string[];
+        readonly lineEndings: readonly string[];
+        readonly unknown: readonly string[];
+      }
+    | { readonly evidence: "unavailable"; readonly reason: string }
+    | null;
+  readonly problems: readonly string[];
+  readonly ok: boolean;
+}
+
+export type VerifyReport = LocalVerifyReport | DeployVerifyReport;
+
+export interface CheckReport {
+  readonly migrations: readonly string[];
+  readonly problems: readonly string[];
+  readonly ok: boolean;
+}
+
 export interface InitReport {
   readonly mode: BranchMode;
   readonly branch: string;
@@ -121,6 +170,7 @@ export interface DatabaseTooling<Ctx extends DbContext = DbContext> {
   readonly createDbContext: (options?: {
     root?: string;
     env?: NodeJS.ProcessEnv;
+    useWorkingDatabase?: boolean;
   }) => Ctx;
   readonly runMigrate: (
     ctx: Ctx,
@@ -139,4 +189,9 @@ export interface DatabaseTooling<Ctx extends DbContext = DbContext> {
   readonly runSeed: (
     ctx: Ctx,
   ) => Promise<{ readonly branch: string; readonly file: string }>;
+  readonly runVerify: (
+    ctx: Ctx,
+    options?: VerifyOptions,
+  ) => Promise<VerifyReport>;
+  readonly runCheck: (ctx: Ctx) => Promise<CheckReport>;
 }

@@ -79,7 +79,8 @@ export class MigrationRenameAmbiguityError extends Error {
 }
 
 const BREAKPOINT = "--> statement-breakpoint\n";
-const ORIGIN_ID = "00000000-0000-0000-0000-000000000000";
+/** id of drizzle-kit's empty starting snapshot, so the prevId of every first migration. */
+export const ORIGIN_ID = "00000000-0000-0000-0000-000000000000";
 const TAG_NAME = /^[a-z0-9_]+$/;
 
 interface Snapshot {
@@ -437,6 +438,23 @@ async function diffSchema(
     cur as unknown as KitSnapshot,
   );
   return { cur, statements };
+}
+
+export async function hasUnmigratedChanges(
+  folder: string,
+  schema: Schema,
+): Promise<boolean> {
+  try {
+    const { statements } = await diffSchema(
+      snapshotAfter(folder, readJournal(folder)?.entries.at(-1)),
+      schema,
+      false,
+    );
+    return statements.length > 0;
+  } catch (error) {
+    if (error instanceof MigrationRenameAmbiguityError) return true;
+    throw error;
+  }
 }
 
 export async function generatesPending(
