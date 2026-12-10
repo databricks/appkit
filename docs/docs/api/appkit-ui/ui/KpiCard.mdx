@@ -1,0 +1,41 @@
+# KpiCard
+
+Card showing one key metric with an optional trend badge, summary and description
+
+
+## Example
+
+import { DocExample } from "@site/src/components/DocExample";
+
+<DocExample name="kpi-card" />
+
+
+## KpiCard
+
+Card showing one key metric with an optional trend badge, summary and description
+
+
+**Source:** [`packages/appkit-ui/src/react/ui/kpi-card.tsx`](https://github.com/databricks/appkit/blob/main/packages/appkit-ui/src/react/ui/kpi-card.tsx)
+
+
+### Props
+
+| Prop | Type | Required | Default | Description |
+|------|------|----------|---------|-------------|
+| `label` | `ReactNode` | ✓ | - | Metric name shown at the top left (e.g. "Total Revenue") |
+| `value` | `ReactNode` | ✓ | - | Headline metric value (e.g. "$1,250.00") |
+| `change` | `ReactNode` |  | - | Change shown as a badge at the top right (e.g. "+12.5%") |
+| `trend` | `"up" \| "down"` |  | - | Direction of the change: shows an up or down icon by the change and summary. No icon when unset |
+| `summary` | `ReactNode` |  | - | Short summary line under the value (e.g. "Trending up this month") |
+| `description` | `ReactNode` |  | - | Muted supporting text under the summary |
+
+
+
+### Usage
+
+```tsx
+import { KpiCard } from '@databricks/appkit-ui/react';
+
+<KpiCard /* props */ />
+```
+

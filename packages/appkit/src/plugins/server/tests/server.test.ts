@@ -123,10 +123,13 @@ vi.mock("../../../utils", () => ({
 }));
 
 vi.mock("../vite-dev-server", () => ({
-  ViteDevServer: vi.fn().mockImplementation(() => ({
-    setup: vi.fn().mockResolvedValue(undefined),
-    close: vi.fn().mockResolvedValue(undefined),
-  })),
+  // Function impl: vitest 4 requires it for mocks called with `new`.
+  ViteDevServer: vi.fn().mockImplementation(function () {
+    return {
+      setup: vi.fn().mockResolvedValue(undefined),
+      close: vi.fn().mockResolvedValue(undefined),
+    };
+  }),
 }));
 
 // Mock logger for testing log output
@@ -155,19 +158,21 @@ vi.mock("../../../logging/logger", () => ({
 }));
 
 vi.mock("../static-server", () => ({
-  StaticServer: vi.fn().mockImplementation(() => ({
-    setup: vi.fn(),
-  })),
+  // Function impl: vitest 4 requires it for mocks called with `new`.
+  StaticServer: vi.fn().mockImplementation(function () {
+    return { setup: vi.fn() };
+  }),
 }));
 
 vi.mock("../remote-tunnel/remote-tunnel-controller", () => ({
-  RemoteTunnelController: vi.fn().mockImplementation(() => {
+  // Function impl: vitest 4 requires it for mocks called with `new`.
+  RemoteTunnelController: vi.fn().mockImplementation(function () {
     return mockRemoteTunnelControllerInstance;
   }),
 }));
 
 vi.mock("dotenv", () => ({
-  default: { config: vi.fn() },
+  default: { config: vi.fn().mockReturnValue({ parsed: {} }) },
 }));
 
 // Mock fs for findStaticPath and manifest loading

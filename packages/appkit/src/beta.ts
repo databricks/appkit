@@ -147,4 +147,5 @@ export {
   type PolicyDenial,
 } from "./plugins/database/operations";
 
-export type { McpPluginConfig } from "./plugins/mcp";
+// Hidden from the app template until it has an MCP template; `mcp()` needs a config.
+export { mcp, type McpPluginConfig } from "./plugins/mcp";

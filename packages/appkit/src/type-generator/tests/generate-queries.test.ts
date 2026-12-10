@@ -44,12 +44,15 @@ vi.mock("../../workspace-client", async (importOriginal) => {
 });
 
 vi.mock("../spinner", () => ({
-  Spinner: vi.fn(() => ({
-    start: vi.fn(),
-    update: vi.fn(),
-    stop: mocks.spinnerStop,
-    printDetail: mocks.spinnerPrintDetail,
-  })),
+  // Function impl: vitest 4 requires it for mocks called with `new`.
+  Spinner: vi.fn(function () {
+    return {
+      start: vi.fn(),
+      update: vi.fn(),
+      stop: mocks.spinnerStop,
+      printDetail: mocks.spinnerPrintDetail,
+    };
+  }),
 }));
 
 vi.mock("../cache", async (importOriginal) => {

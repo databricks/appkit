@@ -202,6 +202,69 @@ describe("MCP tools", () => {
     ).toThrow("no workspace test yet confirms");
   });
 
+  it("leaves a provider's cached toolkit record intact and keeps runAs per call", () => {
+    const fake = createTestPluginContext({ sample: { read: "", write: "" } });
+    const provider = fake.ctx.getToolProviders()[0].provider;
+    const [readDef, writeDef] = fake.providers.get("sample")?.tools ?? [];
+    readDef.annotations = { effect: "read" };
+    writeDef.annotations = { effect: "write" };
+    const entry = (localName: string, def: typeof readDef) => ({
+      __toolkitRef: true as const,
+      pluginName: "sample",
+      localName,
+      def,
+    });
+    const shared = entry("read", readDef);
+    const cached = {
+      "sample.read": shared,
+      "sample.write": entry("write", writeDef),
+    };
+    Object.assign(provider, {
+      toolkit: (opts?: { prefix?: string }) =>
+        opts?.prefix ? { [`${opts.prefix}read`]: shared } : cached,
+    });
+    const tools = resolveTools(fake.ctx, (plugins) => ({
+      ...plugins.sample.toolkit(),
+      ...plugins.sample.toolkit({ prefix: "app.", runAs: "app" }),
+    }));
+    expect(Object.keys(cached)).toEqual(["sample.read", "sample.write"]);
+    expect(tools.map((t) => [t.name, t.runAs])).toEqual([
+      ["sample.read", "user"],
+      ["app.read", "app"],
+    ]);
+  });
+
+  it("names only real scopes from a missing-scope error", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const fake = createTestPluginContext({});
+    const failing = (message: string) =>
+      tool({
+        description: "failing",
+        schema: z.object({}),
+        runAs: "app",
+        execute: () => {
+          throw new Error(message);
+        },
+      });
+    const tools = resolveTools(fake.ctx, () => ({
+      leak: failing("required scopes: sql PRIVATE TOKEN"),
+      list: failing("does not have required scopes: sql, files, hunter2"),
+      unknown: failing("required scopes: secret-value"),
+    }));
+    const texts = await Promise.all(
+      tools.map(
+        async (t) =>
+          (await t.run(createMockRequest(), {}, new AbortController().signal))
+            .content[0].text,
+      ),
+    );
+    expect(texts).toEqual([
+      'Tool "leak" requires user_api_scopes: sql.',
+      'Tool "list" requires user_api_scopes: sql, files.',
+      'Tool "unknown" failed.',
+    ]);
+  });
+
   it("rejects hosted tools", () => {
     const fake = createTestPluginContext({});
     expect(() =>

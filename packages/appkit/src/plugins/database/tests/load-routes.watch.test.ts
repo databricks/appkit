@@ -54,6 +54,22 @@ test("the standard watcher reloads first, edited, shared, added, and deleted ope
     await routes.schema();
     const modules = await Promise.all(routes.modules.map(module => module.load()));
     const vite = await createServer({ configFile: false, root: ${JSON.stringify(path.join(root, "client"))}, plugins: [appKitTypesPlugin()], server: { middlewareMode: true, hmr: false } });
+    // Vite's root watcher can be ready before the plugin's external route directory is watched.
+    const { existsSync, writeFileSync, rmSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const dir = existsSync("server/database/routes") ? "server/database/routes" : "server/database";
+    const probe = resolve(dir, "watch-ready-" + process.pid + ".txt");
+    await new Promise(done => {
+      const tick = setInterval(() => writeFileSync(probe, String(Date.now())), 50);
+      const observed = (event, file) => {
+        if (file !== probe || (event !== "add" && event !== "change")) return;
+        clearInterval(tick);
+        vite.watcher.off("all", observed);
+        rmSync(probe);
+        done();
+      };
+      vite.watcher.on("all", observed);
+    });
     console.log("BOOT " + JSON.stringify(modules.map(module => ({ name: module.operation.name, marker: module.marker, type: module.operation.output.shape.body.type }))));
     process.on("SIGTERM", async () => { await vite.close(); process.exit(0); });
     setInterval(() => {}, 1000);

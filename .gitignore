@@ -13,11 +13,16 @@ appkit-template-*.zip
 
 coverage
 
+# Scratch dirs written by appkit-ui type-probe tests
+.type-probe-*
+
 *.tsbuildinfo
 
 .turbo
 
 .databricks
+
+**/config/database/.appkit-db.lock
 
 .claude/scheduled_tasks.lock
 internal

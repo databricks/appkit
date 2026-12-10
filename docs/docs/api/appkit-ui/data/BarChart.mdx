@@ -6,22 +6,35 @@ Bar Chart component for categorical comparisons.
 ## Example
 
 ```tsx
-"use client";
-
 import { BarChart } from "@databricks/appkit-ui/react";
+
+// Rows as `config/queries/revenue_by_segment.sql` returns them:
+//   SELECT segment, CAST(SUM(amount) AS DOUBLE) AS revenue
+//   FROM orders GROUP BY segment ORDER BY revenue DESC LIMIT 10
+// In an app, pass the query instead of the rows:
+//   <BarChart queryKey="revenue_by_segment" xKey="segment" yKey="revenue" />
+const rows = [
+  { segment: "Enterprise", revenue: 1840500 },
+  { segment: "Mid-market", revenue: 1215300 },
+  { segment: "SMB", revenue: 864200 },
+  { segment: "Public sector", revenue: 512900 },
+  { segment: "Education", revenue: 301750 },
+];
+
+const usd = (value: string | number) =>
+  new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    notation: "compact",
+  }).format(Number(value));
 
 export default function BarChartExample() {
   return (
     <BarChart
-      data={[
-        { category: "Product A", value: 100 },
-        { category: "Product B", value: 200 },
-        { category: "Product C", value: 150 },
-        { category: "Product D", value: 300 },
-        { category: "Product E", value: 250 },
-      ]}
-      xKey="category"
-      yKey="value"
+      data={rows}
+      xKey="segment"
+      yKey="revenue"
+      valueFormatter={usd}
       height={300}
     />
   );
@@ -34,11 +47,19 @@ export default function BarChartExample() {
 
 Bar Chart component for categorical comparisons.
 
+**Use when:** comparing one measure across 3 to 15 categories, or across up to 12 periods.
+
+**Not when:** more than 15 categories (DataTable); more than 12 periods (LineChart); 2 to 5 parts of one whole (DonutChart); one category (a KPI tile).
+
+**Rows:** one per category, already sorted in SQL; a category column (text) and a measure column (number). Several series: one measure column each, or long rows plus `seriesKey`.
+
+**Gotchas:** text categories keep their row order; numeric x values sort ascending. Use `xType="category"` to keep numeric categories in row order. Pass `orientation` if the automatic rule picks the wrong one. Cast DECIMAL to DOUBLE in SQL, or pass the strings: both parse.
+
 **Important:** This component uses Apache ECharts architecture. Configure it via props, not by passing child components.
 
-**Best Practice:** Use the built-in data fetching by passing `queryKey` and `parameters` props instead of pre-fetching data with `useAnalyticsQuery`.
-
-Supports both query mode (queryKey + parameters) and data mode (static data).
+**Data:** pass `queryKey` (and `parameters`) when the chart owns its query. Pass `data=&#123;rows&#125;` when several
+elements share one result (a KPI, a chart and a table fed by one `useAnalyticsQuery`), or for stub rows while
+the UI is built first; add `loading` and `error` so the chart shows those states in its box.
 
 
 **Source:** [`packages/appkit-ui/src/react/charts/bar/index.tsx`](https://github.com/databricks/appkit/blob/main/packages/appkit-ui/src/react/charts/bar/index.tsx)
@@ -51,31 +72,40 @@ Supports both query mode (queryKey + parameters) and data mode (static data).
 | `queryKey` | `string` |  | - | Analytics query key registered with analytics plugin |
 | `parameters` | `Record<string, unknown>` |  | - | Query parameters passed to the analytics endpoint |
 | `format` | `"auto" \| "json_array" \| "arrow_stream" \| "json" \| "arrow"` |  | `"auto"` | Data format to use - "json_array": Use JSON format (smaller payloads, simpler) - "arrow_stream": Use Arrow format (faster for large datasets) - "auto": Automatically select based on expected data size |
-| `transformer` | `(<T>(data: T) => T)` |  | - | Transform raw data before rendering |
+| `transformer` | `ChartTransformer \| LegacyChartTransformer` |  | - | Transform the raw result before rendering. With v3 defaults, Arrow results arrive as rows (DECIMAL scaled, DATE as YYYY-MM-DD, TIMESTAMP as an ISO string); otherwise, they arrive as an Arrow Table. LegacyChartTransformer is deprecated. |
 | `data` | `ChartDataInput` |  | - | Arrow Table or an array of row objects (interfaces and `as const` arrays too). |
 | `title` | `string` |  | - | Chart title |
-| `showLegend` | `boolean` |  | - | Show legend |
+| `showLegend` | `boolean` |  | `true` | Show the legend. Series charts draw it only when there are two or more series; pie and donut always; on a heatmap it is the color scale. |
 | `colorPalette` | `"categorical" \| "sequential" \| "diverging"` |  | - | Color palette to use. Auto-selected based on chart type if not specified. - "categorical": Distinct colors for different categories (bar, pie, line) - "sequential": Gradient for magnitude/intensity (heatmap) - "diverging": Two-tone for positive/negative values |
-| `colors` | `string[]` |  | - | Custom colors for series (overrides colorPalette) as hex, `rgb()` or `hsl()` strings, since ECharts draws on a canvas and cannot resolve `var()` or parse `oklch()` (those draw gray); without it, series colors are the CSS variables `--chart-cat-1` to `--chart-cat-8` on `:root` (`--chart-seq-*` and `--chart-div-*` for the sequential and diverging palettes), held to the same formats. |
-| `height` | `number` |  | - | Chart height in pixels. Defaults to filling its parent (see `chartSizeStyle`). |
+| `colors` | `string[]` |  | - | Custom colors for series (overrides colorPalette): hex, `rgb()` or `hsl()` strings, or theme tokens such as `var(--chart-cat-1)`, which are resolved against the root element before drawing (and again on theme change). Without it, series colors are the CSS variables `--chart-cat-1` to `--chart-cat-8` on `:root` (`--chart-seq-*` and `--chart-div-*` for the sequential and diverging palettes). ECharts can't parse `oklch()`, so the variables must hold hex, rgb or hsl values. |
+| `height` | `number` |  | - | Chart height in pixels. Without it the chart fills its parent, at least 160 px (300 px with `defaults="v3"`). A className height such as `h-[400px]` also works. |
 | `className` | `string` |  | - | Additional CSS classes |
 | `xKey` | `string` |  | - | X-axis field key. Auto-detected from schema if not provided. |
 | `yKey` | `string \| string[]` |  | - | Y-axis field key(s). Auto-detected from schema if not provided. |
+| `seriesKey` | `string` |  | - | Column that names the series in long rows (one row per x, series and value, as SQL returns them). With it, `yKey` is the single value column and each distinct value of `seriesKey` becomes a series. |
+| `xType` | `"time" \| "value" \| "category"` |  | - | X axis type (cartesian charts). Inferred from the `xKey` values only, never from column names: all dates gives `"time"`, otherwise `"category"`. By default, numeric bar values and numeric-looking line, area and scatter values sort ascending. Pass `"category"` to keep their text and row order. |
+| `defaults` | `"v3"` |  | - | Opt into the v3 defaults. See ChartDefaults. Bug fixes apply with or without it; only defaults that change the look of a correct chart are gated. |
 | `ariaLabel` | `string` |  | - | Accessibility label for screen readers |
 | `testId` | `string` |  | - | Test ID for automated testing |
-| `options` | `Record<string, unknown>` |  | - | Additional ECharts options to merge |
+| `options` | `Record<string, unknown> \| ((built: Record<string, unknown>) => Record<string, unknown>)` |  | - | Additional ECharts options. Objects are shallow-merged by default; with `defaults="v3"` they are deep-merged (`series`, axes and grid by index). A function receives the built option and returns the option to render. |
 | `valueFormatter` | `ChartValueFormatter` |  | - | `(value: string \| number, field: string) =&gt; string`. Formats measure values in the chart's built-in value axes, tooltips, and value labels. `field` is the corresponding `yKey`, so one formatter can select a different format for each series. |
 | `onDataClick` | `((datum: ChartClickDatum) => void)` |  | - | Pointer-only: charts render to &lt;canvas&gt;, so this does not fire for keyboard users. Provide a keyboard-accessible equivalent (e.g. a table row action) for the same action. |
 | `selected` | `string \| string[]` |  | - | Controlled selection by category name. Matching data element(s) render at full prominence while the rest are dimmed. Drive it from your own state to reflect a cross-filter or selection. Categorical charts (bar, pie/donut) show emphasis; other chart types ignore it. |
-| `orientation` | `"horizontal" \| "vertical"` |  | `"vertical"` | Chart orientation |
-| `stacked` | `boolean` |  | - | Stack bars |
+| `orientation` | `"horizontal" \| "vertical"` |  | - | Bar orientation. When unset, dates are vertical and category labels are horizontal. With `defaults="v3"`: dates, numbers (such as years) and up to 7 labels of at most 10 characters are vertical; anything else is horizontal. |
+| `stacked` | `boolean` |  | `false` | Stack the series, on vertical and horizontal bars. |
+| `referenceLines` | `ChartReferenceLine[]` |  | - | Target or reference lines across the plot, at values of the value axis (`[&#123; value: 100, label: "Target" &#125;]`). |
+| `zoom` | `boolean` |  | `false` | Zoom along the category or time axis: mouse wheel and drag in the plot, plus a slider. Use it for long series. |
+| `showValues` | `boolean` |  | `false` | Print each bar's (or point's) value next to it. |
+| `series` | `Record<string, ChartSeriesConfig>` |  | - | Per-`yKey` series type and value axis, for combo charts and a second y axis: `series=&#123;&#123; margin_pct: &#123; type: "line", axis: "right" &#125; &#125;&#125;` on a BarChart draws `margin_pct` as a line against its own axis. |
+| `loading` | `boolean` |  | - | Show the loading state instead of the chart, in the chart's box. Use it while the rows are being fetched (`data=&#123;rows ?? []&#125; loading=&#123;!rows&#125;`). |
+| `error` | `string \| Error \| null` |  | - | Show this error instead of the chart, in the chart's box. |
 
 
 
 ### Usage
 
 ```tsx
-import { BarChart } from '@databricks/appkit-ui';
+import { BarChart } from '@databricks/appkit-ui/react';
 
 <BarChart /* props */ />
 ```
