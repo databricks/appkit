@@ -920,6 +920,11 @@ const typedocSidebar: SidebarsConfig = {
         },
         {
           type: "doc",
+          id: "api/appkit/Function.appKitMcpViewsPlugin",
+          label: "appKitMcpViewsPlugin"
+        },
+        {
+          type: "doc",
           id: "api/appkit/Function.appKitServingTypesPlugin",
           label: "appKitServingTypesPlugin"
         },
