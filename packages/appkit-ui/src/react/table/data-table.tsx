@@ -33,7 +33,7 @@ import type { DataTableLabels, DataTableProps } from "./types";
  *
  * Features:
  *  - Automatic column generation from data structure
- *  - Integrated with useAnalyticsQuery for data fetching
+ *  - Fetches with useAnalyticsQuery, or renders `data` rows without a query
  *  - Built-in loading, error, and empty states
  *  - Dynamic filtering, sorting and pagination
  *  - Column visibility controls
