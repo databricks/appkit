@@ -1377,7 +1377,8 @@ function singleDateRange(
 
 /**
  * Series `label` that prints each mark's value, formatted like the value axis.
- * Stacked bars put it inside the segment.
+ * Stacked bars put it inside the segment, and a zero or missing segment has
+ * no label: its "0" was drawn on the category labels and above the stack.
  */
 function valueLabel(
   ctx: OptionBuilderContext,
@@ -1394,6 +1395,9 @@ function valueLabel(
     color: position === "inside" ? undefined : ui.axisLabel,
     formatter: (params: { value: unknown }) => {
       const value = toMeasureValue(params.value);
+      if (position === "inside" && (value === "" || Number(value) === 0)) {
+        return "";
+      }
       return format && value !== "" ? format(value, field) : String(value);
     },
   };

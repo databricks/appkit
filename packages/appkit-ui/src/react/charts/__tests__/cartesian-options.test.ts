@@ -405,6 +405,19 @@ describe("value labels", () => {
     expect(label.formatter({ value: 4 })).toBe("4 pts");
   });
 
+  test("stacked bars print no label for a zero or missing segment", () => {
+    const option = cartesian({ showValues: true, stacked: true });
+    const label = option.series[0].label as Label;
+    expect(label.formatter({ value: 0 })).toBe("");
+    expect(label.formatter({ value: null })).toBe("");
+    expect(label.formatter({ value: 5 })).toBe("5");
+  });
+
+  test("unstacked bars still print 0", () => {
+    const option = cartesian({ yFields: ["a"], showValues: true });
+    expect((option.series[0].label as Label).formatter({ value: 0 })).toBe("0");
+  });
+
   test("scatter points print y", () => {
     const option = cartesian({
       chartType: "scatter",
