@@ -161,6 +161,60 @@ describe("tool()", () => {
   });
 });
 
+describe("tool() output, text, view and visibility", () => {
+  test("output publishes an object outputSchema and carries text, view and visibility", () => {
+    const zones = tool({
+      name: "top_zones",
+      description: "Top pickup zones.",
+      schema: z.object({}),
+      output: z.object({ zones: z.array(z.object({ zip: z.string() })) }),
+      text: (result) => `${result.zones.length} zones`,
+      view: "pickup-zones",
+      visibility: "app",
+      execute: () => ({ zones: [{ zip: "10001" }] }),
+    });
+
+    expect(zones.outputSchema).toMatchObject({
+      type: "object",
+      properties: { zones: { type: "array" } },
+    });
+    expect(zones.outputSchema).not.toHaveProperty("$schema");
+    expect(zones.text?.({ zones: [] })).toBe("0 zones");
+    expect(zones.view).toBe("pickup-zones");
+    expect(zones.visibility).toBe("app");
+  });
+
+  test("tools without the new fields leave them unset", () => {
+    const plain = tool({
+      description: "plain",
+      schema: z.object({}),
+      execute: () => "ok",
+    });
+    expect(plain).not.toHaveProperty("outputSchema");
+    expect(plain).not.toHaveProperty("text");
+    expect(plain).not.toHaveProperty("view");
+    expect(plain).not.toHaveProperty("visibility");
+  });
+
+  test("execute and text are typed with the output schema", () => {
+    tool({
+      description: "typed",
+      schema: z.object({}),
+      output: z.object({ count: z.number() }),
+      // @ts-expect-error the result must match the output schema
+      execute: () => ({ count: "three" }),
+    });
+    tool({
+      description: "typed text",
+      schema: z.object({}),
+      output: z.object({ count: z.number() }),
+      // @ts-expect-error text receives the output type, not unknown
+      text: (result: { count: string }) => result.count,
+      execute: () => ({ count: 3 }),
+    });
+  });
+});
+
 describe("formatZodError", () => {
   test("formats a single issue with the tool name", () => {
     const schema = z.object({ city: z.string() });

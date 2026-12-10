@@ -16,7 +16,13 @@ export interface ToolContext {
   readonly client: WorkspaceClient;
 }
 
-export interface ToolConfig<S extends z.ZodType> {
+/** Result type of a tool: the inferred `output` schema, or `unknown` without one. */
+type ToolResult<O> = O extends z.ZodObject ? z.infer<O> : unknown;
+
+export interface ToolConfig<
+  S extends z.ZodType,
+  O extends z.ZodObject | undefined = undefined,
+> {
   /**
    * Optional. When the tool is placed in a keyed record (the standard
    * `tools: { my_tool: tool({...}) }` form, or the function form
@@ -55,6 +61,24 @@ export interface ToolConfig<S extends z.ZodType> {
   /** User API scopes required when served by mcp(); ignored by agents. */
   scopes?: string[];
   /**
+   * Honoured by mcp() only. Declares the result shape: it is published as the
+   * tool's `outputSchema`, and `execute` and `text` are typed with it. mcp()
+   * checks every result against it, and a mismatch is a tool error.
+   */
+  output?: O;
+  /**
+   * Honoured by mcp() only. Text content for a result, in place of its JSON,
+   * so text-only hosts still get a readable answer.
+   */
+  text?: (result: ToolResult<O>) => string;
+  /**
+   * Honoured by mcp() only. Name of a `client/mcp/views/<name>.tsx` MCP App
+   * that renders this tool's result.
+   */
+  view?: string;
+  /** Honoured by mcp() only. `"app"` hides the tool from the model; only the view can call it. */
+  visibility?: "app";
+  /**
    * Returning a non-string value is fine: the agent runtime serializes
    * the result via `normalizeToolResult` before handing it to the LLM
    * (strings pass through; `null` becomes `"null"`; everything else gets
@@ -63,7 +87,10 @@ export interface ToolConfig<S extends z.ZodType> {
    * runtime handle the wire format. Use `ctx.client` for Databricks calls as
    * the identity the tool runs as.
    */
-  execute: (args: z.infer<S>, ctx: ToolContext) => unknown | Promise<unknown>;
+  execute: (
+    args: z.infer<S>,
+    ctx: ToolContext,
+  ) => ToolResult<O> | Promise<ToolResult<O>>;
 }
 
 /**
@@ -75,7 +102,10 @@ export interface ToolConfig<S extends z.ZodType> {
  *   a formatted error string to the LLM instead of throwing, so the model
  *   can self-correct on its next turn.
  */
-export function tool<S extends z.ZodType>(config: ToolConfig<S>): FunctionTool {
+export function tool<
+  S extends z.ZodType,
+  O extends z.ZodObject | undefined = undefined,
+>(config: ToolConfig<S, O>): FunctionTool {
   const parameters = toToolJSONSchema(config.schema);
 
   // `name` is only used for the zod-validation error message and the
@@ -93,6 +123,14 @@ export function tool<S extends z.ZodType>(config: ToolConfig<S>): FunctionTool {
     ...(config.annotations ? { annotations: config.annotations } : {}),
     ...(config.runAs !== undefined ? { runAs: config.runAs } : {}),
     ...(config.scopes !== undefined ? { scopes: config.scopes } : {}),
+    ...(config.output ? { outputSchema: toToolJSONSchema(config.output) } : {}),
+    ...(config.text
+      ? { text: config.text as (result: unknown) => string }
+      : {}),
+    ...(config.view !== undefined ? { view: config.view } : {}),
+    ...(config.visibility !== undefined
+      ? { visibility: config.visibility }
+      : {}),
     execute: async (args: Record<string, unknown>) => {
       const parsed = config.schema.safeParse(args);
       if (!parsed.success) {

@@ -15,6 +15,11 @@ export interface ToolEntry<S extends z.ZodType = z.ZodType> {
   schema: S;
   annotations?: ToolAnnotations;
   /**
+   * JSON Schema of the result, published by mcp() as `outputSchema`. Agents
+   * do not see it.
+   */
+  outputSchema?: Record<string, unknown>;
+  /**
    * Whether this tool is eligible for auto-inheritance into markdown or
    * code-defined agents that enable `autoInheritTools`. Defaults to `false`
    * (safe-by-default) — plugin authors must explicitly opt a tool in if they
@@ -101,6 +106,10 @@ export function toolsFromRegistry(
     };
     if (entry.annotations) {
       def.annotations = entry.annotations;
+    }
+    if (entry.outputSchema) {
+      def.outputSchema =
+        entry.outputSchema as AgentToolDefinition["outputSchema"];
     }
     return def;
   });
