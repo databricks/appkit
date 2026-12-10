@@ -18,11 +18,11 @@ importers:
   .:
     dependencies:
       '@databricks/appkit':
-        specifier: 0.107.4
-        version: 0.107.4(@types/node@22.20.5)(@types/pg@8.15.6)(lightningcss@1.30.2)(tsx@4.20.6)(vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.20.5)(vite@7.3.8(@types/node@22.20.5)(jiti@2.6.1)(lightningcss@1.30.2)(tsx@4.20.6)(yaml@2.9.1)))
+        specifier: 0.111.0
+        version: 0.111.0(@types/node@22.20.5)(@types/pg@8.15.6)(lightningcss@1.30.2)(tsx@4.20.6)(vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.20.5)(vite@7.3.8(@types/node@22.20.5)(jiti@2.6.1)(lightningcss@1.30.2)(tsx@4.20.6)(yaml@2.9.1)))
       '@databricks/appkit-ui':
-        specifier: 0.107.4
-        version: 0.107.4(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
+        specifier: 0.111.0
+        version: 0.111.0(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       clsx:
         specifier: 2.1.1
         version: 2.1.1
@@ -285,8 +285,8 @@ packages:
   '@clack/prompts@1.0.1':
     resolution: {integrity: sha512-/42G73JkuYdyWZ6m8d/CJtBrGl1Hegyc7Fy78m5Ob+jF85TOUmLR5XLce/U3LxYAw0kJ8CT5aI99RIvPHcGp/Q==}
 
-  '@databricks/appkit-ui@0.107.4':
-    resolution: {integrity: sha512-0MXQ20qf0shm0+hOHlizwB1BvGT9/LjiigGsfnwJGWKCOoVMSytOcfhBkHF67cIQBrPo/B7J2ZXP0+oM+OAqLg==}
+  '@databricks/appkit-ui@0.111.0':
+    resolution: {integrity: sha512-s9VnvkNN5NRaY+e5oaHVBlrnTl04qaBrO7r+Rb+KEP0PR1BwxiTLzLsGW/5mBOiqD0u3motkGoG3ZeGw6EzFYg==}
     hasBin: true
     peerDependencies:
       react: ^18.0.0 || ^19.0.0
@@ -296,17 +296,20 @@ packages:
       - '@databricks/sdk-statementexecution'
       - '@databricks/sdk-vectorsearch'
 
-  '@databricks/appkit@0.107.4':
-    resolution: {integrity: sha512-XWpGVuLJlIIMOIGemplJ4skqE2reC9LNPpIP49LUUmWYK1a59ppmY97KeMYrcb50L0vdWfuLMByZM5CmZfoLYg==}
+  '@databricks/appkit@0.111.0':
+    resolution: {integrity: sha512-vDtUPYvlBSw/XVtGcI+pr6zhlfKtRG0Oy3T5m9RDKAdDbZAbVdk0OzpVrUH2TzztwLmaNPqB0B2l5H1G+uZxxA==}
     hasBin: true
     peerDependencies:
       '@mlflow/core': 0.4.0
       autoevals: 0.3.0
+      drizzle-kit: 0.31.10
       vitest: '>=3'
     peerDependenciesMeta:
       '@mlflow/core':
         optional: true
       autoevals:
+        optional: true
+      drizzle-kit:
         optional: true
       vitest:
         optional: true
@@ -4793,7 +4796,7 @@ snapshots:
       picocolors: 1.1.1
       sisteransi: 1.0.5
 
-  '@databricks/appkit-ui@0.107.4(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)':
+  '@databricks/appkit-ui@0.111.0(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)':
     dependencies:
       '@ast-grep/napi': 0.37.0
       '@clack/prompts': 1.0.1
@@ -4875,7 +4878,7 @@ snapshots:
       - '@types/react'
       - '@types/react-dom'
 
-  '@databricks/appkit@0.107.4(@types/node@22.20.5)(@types/pg@8.15.6)(lightningcss@1.30.2)(tsx@4.20.6)(vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.20.5)(vite@7.3.8(@types/node@22.20.5)(jiti@2.6.1)(lightningcss@1.30.2)(tsx@4.20.6)(yaml@2.9.1)))':
+  '@databricks/appkit@0.111.0(@types/node@22.20.5)(@types/pg@8.15.6)(lightningcss@1.30.2)(tsx@4.20.6)(vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.20.5)(vite@7.3.8(@types/node@22.20.5)(jiti@2.6.1)(lightningcss@1.30.2)(tsx@4.20.6)(yaml@2.9.1)))':
     dependencies:
       '@ast-grep/napi': 0.37.0
       '@clack/prompts': 1.0.1

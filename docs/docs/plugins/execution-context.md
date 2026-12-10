@@ -114,12 +114,6 @@ is already open, fallback retains it instead of widening to SP. The marker does
 not leak outside the scope. Production never falls back when credentials are
 missing.
 
-The fallback applies only when the request has no `x-forwarded-user` header,
-as in local development without a proxy or a direct `curl localhost`. A request
-with `x-forwarded-user` but no `x-forwarded-access-token` comes from a trusted
-proxy, such as the Apps Gateway, that authenticated the user and chose not to
-forward a token. In development it fails the same way it does in production.
-
 ## App-only resources and missing credentials
 
 The manifest capability contract keeps `secret`, `database`, and `postgres`

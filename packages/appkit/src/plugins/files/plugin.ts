@@ -28,7 +28,6 @@ import {
   type CallerContext,
   isCallerContext,
 } from "../../context";
-import { devOboFallbackAllowed } from "../../context/request-scope";
 import { buildToolkitEntries } from "../../core/agent/build-toolkit";
 import {
   defineTool,
@@ -161,19 +160,18 @@ export class FilesPlugin extends Plugin implements ToolProvider {
    * confusion (CWE-639/863).
    *
    * In development (`NODE_ENV === "development"`) we keep a local-loop
-   * convenience: if the request has no `x-forwarded-user` we emit a single
-   * warning and return a policy user explicitly marked
-   * `isServicePrincipal: true`, so even in dev a `usersOnly`-style policy that
-   * gates on `!user.isServicePrincipal` cannot be tricked. The matching SDK
-   * execution path also falls through to the SP client (no
-   * `runInCallerContext` wrap), so the policy user and the SDK identity stay
-   * aligned. With `x-forwarded-user` and no token, development throws too.
+   * convenience: if either header is missing we emit a single warning and
+   * return a policy user explicitly marked `isServicePrincipal: true`, so
+   * even in dev a `usersOnly`-style policy that gates on
+   * `!user.isServicePrincipal` cannot be tricked. The matching SDK execution
+   * path also falls through to the SP client (no `runInCallerContext` wrap),
+   * so the policy user and the SDK identity stay aligned.
    */
   private _extractUser(req: express.Request): FilePolicyUser {
     const userId = req.header("x-forwarded-user")?.trim();
     const token = req.header("x-forwarded-access-token")?.trim();
     if (userId && token) return { id: userId, isServicePrincipal: false };
-    if (devOboFallbackAllowed(req)) {
+    if (process.env.NODE_ENV === "development") {
       logger.warn(
         "asUser(req) called without complete x-forwarded-user + x-forwarded-access-token headers — " +
           "falling back to service principal identity (dev mode). " +
@@ -197,10 +195,9 @@ export class FilesPlugin extends Plugin implements ToolProvider {
    * for a valid end-user identity. When the token is missing:
    * - In production we throw `AuthenticationError.missingToken` so the route
    *   responds with 401 (no SDK call is made).
-   * - In development (`NODE_ENV === "development"`), when the request also
-   *   has no `x-forwarded-user`, we emit a single warning and fall back to the
-   *   service principal identity so local testing without a reverse proxy
-   *   continues to work. With `x-forwarded-user`, development throws too.
+   * - In development (`NODE_ENV === "development"`) we emit a single warning
+   *   and fall back to the service principal identity so local testing
+   *   without a reverse proxy continues to work.
    */
   private _extractOboUser(req: express.Request): FilePolicyUser {
     const token = req.header("x-forwarded-access-token")?.trim();
@@ -208,7 +205,7 @@ export class FilesPlugin extends Plugin implements ToolProvider {
     if (token && userId) {
       return { id: userId, isServicePrincipal: false };
     }
-    if (!token && devOboFallbackAllowed(req)) {
+    if (!token && process.env.NODE_ENV === "development") {
       logger.warn(
         "OBO volume requested without x-forwarded-access-token — falling back to service principal identity (dev mode). " +
           "In production this request would 401.",

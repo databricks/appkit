@@ -2121,32 +2121,7 @@ describe("FilesPlugin", () => {
       expect(mockClient.files.listDirectoryContentsIter).not.toHaveBeenCalled();
     });
 
-    test("OBO volume + x-forwarded-user + missing token + NODE_ENV === 'development' → 401, no SDK call", async () => {
-      process.env.NODE_ENV = "development";
-      const policySpy = vi.fn().mockReturnValue(true);
-      const plugin = new FilesPlugin({
-        volumes: {
-          obo_vol: { auth: "on-behalf-of-user", policy: policySpy },
-          uploads: {},
-          exports: {},
-        },
-      });
-      const handler = getRouteHandler(plugin, "get", "/list");
-      const res = mockRes();
-
-      await handler(
-        mockReq("obo_vol", {
-          "x-forwarded-user": "alice@example.com",
-        }),
-        res,
-      );
-
-      expect(res.status).toHaveBeenCalledWith(401);
-      expect(policySpy).not.toHaveBeenCalled();
-      expect(mockClient.files.listDirectoryContentsIter).not.toHaveBeenCalled();
-    });
-
-    test("OBO volume + no identity headers + NODE_ENV === 'development' → exactly one warn, SP fallback proceeds", async () => {
+    test("OBO volume + missing token + NODE_ENV === 'development' → exactly one warn, SP fallback proceeds", async () => {
       process.env.NODE_ENV = "development";
       const policySpy = vi.fn().mockReturnValue(true);
       const plugin = new FilesPlugin({
@@ -2170,7 +2145,12 @@ describe("FilesPlugin", () => {
       const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
 
       try {
-        await handler(mockReq("obo_vol", {}), res);
+        await handler(
+          mockReq("obo_vol", {
+            "x-forwarded-user": "alice@example.com",
+          }),
+          res,
+        );
 
         const matchingWarns = warnSpy.mock.calls.filter((args) =>
           args.some(
@@ -3448,25 +3428,20 @@ describe("FilesPlugin", () => {
       }
     });
 
-    test("asUser in development with x-forwarded-user but no x-forwarded-access-token throws AuthenticationError; no SDK call", () => {
-      process.env.NODE_ENV = "development";
-      const plugin = new FilesPlugin(VOLUMES_CONFIG);
-      const handle = plugin.exports()("uploads");
-      const reqWithUserOnly = {
-        header: (name: string) =>
-          ({ "x-forwarded-user": "alice@example.com" })[name.toLowerCase()],
-      } as any;
-
-      expect(() => handle.asUser(reqWithUserOnly)).toThrow(
-        /x-forwarded-access-token/,
-      );
-      expect(mockClient.files.listDirectoryContentsIter).not.toHaveBeenCalled();
-    });
-
-    test("asUser in development with no identity headers returns SP-marked policy user; SDK runs as SP", async () => {
+    /**
+     * Fix 1 regression — dev mode: with only `x-forwarded-user` and no
+     * `x-forwarded-access-token`, asUser must NOT silently expose the SP
+     * client to the user identity. The dev-fallback returns a policy user
+     * marked `isServicePrincipal: true` so a `usersOnly` policy that gates
+     * on `!user.isServicePrincipal` still fails closed (just like
+     * production does, with a 401 there).
+     */
+    test("asUser in development with x-forwarded-user but no x-forwarded-access-token returns SP-marked policy user; SDK runs as SP", async () => {
       process.env.NODE_ENV = "development";
       const policySpy = vi.fn().mockReturnValue(true);
 
+      // Use the default mocked SP client; spy on its listDirectoryContentsIter
+      // to confirm the SDK call resolved against the SP path.
       const spListSpy = vi.fn(async function* () {
         yield { name: "sp.txt", path: "/sp.txt", is_directory: false };
       });
@@ -3482,29 +3457,22 @@ describe("FilesPlugin", () => {
       });
       const handle = plugin.exports()("uploads");
 
-      const reqWithoutIdentity = { header: () => undefined } as any;
+      const reqWithUserOnly = {
+        header: (name: string) =>
+          ({ "x-forwarded-user": "alice@example.com" })[name.toLowerCase()],
+      } as any;
 
-      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-      try {
-        const userApi = handle.asUser(reqWithoutIdentity);
-        await userApi.list();
+      const userApi = handle.asUser(reqWithUserOnly);
+      await userApi.list();
 
-        const matchingWarns = warnSpy.mock.calls.filter((args) =>
-          args.some(
-            (a) =>
-              typeof a === "string" &&
-              a.includes("falling back to service principal identity"),
-          ),
-        );
-        expect(matchingWarns).toHaveLength(1);
-      } finally {
-        warnSpy.mockRestore();
-      }
-
+      // Policy received an explicitly SP-marked identity — a usersOnly
+      // policy gating on !isServicePrincipal would correctly fail closed.
       expect(policySpy).toHaveBeenCalledTimes(1);
       const userArg = policySpy.mock.calls[0][2];
       expect(userArg.isServicePrincipal).toBe(true);
 
+      // SDK ran via the SP client (no UserContext was built — the
+      // dev-fallback skips runInUserContext).
       expect(spListSpy).toHaveBeenCalledTimes(1);
       expect(serviceContextMock.createUserContextSpy).not.toHaveBeenCalled();
     });
@@ -3787,7 +3755,14 @@ describe("FilesPlugin", () => {
       );
 
       const handler = getRouteHandler(plugin, "get", "/list");
-      await handler(mockReq("obo_vol", {}), mockRes());
+      // Provide x-forwarded-user (so `_extractOboUser` accepts the dev
+      // fallback identity) but no x-forwarded-access-token.
+      await handler(
+        mockReq("obo_vol", {
+          "x-forwarded-user": "alice@example.com",
+        }),
+        mockRes(),
+      );
 
       // Span must NOT be tagged on-behalf-of-user when no user context was
       // built (dev-fallback runs as SP).

@@ -55,7 +55,11 @@ vi.mock("../schema-check", () => ({
 
 import { DatabasePlugin } from "../database";
 import { MAX_RESPONSE_BYTES } from "../defaults";
-import { type ActorResolver, createActorResolver } from "../operation-actor";
+import {
+  type ActorResolver,
+  createActorResolver,
+  selectActorBoundary,
+} from "../operation-actor";
 import { validateOperationMetadata } from "../operation-metadata";
 import { createOperationHandler, OPERATIONS_PATH } from "../operation-runtime";
 import { defineOperation, definePolicy } from "../operations";
@@ -304,6 +308,45 @@ const whoami = define({
 });
 
 describe("authentication comes first", () => {
+  test("Builder preview admits only a workspace-verified user token, not headers or the app identity", async () => {
+    const app = await boot([whoami], {
+      resolveActor: createActorResolver(
+        selectActorBoundary(workspace.url, {
+          NODE_ENV: "development",
+          DATABRICKS_APP_NAME: "notes",
+          DATABRICKS_APPS_AGENTIC_MODE: "true",
+          APPKIT_DEV_OBO: "false",
+        }),
+      ),
+    });
+    const rejectedHeaders: Record<string, string>[] = [
+      {},
+      {
+        "x-forwarded-user": SENTINEL.actorId,
+        "x-forwarded-email": SENTINEL.email,
+      },
+      { "x-forwarded-access-token": "token-forged" },
+      { "x-forwarded-access-token": "token-sp" },
+    ];
+    for (const headers of rejectedHeaders) {
+      expect((await app.call("GET", "me.get", undefined, headers)).status).toBe(
+        401,
+      );
+    }
+    const reply = await app.call("GET", "me.get", undefined, {
+      ...asAda,
+      "x-forwarded-user": "forged-id",
+      "x-forwarded-email": "forged@example.com",
+    });
+    expect(reply.status).toBe(200);
+    expect(json(reply)).toEqual({ id: SENTINEL.actorId });
+    expect(workspace.authorizations).toEqual([
+      "Bearer token-forged",
+      "Bearer token-sp",
+      `Bearer ${SENTINEL.token}`,
+    ]);
+  });
+
   test("answers 401 before reading input, loading, or executing when no verified token arrives", async () => {
     const get = ownedNoteGet();
     const create = vi.fn();
