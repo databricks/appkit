@@ -259,7 +259,11 @@ describe("MCP HTTP", () => {
     ).toBeNull();
 
     // Same-origin and no-Origin requests get no CORS headers.
-    for (const extra of [{ origin: new URL(url).origin }, {}]) {
+    const noCorsHeaders: Record<string, string>[] = [
+      { origin: new URL(url).origin },
+      {},
+    ];
+    for (const extra of noCorsHeaders) {
       const sameOrigin = await rpc("tools/list", {}, extra);
       expect(sameOrigin.response.status).toBe(200);
       expect(
