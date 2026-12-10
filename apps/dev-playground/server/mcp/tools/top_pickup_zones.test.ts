@@ -61,7 +61,7 @@ describe("top_pickup_zones", () => {
     expect(executeStatement).toHaveBeenCalledWith(
       expect.objectContaining({
         warehouseId: "wh-test",
-        rowLimit: 2,
+        rowLimit: 2n,
         parameters: [{ name: "limit", value: "2", type: "INT" }],
       }),
     );
@@ -72,7 +72,7 @@ describe("top_pickup_zones", () => {
 
     expect(executeStatement).toHaveBeenCalledWith(
       expect.objectContaining({
-        rowLimit: 10,
+        rowLimit: 10n,
         parameters: [{ name: "limit", value: "10", type: "INT" }],
       }),
     );

@@ -66,7 +66,8 @@ export default tool({
       waitTimeout: "30s",
       disposition: "INLINE",
       format: "JSON_ARRAY",
-      rowLimit: count,
+      // The SDK types row_limit as bigint.
+      rowLimit: BigInt(count),
     });
     if (response.status?.state !== "SUCCEEDED") {
       throw new Error(
