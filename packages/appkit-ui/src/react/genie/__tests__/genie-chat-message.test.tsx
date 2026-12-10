@@ -168,3 +168,95 @@ describe("GenieChatMessage", () => {
     expect(screen.getByText("Counting franchises.")).toBeTruthy();
   });
 });
+
+describe("GenieChatMessage markdown", () => {
+  afterEach(cleanup);
+
+  function renderContent(content: string) {
+    return render(<GenieChatMessage message={assistant({ content })} />)
+      .container;
+  }
+
+  test("renders GFM tables, lists, code and line breaks", () => {
+    const container = renderContent(
+      [
+        "first line",
+        "second line",
+        "",
+        "| Country | Count |",
+        "| --- | --- |",
+        "| Japan | 3 |",
+        "",
+        "- one",
+        "- two",
+        "",
+        "1. first",
+        "",
+        "Run `SELECT 1` or:",
+        "",
+        "```sql",
+        "SELECT *",
+        "```",
+        "",
+        "See [docs](https://example.com/docs).",
+      ].join("\n"),
+    );
+
+    expect(container.querySelector("p br")).not.toBeNull();
+    expect(container.querySelector("table th")?.textContent).toBe("Country");
+    expect(container.querySelector("table td")?.textContent).toBe("Japan");
+    expect(container.querySelectorAll("ul li")).toHaveLength(2);
+    expect(container.querySelector("ol li")?.textContent).toBe("first");
+    expect(container.querySelector("p code")?.textContent).toBe("SELECT 1");
+    expect(container.querySelector("pre code")?.textContent).toBe("SELECT *\n");
+    expect(container.querySelector("a")?.getAttribute("href")).toBe(
+      "https://example.com/docs",
+    );
+  });
+
+  test("renders safe raw HTML tags", () => {
+    const container = renderContent(
+      "Total: <b>42</b><br>rows\n\n<details><summary>More</summary>Hidden</details>",
+    );
+
+    expect(container.querySelector("b")?.textContent).toBe("42");
+    expect(container.querySelector("p br")).not.toBeNull();
+    expect(container.querySelector("details summary")?.textContent).toBe(
+      "More",
+    );
+  });
+
+  const xssPayloads: Record<string, string> = {
+    "script tag": "<script>alert(1)</script>",
+    "img onerror": '<img src="x" onerror="alert(1)">',
+    "svg onload": '<svg onload="alert(1)"><circle /></svg>',
+    iframe: '<iframe src="https://evil.example"></iframe>',
+    "on* attribute": '<b onclick="alert(1)" onmouseover="alert(1)">hi</b>',
+    "raw javascript: href": '<a href="javascript:alert(1)">x</a>',
+    "markdown javascript: link": "[x](javascript:alert(1))",
+    "mixed-case javascript: link": "[x](JaVaScRiPt:alert(1))",
+    "markdown javascript: image": "![x](javascript:alert(1))",
+    "data: link":
+      "[x](data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==)",
+    "vbscript: link": "[x](vbscript:msgbox(1))",
+    "style tag": "<style>body{display:none}</style>",
+    "form action":
+      '<form action="javascript:alert(1)"><button>go</button></form>',
+  };
+
+  test.each(Object.entries(xssPayloads))("strips %s", (_name, payload) => {
+    const container = renderContent(`before ${payload} after`);
+
+    expect(container.querySelector("script, iframe, object, embed")).toBeNull();
+    for (const el of container.querySelectorAll("*")) {
+      for (const attr of el.attributes) {
+        expect(attr.name).not.toMatch(/^on/i);
+        if (["href", "src", "action"].includes(attr.name)) {
+          expect(attr.value.trim()).not.toMatch(
+            /^(javascript|data|vbscript):/i,
+          );
+        }
+      }
+    }
+  });
+});
