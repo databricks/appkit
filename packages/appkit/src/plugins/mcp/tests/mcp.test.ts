@@ -258,6 +258,20 @@ describe("MCP HTTP", () => {
       posted.response.headers.get("access-control-allow-credentials"),
     ).toBeNull();
 
+    // A listed origin on the same host gets CORS too: its scheme may differ.
+    const sameHost = await fetch(url, {
+      method: "OPTIONS",
+      headers: {
+        origin: "https://allowed.example",
+        "x-forwarded-host": "allowed.example",
+        "access-control-request-method": "POST",
+      },
+    });
+    expect(sameHost.status).toBe(204);
+    expect(sameHost.headers.get("access-control-allow-origin")).toBe(
+      "https://allowed.example",
+    );
+
     // Same-origin and no-Origin requests get no CORS headers.
     const noCorsHeaders: Record<string, string>[] = [
       { origin: new URL(url).origin },

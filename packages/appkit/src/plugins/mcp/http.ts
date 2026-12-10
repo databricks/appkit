@@ -15,15 +15,14 @@ export function originGuard(allowedOrigins: string[] = []): RequestHandler {
   return (req, res, next) => {
     const origin = req.header("origin");
     if (origin === undefined) return next();
-    let host: string | undefined;
     let valid = false;
     try {
       const parsed = new URL(origin);
-      host = parsed.host;
       valid =
         (parsed.protocol === "http:" || parsed.protocol === "https:") &&
         parsed.origin === origin &&
-        (host === (req.header("x-forwarded-host") ?? req.header("host")) ||
+        (parsed.host ===
+          (req.header("x-forwarded-host") ?? req.header("host")) ||
           allowedOrigins.includes(origin));
     } catch {
       /* invalid Origin */
@@ -36,8 +35,9 @@ export function originGuard(allowedOrigins: string[] = []): RequestHandler {
       });
       return;
     }
-    const forwardedHost = req.header("x-forwarded-host") ?? req.header("host");
-    if (host === forwardedHost) return next(); // Same-origin: no CORS headers.
+    // Same host and not listed: a same-origin call, which needs no CORS headers.
+    // A listed origin always gets them, also on the same host with another scheme.
+    if (!allowedOrigins.includes(origin)) return next();
 
     // Allowed cross-origin browser client: answer CORS for it. No
     // Access-Control-Allow-Credentials — tokens never ride on these calls.
