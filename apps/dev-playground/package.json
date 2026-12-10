@@ -9,7 +9,7 @@
     "dev:inspect": "NODE_ENV=development tsx --inspect --tsconfig ./tsconfig.json ./server",
     "build": "npm run build:app",
     "build:app": "npm run build:server && cd client && npm run build",
-    "build:server": "tsdown --out-dir build server/index.ts 'server/agents/*/agent.ts' 'server/mcp/tools/*.ts' server/database/routes.gen.ts",
+    "build:server": "tsdown --out-dir build server/index.ts 'server/agents/*/agent.ts' 'server/mcp/tools/*.ts' '!server/mcp/tools/*.test.ts' server/database/routes.gen.ts",
     "install": "cd client && npm install && cd ..",
     "preview": "vite preview",
     "check": "tsc",
