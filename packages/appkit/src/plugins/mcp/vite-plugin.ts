@@ -3,11 +3,6 @@ import path from "node:path";
 
 import type { Logger, Plugin, UserConfig } from "vite";
 
-/** What the plugin keeps of a watch build: just its stopper. */
-interface ViewWatcher {
-  close(): Promise<void>;
-}
-
 const VIEWS_DIR = "mcp/views";
 const CACHE_DIR = "node_modules/.cache/appkit-mcp-views";
 const OUT_DIR = "dist/mcp/views";
@@ -95,7 +90,7 @@ export function warnIfOversized(
 /**
  * Copies the built single-file HTML to `<app>/dist/mcp/views/<name>.html`, the
  * path `readView` serves, and warns when it is oversized. Runs after every
- * build and watch rebuild. The build lands under the cache dir because
+ * build. The build lands under the cache dir because
  * rolldown-vite names the HTML after the entry's path relative to the root,
  * not the rollup input key.
  */
@@ -128,13 +123,10 @@ export function removeStaleViews(appRoot: string, views: string[]): void {
 /**
  * Builds one view to `<app>/dist/mcp/views/<name>.html` as a single
  * self-contained file. It reuses the app's own Vite config file, so Tailwind,
- * aliases and React work exactly like in the app build.
+ * aliases and React work exactly like in the app build. Returns the files the
+ * view was built from, so dev knows which changes rebuild it.
  */
-async function buildView(
-  viteRoot: string,
-  name: string,
-  watch: boolean,
-): Promise<ViewWatcher | undefined> {
+async function buildView(viteRoot: string, name: string): Promise<Set<string>> {
   const { build, loadConfigFromFile, mergeConfig } = await import("vite");
   const { viteSingleFile } = await import("vite-plugin-singlefile");
 
@@ -142,7 +134,7 @@ async function buildView(
   // template and the playground; views land next to dist/mcp/tools there.
   const appRoot = path.dirname(viteRoot);
   const cacheDir = path.join(viteRoot, CACHE_DIR);
-  // One out dir per view: watch rebuilds of several views run at once and each empties its own.
+  // One out dir per view, which each build empties.
   const cacheOutDir = path.join(cacheDir, "dist", name);
   const entryHtml = path.join(cacheDir, `${name}.html`);
   fs.mkdirSync(cacheDir, { recursive: true });
@@ -158,6 +150,7 @@ async function buildView(
     viteRoot,
   );
   let sizeLogger: Pick<Logger, "warn"> | undefined;
+  let files = new Set<string>();
   const config = mergeConfig(loaded?.config ?? {}, {
     root: viteRoot,
     // Its own Vite cache, so a view build never touches the dev server's optimized deps.
@@ -167,10 +160,15 @@ async function buildView(
       { name: NESTED_PLUGIN },
       {
         name: "appkit-mcp-views-publish",
-        // writeBundle, not closeBundle: in watch mode only writeBundle
-        // runs after every rebuild.
         configResolved(resolved) {
           sizeLogger = resolved.logger;
+        },
+        buildEnd() {
+          files = new Set(
+            [...this.getModuleIds()].map((id) =>
+              path.resolve(id.split("?")[0]),
+            ),
+          );
         },
         writeBundle() {
           publish(name, cacheOutDir, entryHtml, viteRoot, appRoot, sizeLogger);
@@ -180,7 +178,6 @@ async function buildView(
     build: {
       outDir: cacheOutDir,
       emptyOutDir: true,
-      ...(watch ? { watch: {} } : {}),
     },
   } satisfies UserConfig);
   config.build ??= {};
@@ -188,31 +185,22 @@ async function buildView(
   config.build.rollupOptions ??= {};
   config.build.rollupOptions.input = { [name]: entryHtml };
 
-  const result = await build({ ...config, configFile: false });
-  return watch ? (result as ViewWatcher) : undefined;
+  await build({ ...config, configFile: false });
+  return files;
 }
 
 /**
  * Builds every `client/mcp/views/<name>.tsx` into a single-file
- * `dist/mcp/views/<name>.html` at the app root, once per client build and in
- * watch mode alongside the app's dev server. Add it once to the client's
- * `vite.config.ts`; the AppKit dev server loads that same file, so this one
- * line covers both.
+ * `dist/mcp/views/<name>.html` at the app root, once per client build, and in
+ * dev again whenever a file the view is built from changes. Add it once to the
+ * client's `vite.config.ts`; the AppKit dev server loads that same file, so
+ * this one line covers both.
  */
 export function appKitMcpViewsPlugin(): Plugin {
   let viteRoot = "";
   let command: "build" | "serve" = "build";
   let nested = false;
-  const watchers: ViewWatcher[] = [];
   let closed = false;
-  let started: Promise<void> | undefined;
-
-  const stopWatchers = async () => {
-    closed = true;
-    if (started) await started;
-    const running = watchers.splice(0);
-    await Promise.all(running.map((w) => w.close().catch(() => {})));
-  };
 
   return {
     name: "appkit-mcp-views",
@@ -224,37 +212,59 @@ export function appKitMcpViewsPlugin(): Plugin {
 
     configureServer(server) {
       if (nested) return;
-      // shortcut: a view file added while dev runs needs a restart, the
-      // watchers are set up once here.
-      started = (async () => {
-        const views = listViews(viteRoot);
-        removeStaleViews(path.dirname(viteRoot), views);
-        for (const name of views) {
-          if (closed) return;
-          const watcher = await buildView(viteRoot, name, true);
-          if (watcher) {
-            if (closed) await watcher.close();
-            else watchers.push(watcher);
+      // Rebuilds ride on the dev server's own file watcher. A Vite watch build
+      // would add a watch for every file a view imports, node_modules
+      // included: thousands of them next to the dev server's own.
+      const filesByView = new Map<string, Set<string>>();
+      const pending = new Set<string>();
+      let running = false;
+      const rebuild = async (names: Iterable<string>) => {
+        for (const name of names) pending.add(name);
+        if (running) return;
+        running = true;
+        try {
+          for (const name of pending) {
+            if (closed) return;
+            pending.delete(name);
+            filesByView.set(name, await buildView(viteRoot, name));
           }
+        } catch (error) {
+          server.config.logger.warn(
+            `[appkit-mcp-views] ${error instanceof Error ? error.message : String(error)}`,
+          );
+        } finally {
+          running = false;
         }
-      })().catch((error: unknown) =>
-        server.config.logger.warn(
-          `[appkit-mcp-views] ${error instanceof Error ? error.message : String(error)}`,
-        ),
-      );
+      };
+
+      // shortcut: a view file added while dev runs needs a restart, the view
+      // list is read once here.
+      const views = listViews(viteRoot);
+      removeStaleViews(path.dirname(viteRoot), views);
+      void rebuild(views);
+      server.watcher.on("change", (file) => {
+        const changed = path.resolve(file);
+        void rebuild(
+          [...filesByView]
+            .filter(([, files]) => files.has(changed))
+            .map(([name]) => name),
+        );
+      });
     },
 
     // In build mode this runs at the end of the app's client build; in dev the
-    // dev server calls it on close (plugin container close), which stops the
-    // watch builds.
+    // dev server calls it on close, which stops further rebuilds.
     closeBundle() {
       if (nested) return;
-      if (command === "serve") return stopWatchers();
+      if (command === "serve") {
+        closed = true;
+        return;
+      }
       return (async () => {
         const views = listViews(viteRoot);
         removeStaleViews(path.dirname(viteRoot), views);
         for (const name of views) {
-          await buildView(viteRoot, name, false);
+          await buildView(viteRoot, name);
         }
       })();
     },
