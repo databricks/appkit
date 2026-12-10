@@ -683,7 +683,9 @@ deploy branch are whatever they were.
   `DATABRICKS_CLIENT_ID`. Local env written by init: `LAKEBASE_PROJECT`, `LAKEBASE_ENDPOINT`,
   `PGHOST`, `PGDATABASE`, `PGUSER`, `PGPORT` when it is unset or not a number, `PGSSLMODE=require` when it is unset,
   `prefer` or `disable`, `APPKIT_DB_SESSION` for a session branch, and `DATABRICKS_CONFIG_PROFILE` or
-  `DATABRICKS_HOST` when `.env` names neither.
+  `DATABRICKS_HOST` when `.env` names neither and that selector was explicitly configured in the input environment.
+  An explicit profile wins over an explicit host. Config-file default authentication stays implicit; init does not
+  persist a profile's resolved host, which would select a different credential chain on the next command.
 - Flags: `appkit db init --dev | --session`, `--ttl <duration>` for session branches,
   `--schema <migrate|introspect|clean|none>` and `-y, --yes`. On an untouched copy, a copy whose rebuild did not
   finish, or a branch this run created with the app schema in it, `--schema` defaults to `clean`, and without
@@ -763,7 +765,9 @@ the `applied`, `adopted`, `edited` and `unknown` (the `ahead` rows) counts, `loc
 - **No driver text leaves the server.** Startup errors carry the SQLSTATE and the migration tag. Clients see
   `Database setup failed`.
 - **`.env`.** Init writes it with mode 0600 through a temporary file and a rename, and refuses a symlink. When `.env`
-  is missing, init writes its own keys and the profile or host it authenticated with. It never copies `.env.example`,
+  is missing, init writes its own keys and any explicitly configured profile or host selector. It leaves config-file
+  default authentication implicit, rather than converting the resolved profile host into explicit host auth or pinning
+  a profile name it did not select. It never copies `.env.example`,
   whose `DATABRICKS_HOST` is a placeholder. It replaces a `PGSSLMODE` of `prefer` or `disable` with `require` and says
   so, because `prefer` does not verify the server's certificate.
 - **`appkit db` connects only with TLS that verifies.** Of the modes the Lakebase pool takes, only `PGSSLMODE=require`

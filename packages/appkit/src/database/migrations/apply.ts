@@ -241,7 +241,7 @@ interface JournalRelation {
   readonly trusted: boolean;
 }
 
-type JournalUse = "read" | "record";
+export type JournalUse = "read" | "record";
 
 type JournalRefusal =
   | "not-a-table"
@@ -255,7 +255,7 @@ type JournalRefusal =
  * an ordinary table is used, and one of an untrusted owner's only for a read
  * without row-level security.
  */
-function journalRefusal(
+export function journalRefusal(
   relation: JournalRelation,
   use: JournalUse,
 ): JournalRefusal | undefined {
@@ -352,7 +352,7 @@ function systemCodeOf(error: unknown): string | undefined {
   return findCode(error, (code) => SYSTEM_CODE.test(code));
 }
 
-function quoteIdentifier(name: string): string {
+export function quoteIdentifier(name: string): string {
   return `"${name.replace(/"/g, '""')}"`;
 }
 
@@ -481,7 +481,7 @@ function divergence(history: MigrationHistory): HistoryRefusal {
   };
 }
 
-async function readJournalRelation(
+export async function readJournalRelation(
   client: QueryClient,
   schemaName: string,
 ): Promise<JournalRelation | null> {
@@ -629,14 +629,15 @@ async function acquireMigrationLock(
   }
 }
 
-async function inTransaction(
+export async function inTransaction<T>(
   client: QueryClient,
-  work: () => Promise<void>,
-): Promise<void> {
+  work: () => Promise<T>,
+): Promise<T> {
   await client.query("begin");
   try {
-    await work();
+    const result = await work();
     await client.query("commit");
+    return result;
   } catch (error) {
     await client.query("rollback").catch(() => undefined);
     throw error;
@@ -874,12 +875,16 @@ function committedMigrations(folder: string): MigrationFile[] {
 
 export async function readMigrationDriftUnlocked(
   client: QueryClient,
-  options: ApplyMigrationsOptions,
+  options: ApplyMigrationsOptions & {
+    readonly ignoreHashes?: readonly string[];
+  },
 ): Promise<MigrationDrift> {
+  const ignored = new Set(options.ignoreHashes);
+  const recorded = await readRecordedMigrations(client, options.schemaName);
   return driftOf(
     reconcileMigrations(
       committedMigrations(options.migrationsFolder),
-      await readRecordedMigrations(client, options.schemaName),
+      recorded.filter((row) => !ignored.has(row.hash)),
     ),
     options.schemaName,
   );
