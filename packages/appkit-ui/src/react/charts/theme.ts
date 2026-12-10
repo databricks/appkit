@@ -41,7 +41,16 @@ const PALETTE_CONFIG: Record<
 
 /** 1×1 canvas used to convert colors to rgba; null where there is no canvas. */
 let colorProbe: CanvasRenderingContext2D | null | undefined;
-const normalizedColors = new Map<string, string>();
+const normalizedColors = new Map<string, string | undefined>();
+const warnedColors = new Set<string>();
+
+function warnInvalidColor(color: string): void {
+  if (warnedColors.has(color)) return;
+  warnedColors.add(color);
+  console.warn(
+    `[appkit-ui] chart color "${color}" is not a valid CSS color; the theme's color is used instead.`,
+  );
+}
 
 /**
  * Colors whose value depends on the element and color scheme. A detached
@@ -79,15 +88,17 @@ function getColorProbe(): CanvasRenderingContext2D | null {
  * names. On those colors the derived color was undefined: hovered bars,
  * slices, lines and points vanished and heatmaps drew black. Colors zrender
  * already parses pass through; the rest are painted on a 1×1 canvas and read
- * back as `rgba()` (out-of-gamut colors are mapped to sRGB). Without a canvas
- * (SSR, jsdom) the color is returned as is.
+ * back as `rgba()` (out-of-gamut colors are mapped to sRGB). Returns
+ * undefined for an empty or invalid color (including an unresolved `var()`),
+ * which the canvas would skip, so the mark kept the last color drawn or none.
+ * Without a canvas (SSR, jsdom) the color is returned as is.
  */
-export function toEChartsColor(color: string): string {
+export function toEChartsColor(color: string): string | undefined {
   const value = color.trim();
-  if (!value || zrColor.parse(value)) return value;
+  if (!value) return undefined;
+  if (zrColor.parse(value)) return value;
   if (typeof document === "undefined") return value;
-  const cached = normalizedColors.get(value);
-  if (cached !== undefined) return cached;
+  if (normalizedColors.has(value)) return normalizedColors.get(value);
 
   const probe = getColorProbe();
   if (!probe) return value;
@@ -102,10 +113,12 @@ export function toEChartsColor(color: string): string {
   probe.clearRect(0, 0, 1, 1);
   probe.fillRect(0, 0, 1, 1);
   const pixel = probe.getImageData?.(0, 0, 1, 1)?.data;
-  const result =
-    !invalid && pixel && pixel.length >= 4
+  const result = invalid
+    ? undefined
+    : pixel && pixel.length >= 4
       ? `rgba(${pixel[0]}, ${pixel[1]}, ${pixel[2]}, ${Math.round((pixel[3] / 255) * 1000) / 1000})`
       : value;
+  if (invalid) warnInvalidColor(value);
 
   if (normalizedColors.size > 256) normalizedColors.clear();
   normalizedColors.set(value, result);
@@ -148,16 +161,21 @@ function getThemeColors(palette: ChartColorPalette = "categorical"): string[] {
     return cached;
   }
 
-  // Compute colors from CSS variables
+  // Compute colors from CSS variables. A categorical slot that is unset or
+  // invalid takes the default color for that slot: an invalid value used to
+  // hide its series, and a short palette repeated one color on every series.
+  // A ramp (sequential, diverging) keeps only its valid stops, in order.
   const styles = getComputedStyle(document.documentElement);
-  const colors: string[] = [];
-
-  for (const varName of config.vars) {
+  const values = config.vars.map((varName) => {
     const value = styles.getPropertyValue(varName).trim();
-    if (value) colors.push(toEChartsColor(value));
-  }
+    return value ? toEChartsColor(value) : undefined;
+  });
 
-  const result = colors.length > 0 ? colors : config.fallback;
+  let result: string[];
+  if (!values.some(Boolean)) result = config.fallback;
+  else if (palette === "categorical") {
+    result = values.map((value, i) => value ?? config.fallback[i]);
+  } else result = values.filter((value) => value !== undefined);
 
   // Cache the result
   colorCache.set(palette, result);
@@ -232,6 +250,7 @@ function ensureListening(): void {
  */
 export function resetThemeCache(): void {
   clearThemeCaches();
+  warnedColors.clear();
   colorProbe = undefined;
   subscribers.clear();
   teardownListeners?.();
@@ -317,10 +336,10 @@ const CSS_VAR_PATTERN = /^var\(\s*(--[\w-]+)\s*(?:,\s*(.+?)\s*)?\)$/;
 /**
  * Resolves `var(--name)` and `var(--name, fallback)` colors against the root
  * element's computed style. ECharts draws on a canvas and can't resolve
- * `var()`, so an unresolved token draws grey. Every color is then converted to
- * one ECharts parses ({@link toEChartsColor}).
+ * `var()`. Every color is then converted to one ECharts parses; an invalid or
+ * unresolved color becomes undefined ({@link toEChartsColor}).
  */
-function resolveColors(colors: string[]): string[] {
+function resolveColors(colors: string[]): (string | undefined)[] {
   if (typeof window === "undefined") return colors;
   const styles = colors.some((color) => CSS_VAR_PATTERN.test(color.trim()))
     ? getComputedStyle(document.documentElement)
@@ -339,7 +358,7 @@ function resolveColors(colors: string[]): string[] {
  */
 export function useResolvedColors(
   colors: string[] | undefined,
-): string[] | undefined {
+): (string | undefined)[] | undefined {
   const key = colors?.join("|");
   const [resolved, setResolved] = useState(() =>
     colors ? resolveColors(colors) : undefined,
@@ -362,6 +381,24 @@ export function useResolvedColors(
   useThemeChangeEffect(update);
 
   return resolved;
+}
+
+/**
+ * Custom colors with gaps filled from the theme. An empty `colors` array drew
+ * nothing (`colors[i % 0]`), and an invalid entry drew no series or reused the
+ * last color. Series and slices take the theme color for an invalid slot; a
+ * heatmap ramp drops the invalid stops.
+ */
+export function withThemeFallback(
+  custom: (string | undefined)[] | undefined,
+  theme: string[],
+  ramp: boolean,
+): string[] {
+  if (!custom) return theme;
+  const valid = custom.filter((color) => color !== undefined);
+  if (valid.length === 0) return theme;
+  if (ramp) return valid;
+  return custom.map((color, i) => color ?? theme[i % theme.length]);
 }
 
 /**

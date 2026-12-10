@@ -116,7 +116,9 @@ export interface ChartBaseProps {
    * drawing (and again on theme change). Without it, series colors are the CSS
    * variables `--chart-cat-1` to `--chart-cat-8` on `:root` (`--chart-seq-*`
    * and `--chart-div-*` for the sequential and diverging palettes). Colors
-   * ECharts can't parse are converted to `rgba()` in the browser.
+   * ECharts can't parse are converted to `rgba()` in the browser. An empty
+   * array uses the theme palette; an invalid or unresolved entry takes the
+   * theme color for its slot (a heatmap drops it), with a console warning.
    */
   colors?: string[];
   /**

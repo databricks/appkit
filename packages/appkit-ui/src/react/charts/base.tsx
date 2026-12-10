@@ -52,7 +52,12 @@ import {
   mergeChartOptions,
   type OptionBuilderContext,
 } from "./options";
-import { useChartUITokens, useResolvedColors, useThemeColors } from "./theme";
+import {
+  useChartUITokens,
+  useResolvedColors,
+  useThemeColors,
+  withThemeFallback,
+} from "./theme";
 import type {
   ChartClickDatum,
   ChartColorPalette,
@@ -551,7 +556,15 @@ export function BaseChart({
   const themeColors = useThemeColors(resolvedPalette);
   // Theme tokens such as var(--chart-cat-1) are resolved before ECharts.
   const resolvedCustomColors = useResolvedColors(customColors);
-  const colors = resolvedCustomColors ?? themeColors;
+  const colors = useMemo(
+    () =>
+      withThemeFallback(
+        resolvedCustomColors,
+        themeColors,
+        chartType === "heatmap",
+      ),
+    [resolvedCustomColors, themeColors, chartType],
+  );
 
   // Radar polygons keep their color by name: a series' color used to follow
   // its index, so removing the first series recolored the rest.
