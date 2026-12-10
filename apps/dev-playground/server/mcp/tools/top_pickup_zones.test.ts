@@ -1,0 +1,110 @@
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+import type { WorkspaceClient } from "@databricks/appkit";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+
+import { zonesOutput } from "./top_pickup_zones";
+
+// The tool's result, as the statement API delivers it: every value a string.
+const fixtureResponse = {
+  status: { state: "SUCCEEDED" },
+  manifest: {
+    schema: {
+      columns: [{ name: "zip" }, { name: "trips" }, { name: "avgFare" }],
+    },
+  },
+  result: {
+    dataArray: [
+      ["10001", "12", "13.5"],
+      ["10003", "8", "9.25"],
+    ],
+  },
+};
+
+const executeStatement = vi.fn(async () => fixtureResponse);
+const fakeClient = {
+  statementExecution: { executeStatement },
+} as WorkspaceClient;
+
+vi.mock(
+  "../../../../../packages/appkit/src/context/execution-context",
+  async (importOriginal) => ({
+    ...(await importOriginal<Record<string, unknown>>()),
+    getWorkspaceClient: () => fakeClient,
+  }),
+);
+// getWarehouseId needs an initialized app; the test binds a fixture warehouse instead.
+vi.mock("@databricks/appkit", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@databricks/appkit")>()),
+  getWarehouseId: async () => "wh-test",
+}));
+
+const topPickupZones = (await import("./top_pickup_zones")).default;
+
+beforeEach(() => {
+  executeStatement.mockClear();
+});
+
+describe("top_pickup_zones", () => {
+  test("returns the query result in its output shape", async () => {
+    const result = await topPickupZones.execute({ limit: 2 });
+
+    expect(result).toEqual({
+      zones: [
+        { zip: "10001", trips: 12, avgFare: 13.5 },
+        { zip: "10003", trips: 8, avgFare: 9.25 },
+      ],
+    });
+    // The declared output schema accepts exactly this shape.
+    expect(zonesOutput.parse(result)).toEqual(result);
+    expect(executeStatement).toHaveBeenCalledWith(
+      expect.objectContaining({
+        warehouseId: "wh-test",
+        rowLimit: 2,
+        parameters: [{ name: "limit", value: "2", type: "INT" }],
+      }),
+    );
+  });
+
+  test("defaults the limit to 10", async () => {
+    await topPickupZones.execute({});
+
+    expect(executeStatement).toHaveBeenCalledWith(
+      expect.objectContaining({
+        rowLimit: 10,
+        parameters: [{ name: "limit", value: "10", type: "INT" }],
+      }),
+    );
+  });
+
+  test("reports a warehouse failure as an error", async () => {
+    executeStatement.mockResolvedValueOnce({ status: { state: "PENDING" } });
+    await expect(topPickupZones.execute({ limit: 5 })).rejects.toThrow(
+      /PENDING/,
+    );
+  });
+
+  test("text() is a readable list", async () => {
+    const result = (await topPickupZones.execute({ limit: 2 })) as {
+      zones: { zip: string; trips: number; avgFare: number }[];
+    };
+    expect(topPickupZones.text?.(result)).toBe(
+      "10001: 12 trips, $13.50 avg fare\n10003: 8 trips, $9.25 avg fare",
+    );
+  });
+
+  test("declares the pickup-zones view, app identity and read-only effect", () => {
+    expect(topPickupZones.view).toBe("pickup-zones");
+    expect(topPickupZones.runAs).toBe("app");
+    expect(topPickupZones.annotations).toEqual({ effect: "read" });
+    expect(topPickupZones.outputSchema).toBeDefined();
+  });
+
+  test("the view source exists", () => {
+    const view = fileURLToPath(
+      new URL("../../../client/mcp/views/pickup-zones.tsx", import.meta.url),
+    );
+    expect(existsSync(view)).toBe(true);
+  });
+});

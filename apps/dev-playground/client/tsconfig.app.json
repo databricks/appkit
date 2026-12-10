@@ -29,5 +29,5 @@
       "@/*": ["./src/*"]
     }
   },
-  "include": ["src", "../shared/appkit-types"]
+  "include": ["src", "mcp", "../shared/appkit-types"]
 }
