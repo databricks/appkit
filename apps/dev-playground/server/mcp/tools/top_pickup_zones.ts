@@ -13,6 +13,9 @@ export const zonesOutput = z.object({
   ),
 });
 
+const POLL_INTERVAL_MS = 1000;
+const POLL_LIMIT_MS = 120_000;
+
 // Served by mcp() as "top_pickup_zones" (the file name). It runs as the App,
 // so it reads the public samples.nyctaxi.trips table on the app's warehouse.
 export default tool({
@@ -50,7 +53,7 @@ export default tool({
     // The statement API returns every value as a string, so the result
     // coerces them back to the numbers the output schema declares. z.object
     // emits additionalProperties: false — return exactly the declared keys.
-    const response = await client.statementExecution.executeStatement({
+    let response = await client.statementExecution.executeStatement({
       warehouseId,
       statement: `
         SELECT
@@ -69,6 +72,23 @@ export default tool({
       // The SDK types row_limit as bigint.
       rowLimit: BigInt(count),
     });
+    // A statement still running after waitTimeout keeps going: poll it, then cancel it.
+    const deadline = Date.now() + POLL_LIMIT_MS;
+    const statementId = response.statementId;
+    while (
+      statementId &&
+      (response.status?.state === "PENDING" ||
+        response.status?.state === "RUNNING")
+    ) {
+      if (Date.now() > deadline) {
+        await client.statementExecution.cancelStatement({ statementId });
+        throw new Error("The warehouse query did not finish in time.");
+      }
+      await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+      response = await client.statementExecution.getStatementResult({
+        statementId,
+      });
+    }
     if (response.status?.state !== "SUCCEEDED") {
       throw new Error(
         `The warehouse query ended in state ${response.status?.state ?? "unknown"}.`,

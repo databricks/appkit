@@ -22,10 +22,17 @@ const fixtureResponse = {
   },
 };
 
-const executeStatement = vi.fn(async () => fixtureResponse);
+// Loosely typed: the tests hand back partial statement responses.
+const executeStatement = vi.fn(
+  async (_req?: unknown): Promise<object> => fixtureResponse,
+);
+const getStatementResult = vi.fn(
+  async (_req?: unknown): Promise<object> => fixtureResponse,
+);
+const cancelStatement = vi.fn(async (_req?: unknown) => ({}));
 const fakeClient = {
-  statementExecution: { executeStatement },
-} as WorkspaceClient;
+  statementExecution: { executeStatement, getStatementResult, cancelStatement },
+} as unknown as WorkspaceClient;
 
 vi.mock(
   "../../../../../packages/appkit/src/context/execution-context",
@@ -44,6 +51,8 @@ const topPickupZones = (await import("./top_pickup_zones")).default;
 
 beforeEach(() => {
   executeStatement.mockClear();
+  getStatementResult.mockClear();
+  cancelStatement.mockClear();
 });
 
 describe("top_pickup_zones", () => {
@@ -79,14 +88,53 @@ describe("top_pickup_zones", () => {
   });
 
   test("publishes limit as optional, so a call with {} is valid", () => {
-    expect(topPickupZones.parameters.required).toBeUndefined();
+    expect(topPickupZones.parameters?.required).toBeUndefined();
   });
 
   test("reports a warehouse failure as an error", async () => {
-    executeStatement.mockResolvedValueOnce({ status: { state: "PENDING" } });
+    executeStatement.mockResolvedValueOnce({ status: { state: "FAILED" } });
     await expect(topPickupZones.execute({ limit: 5 })).rejects.toThrow(
-      /PENDING/,
+      /FAILED/,
     );
+  });
+
+  test("polls a statement still running after the wait", async () => {
+    vi.useFakeTimers();
+    try {
+      executeStatement.mockResolvedValueOnce({
+        statementId: "s1",
+        status: { state: "RUNNING" },
+      });
+      const running = topPickupZones.execute({ limit: 2 });
+      await vi.advanceTimersByTimeAsync(1000);
+      const result = (await running) as { zones: unknown[] };
+      expect(getStatementResult).toHaveBeenCalledWith({ statementId: "s1" });
+      expect(result.zones).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("cancels a statement that never finishes", async () => {
+    vi.useFakeTimers();
+    try {
+      executeStatement.mockResolvedValueOnce({
+        statementId: "s2",
+        status: { state: "RUNNING" },
+      });
+      getStatementResult.mockResolvedValue({
+        statementId: "s2",
+        status: { state: "RUNNING" },
+      });
+      const running = topPickupZones.execute({ limit: 2 });
+      const settled = expect(running).rejects.toThrow(/did not finish/);
+      await vi.advanceTimersByTimeAsync(125_000);
+      await settled;
+      expect(cancelStatement).toHaveBeenCalledWith({ statementId: "s2" });
+    } finally {
+      vi.useRealTimers();
+      getStatementResult.mockImplementation(async () => fixtureResponse);
+    }
   });
 
   test("text() is a readable list", async () => {
