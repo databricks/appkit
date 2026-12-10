@@ -438,6 +438,33 @@ describe("value labels", () => {
     ).toBeUndefined();
   });
 
+  test("stacked horizontal rows thinner than a label print no values", () => {
+    const rows = Array.from({ length: 60 }, (_, i) => `Cat ${i}`);
+    const ctx = {
+      xData: rows,
+      yDataMap: { a: rows.map(() => 1), b: rows.map(() => 2) },
+      yFields: ["a", "b"],
+      colors: ["#ff0000", "#00ff00"],
+      showLegend: false,
+      showValues: true,
+    };
+    const dense = buildHorizontalBarOption(
+      { ...ctx, chartHeight: 600 },
+      true,
+    ) as { series: { label?: Label }[] };
+    expect(dense.series[0].label).toBeUndefined();
+    const roomy = buildHorizontalBarOption(
+      { ...ctx, xData: rows.slice(0, 10), chartHeight: 600 },
+      true,
+    ) as { series: { label?: Label }[] };
+    expect(roomy.series[0].label?.position).toBe("inside");
+    const zoomable = buildHorizontalBarOption(
+      { ...ctx, chartHeight: 600, zoom: true },
+      true,
+    ) as { series: { label?: Label }[] };
+    expect(zoomable.series[0].label?.position).toBe("inside");
+  });
+
   test("horizontal bars print to the right", () => {
     const option = buildHorizontalBarOption(
       {

@@ -229,6 +229,22 @@ function rowLabelInterval(ctx: OptionBuilderContext): Record<string, unknown> {
     : { interval: Math.ceil(ROW_LABEL_PITCH / Math.max(pitch, 1)) - 1 };
 }
 
+/** Height a horizontal bar chart spends outside its rows (axis, legend, padding), in px. */
+const ROW_CHROME_HEIGHT = 56;
+
+/**
+ * Rows thinner than a label and its gap ({@link ROW_LABEL_PITCH}): stacked
+ * labels inside the bars printed over each other and over the neighbouring
+ * rows (hideOverlap did not catch them), so they are not drawn. With `zoom`
+ * the reader can zoom in to make room, so the labels stay.
+ */
+function rowsTooThinForLabels(ctx: OptionBuilderContext): boolean {
+  if (!ctx.chartHeight || ctx.xData.length === 0 || ctx.zoom) return false;
+  const rowsHeight =
+    ctx.chartHeight - ROW_CHROME_HEIGHT - (ctx.title ? TITLE_BAND : 0);
+  return rowsHeight / ctx.xData.length < ROW_LABEL_PITCH;
+}
+
 /** Width a category label along y (horizontal bars, heatmap rows) gets. */
 function categoryYLabelWidth(ctx: OptionBuilderContext): number {
   if (!ctx.chartWidth) return 100;
@@ -1052,9 +1068,10 @@ export function buildHorizontalBarOption(
                   : "total"
                 : undefined,
             ...(own === "area" ? { areaStyle: { opacity: 0.3 } } : {}),
-            label: ownLineLike
-              ? undefined
-              : valueLabel(ctx, key, stacked ? "inside" : "right"),
+            label:
+              ownLineLike || (stacked && rowsTooThinForLabels(ctx))
+                ? undefined
+                : valueLabel(ctx, key, stacked ? "inside" : "right"),
             ...valueLabelLayout(ctx, !ownLineLike),
             itemStyle: ownLineLike ? undefined : { borderRadius: [0, 4, 4, 0] },
             color: ctx.colors[idx % ctx.colors.length],
