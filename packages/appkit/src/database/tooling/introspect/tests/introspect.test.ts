@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import fsp from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 
@@ -1011,6 +1012,27 @@ export const schema = defineSchema(
     expect(error.message).toContain(
       "Introspect changed nothing: Cannot generate migration SQL from the current schema",
     );
+    expect(tree(root)).toEqual(before);
+    expect(fs.existsSync(path.join(root, MIGRATIONS))).toBe(false);
+    expect(markMigrationsApplied).not.toHaveBeenCalled();
+  });
+
+  test("first journal publication failure restores schema and backup without leaving baseline files", async () => {
+    const root = tempApp({
+      [SCHEMA]: declaredSchema,
+      [`${SCHEMA}.bak`]: "// previous\n",
+    });
+    const before = tree(root);
+    const rename = vi
+      .spyOn(fsp, "rename")
+      .mockRejectedValueOnce(new Error("journal unavailable"));
+    try {
+      expect((await refusal(root)).message).toBe(
+        "Introspect changed nothing: journal unavailable",
+      );
+    } finally {
+      rename.mockRestore();
+    }
     expect(tree(root)).toEqual(before);
     expect(fs.existsSync(path.join(root, MIGRATIONS))).toBe(false);
     expect(markMigrationsApplied).not.toHaveBeenCalled();

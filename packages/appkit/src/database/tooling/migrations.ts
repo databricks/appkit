@@ -463,6 +463,10 @@ export async function generateMigrationFiles(
     );
   }
   const { folder } = lock;
+  const meta = metaFolder(folder);
+  const journalPath = journalFile(folder);
+  for (const destination of [folder, meta, journalPath])
+    refuseSymlink(destination);
 
   const journal = readJournal(folder);
   const prev = snapshotAfter(folder, journal?.entries.at(-1));
@@ -500,21 +504,47 @@ export async function generateMigrationFiles(
 
   lock.assertHeld();
   const file = migrationFile(folder, tag);
-  const journalPath = journalFile(folder);
+  const snapshot = snapshotFile(folder, idx);
+  refuseSymlink(file);
+  refuseSymlink(snapshot);
   const journalBefore = fs.existsSync(journalPath)
     ? fs.readFileSync(journalPath, "utf-8")
     : null;
-  fs.mkdirSync(metaFolder(folder), { recursive: true });
-  fs.writeFileSync(
-    snapshotFile(folder, idx),
-    JSON.stringify(
-      { ...cur, _meta: { columns: {}, schemas: {}, tables: {} } },
-      null,
-      2,
-    ),
-  );
-  fs.writeFileSync(file, statements.join(BREAKPOINT));
-  await publishJournal(folder, next);
+  const createdFiles: string[] = [];
+  const createdDirs: string[] = [];
+  const writeNew = (destination: string, contents: string) => {
+    const fd = fs.openSync(destination, "wx");
+    createdFiles.push(destination);
+    try {
+      fs.writeFileSync(fd, contents);
+    } finally {
+      fs.closeSync(fd);
+    }
+  };
+  try {
+    for (const dir of [folder, meta]) {
+      if (fs.mkdirSync(dir, { recursive: true }) !== undefined)
+        createdDirs.push(dir);
+    }
+    writeNew(
+      snapshot,
+      JSON.stringify(
+        { ...cur, _meta: { columns: {}, schemas: {}, tables: {} } },
+        null,
+        2,
+      ),
+    );
+    writeNew(file, statements.join(BREAKPOINT));
+    await publishJournal(folder, next);
+  } catch (error) {
+    lock.assertHeld();
+    for (const destination of createdFiles)
+      fs.rmSync(destination, { force: true });
+    for (const dir of createdDirs.reverse()) {
+      if (!fs.readdirSync(dir).length) fs.rmdirSync(dir);
+    }
+    throw error;
+  }
   return { tag, file, statements, journalBefore };
 }
 
