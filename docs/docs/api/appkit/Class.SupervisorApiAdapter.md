@@ -36,7 +36,7 @@ import {
   agents,
   DatabricksAdapter,
   supervisorTools,
-} from "@databricks/appkit/beta";
+} from "@databricks/appkit";
 
 await createApp({
   plugins: [

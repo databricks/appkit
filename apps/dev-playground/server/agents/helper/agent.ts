@@ -1,4 +1,4 @@
-import { createAgent, tool } from "@databricks/appkit/beta";
+import { createAgent, tool } from "@databricks/appkit";
 import { z } from "zod";
 
 // Code-defined demo agent showing the tools(plugins) function form alongside

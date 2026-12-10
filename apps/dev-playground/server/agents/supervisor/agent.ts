@@ -2,7 +2,7 @@ import {
   createAgent,
   DatabricksAdapter,
   supervisorTools,
-} from "@databricks/appkit/beta";
+} from "@databricks/appkit";
 
 // Supervisor API demo agent. The Databricks AI Gateway executes hosted
 // tools server-side; declare them via `createAgent({ tools })` like any

@@ -1,11 +1,5 @@
 # Agents
 
-<!-- AUTO-GENERATED: stability-banner-start -->
-:::warning Beta plugin
-This plugin is currently **beta**. APIs may change between minor releases. Import from `@databricks/appkit/beta`. See [Plugin Stability Tiers](./stability.md).
-:::
-<!-- AUTO-GENERATED: stability-banner-end -->
-
 The `agents` plugin turns a Databricks AppKit app into an AI-agent host. It discovers agent definitions from disk — one folder per agent under `server/agents/`, holding either `agent.md` (markdown) or `agent.ts` (code) — and exposes them at `POST /invocations` and `POST /responses` (non-streaming, aliases) alongside `POST /chat` (streaming) and routes for thread management, cancellation, and HITL approval. In every case the agent's id is its folder name; there's no map to maintain and no id to restate.
 
 This page covers the full lifecycle. For the hand-written primitives (`tool()`, `mcpServer()`), see [tools](./server.md).
@@ -19,16 +13,17 @@ The agents plugin drives the LLM over Server-Sent Events. Foundation Model APIs 
 
 For the non-streaming path against a custom endpoint, use the `serving` plugin's `/invoke` route with `useServingInvoke` instead.
 
-Or skip serving-endpoint setup entirely with the managed [Supervisor API adapter](#managed-agents-the-supervisor-api-adapter) (beta).
+Or skip serving-endpoint setup entirely with the managed [Supervisor API adapter](#managed-agents-the-supervisor-api-adapter).
 :::
 
 ## Install
 
+Agent imports from `@databricks/appkit/beta` still work but are deprecated; import them from `@databricks/appkit` instead.
+
 `agents` is a regular plugin. Add it to `plugins[]` alongside `server()` and any ToolProvider plugins whose tools you want agents to reach.
 
 ```ts
-import { analytics, createApp, files, server } from "@databricks/appkit";
-import { agents } from "@databricks/appkit/beta";
+import { agents, analytics, createApp, files, server } from "@databricks/appkit";
 
 await createApp({
   plugins: [server(), analytics(), files(), agents()],
@@ -113,7 +108,7 @@ Code agents live one-per-folder under `server/agents/`, with entry file `agent.t
 
 ```ts
 // server/agents/support/agent.ts
-import { createAgent, tool } from "@databricks/appkit/beta";
+import { createAgent, tool } from "@databricks/appkit";
 import { z } from "zod";
 
 export default createAgent({           // id derived from folder name: "support"
@@ -137,8 +132,7 @@ The `agents` plugin discovers these files at startup — no registration, no map
 
 ```ts
 // server/server.ts
-import { analytics, createApp, files, server } from "@databricks/appkit";
-import { agents } from "@databricks/appkit/beta";
+import { agents, analytics, createApp, files, server } from "@databricks/appkit";
 
 await createApp({
   plugins: [server(), analytics(), files(), agents()],   // no agent map, no import
@@ -274,7 +268,7 @@ Skill names are addressed bare. If two sources provide the same name, each becom
 ## Level 5: standalone (no `createApp`)
 
 ```ts
-import { createAgent, runAgent, tool } from "@databricks/appkit/beta";
+import { createAgent, runAgent, tool } from "@databricks/appkit";
 import { z } from "zod";
 
 const classifier = createAgent({
@@ -296,8 +290,7 @@ for (const ticket of tickets) {
 `runAgent` drives the adapter without `createApp` or HTTP. Inline `tool()` calls work standalone as shown above. To use plugin tools in standalone mode, pass the plugin factories through `RunAgentInput.plugins` and reach into them via the `tools(plugins)` function form:
 
 ```ts
-import { analytics } from "@databricks/appkit";
-import { createAgent, runAgent } from "@databricks/appkit/beta";
+import { analytics, createAgent, runAgent } from "@databricks/appkit";
 
 const classifier = createAgent({
   instructions: "Classify tickets. Use analytics.query for historical data.",
@@ -388,13 +381,12 @@ clean: true,
 
 ## Managed agents: the Supervisor API adapter
 
-`DatabricksAdapter.fromSupervisorApi` (beta) is the zero-config way to run an agent: instead of provisioning and pointing at a model-serving endpoint, you run the agentic loop in the Databricks workspace by targeting the AI Gateway Responses API (`/ai-gateway/mlflow/v1/responses`), which runs the LLM — and any hosted tools — as a managed service on Databricks. No `DATABRICKS_SERVING_ENDPOINT_NAME`, no stream-capability check, no JS tool plumbing for the common cases.
+`DatabricksAdapter.fromSupervisorApi` is the zero-config way to run an agent: instead of provisioning and pointing at a model-serving endpoint, you run the agentic loop in the Databricks workspace by targeting the AI Gateway Responses API (`/ai-gateway/mlflow/v1/responses`), which runs the LLM — and any hosted tools — as a managed service on Databricks. No `DATABRICKS_SERVING_ENDPOINT_NAME`, no stream-capability check, no JS tool plumbing for the common cases.
 
 The minimal agent is one extra line versus a markdown agent:
 
 ```ts
-import { createApp } from "@databricks/appkit";
-import { agents, createAgent, DatabricksAdapter } from "@databricks/appkit/beta";
+import { agents, createAgent, createApp, DatabricksAdapter } from "@databricks/appkit";
 
 await createApp({
   plugins: [
@@ -423,7 +415,7 @@ import {
   createAgent,
   DatabricksAdapter,
   supervisorTools,
-} from "@databricks/appkit/beta";
+} from "@databricks/appkit";
 
 const assistant = createAgent({
   instructions: "You are a helpful data assistant.",

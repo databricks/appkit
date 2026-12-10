@@ -5,6 +5,92 @@
  * plugin architecture, and React integration.
  */
 
+// Agent types from shared
+export type {
+  AgentAdapter,
+  AgentEvent,
+  AgentInput,
+  AgentRunContext,
+  AgentToolDefinition,
+  Message,
+  Thread,
+  ThreadStore,
+  ToolAnnotations,
+  ToolProvider,
+} from "shared";
+export {
+  DatabricksAdapter,
+  type GenerationParams,
+  parseTextToolCalls,
+} from "./agents/databricks";
+export type {
+  HostedSupervisorTool,
+  SupervisorApiAdapterOptions,
+  SupervisorExtension,
+  SupervisorTool,
+  WorkspaceClientLike,
+} from "./agents/supervisor-api";
+export {
+  fromSupervisorApi,
+  isSupervisorTool,
+  SUPERVISOR_EXTENSION_KEY,
+  SupervisorApiAdapter,
+  supervisorTools,
+} from "./agents/supervisor-api";
+
+// Agent runtime
+export { createAgent } from "./core/agent/create-agent";
+export {
+  type RunAgentInput,
+  type RunAgentResult,
+  runAgent,
+} from "./core/agent/run-agent";
+
+// Tool authoring primitives
+export {
+  AppKitMcpClient,
+  defineTool,
+  executeFromRegistry,
+  type FunctionTool,
+  functionToolToDefinition,
+  type HostedTool,
+  isFunctionTool,
+  isHostedTool,
+  type McpConnectAllResult,
+  mcpServer,
+  resolveHostedTools,
+  type ToolConfig,
+  type ToolEntry,
+  type ToolRegistry,
+  tool,
+  toolsFromRegistry,
+} from "./core/agent/tools";
+
+// Agent types
+export type {
+  AgentAuth,
+  AgentDefinition,
+  AgentsPluginConfig,
+  AgentTool,
+  AgentTools,
+  AgentToolsFn,
+  AutoInheritToolsConfig,
+  BaseSystemPromptOption,
+  Plugins,
+  PluginToolkitProvider,
+  PromptContext,
+  RegisteredAgent,
+  ResolvedToolEntry,
+  ToolkitEntry,
+  ToolkitOptions,
+} from "./plugins/agents";
+export {
+  agentIdFromMarkdownPath,
+  isToolkitEntry,
+  loadAgentFromFile,
+  loadAgentsFromDir,
+} from "./plugins/agents";
+
 // Types from shared
 export type {
   AppKitApi,
