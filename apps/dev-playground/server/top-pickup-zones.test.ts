@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import type { WorkspaceClient } from "@databricks/appkit";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
-import { zonesOutput } from "./top_pickup_zones";
+import { zonesOutput } from "./mcp/tools/top_pickup_zones";
 
 // The tool's result, as the statement API delivers it: every value a string.
 const fixtureResponse = {
@@ -35,7 +35,7 @@ const fakeClient = {
 } as unknown as WorkspaceClient;
 
 vi.mock(
-  "../../../../../packages/appkit/src/context/execution-context",
+  "../../../packages/appkit/src/context/execution-context",
   async (importOriginal) => ({
     ...(await importOriginal<Record<string, unknown>>()),
     getWorkspaceClient: () => fakeClient,
@@ -47,7 +47,7 @@ vi.mock("@databricks/appkit", async (importOriginal) => ({
   getWarehouseId: async () => "wh-test",
 }));
 
-const topPickupZones = (await import("./top_pickup_zones")).default;
+const topPickupZones = (await import("./mcp/tools/top_pickup_zones")).default;
 
 beforeEach(() => {
   executeStatement.mockClear();
@@ -155,7 +155,7 @@ describe("top_pickup_zones", () => {
 
   test("the view source exists", () => {
     const view = fileURLToPath(
-      new URL("../../../client/mcp/views/pickup-zones.tsx", import.meta.url),
+      new URL("../client/mcp/views/pickup-zones.tsx", import.meta.url),
     );
     expect(existsSync(view)).toBe(true);
   });
