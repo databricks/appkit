@@ -63,6 +63,8 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm -r --filter @databricks/appkit-ui... build:package
+          # DevHub uses only dist/, so stub the built docs the tarball script bundles.
+          mkdir -p docs/build && touch docs/build/llms.txt
           pnpm --filter @databricks/appkit-ui tarball
           cp packages/appkit-ui/tmp/databricks-appkit-ui-*.tgz /tmp/appkit-ui-ref.tgz
 
