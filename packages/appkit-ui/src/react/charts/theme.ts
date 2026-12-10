@@ -1,3 +1,4 @@
+import { color as zrColor } from "echarts/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
@@ -35,6 +36,83 @@ const PALETTE_CONFIG: Record<
 };
 
 // ============================================================================
+// Color normalization
+// ============================================================================
+
+/** 1×1 canvas used to convert colors to rgba; null where there is no canvas. */
+let colorProbe: CanvasRenderingContext2D | null | undefined;
+const normalizedColors = new Map<string, string>();
+
+/**
+ * Colors whose value depends on the element and color scheme. A detached
+ * canvas resolves them as black or the light branch, so they are first
+ * resolved on an element in the page.
+ */
+const CONTEXT_COLOR =
+  /currentcolor|light-dark\(|^(?:canvas|canvastext|linktext|visitedtext|activetext|buttonface|buttontext|buttonborder|field|fieldtext|highlight|highlighttext|selecteditem|selecteditemtext|mark|marktext|graytext|accentcolor|accentcolortext)$/i;
+
+function resolveInPage(value: string): string {
+  const element = document.createElement("span");
+  element.style.display = "none";
+  element.style.color = value;
+  document.documentElement.appendChild(element);
+  const computed = getComputedStyle(element).color;
+  element.remove();
+  return typeof computed === "string" && computed ? computed : value;
+}
+
+function getColorProbe(): CanvasRenderingContext2D | null {
+  if (colorProbe === undefined) {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1;
+    canvas.height = 1;
+    colorProbe = canvas.getContext("2d", { willReadFrequently: true }) ?? null;
+  }
+  return colorProbe;
+}
+
+/**
+ * Converts a CSS color to one ECharts can parse. The canvas draws `oklch()`,
+ * `lab()`, `color(display-p3 …)`, `color-mix()` and space-separated
+ * `rgb(1 2 3)`, but ECharts derives hover, legend-highlight and heatmap colors
+ * with zrender's parser, which only knows hex, comma `rgb()`/`hsl()` and CSS3
+ * names. On those colors the derived color was undefined: hovered bars,
+ * slices, lines and points vanished and heatmaps drew black. Colors zrender
+ * already parses pass through; the rest are painted on a 1×1 canvas and read
+ * back as `rgba()` (out-of-gamut colors are mapped to sRGB). Without a canvas
+ * (SSR, jsdom) the color is returned as is.
+ */
+export function toEChartsColor(color: string): string {
+  const value = color.trim();
+  if (!value || zrColor.parse(value)) return value;
+  if (typeof document === "undefined") return value;
+  const cached = normalizedColors.get(value);
+  if (cached !== undefined) return cached;
+
+  const probe = getColorProbe();
+  if (!probe) return value;
+  const paint = CONTEXT_COLOR.test(value) ? resolveInPage(value) : value;
+  // An invalid color leaves fillStyle unchanged, whichever color it was.
+  probe.fillStyle = "#ffffff";
+  probe.fillStyle = paint;
+  const afterWhite = probe.fillStyle;
+  probe.fillStyle = "#000000";
+  probe.fillStyle = paint;
+  const invalid = afterWhite === "#ffffff" && probe.fillStyle === "#000000";
+  probe.clearRect(0, 0, 1, 1);
+  probe.fillRect(0, 0, 1, 1);
+  const pixel = probe.getImageData?.(0, 0, 1, 1)?.data;
+  const result =
+    !invalid && pixel && pixel.length >= 4
+      ? `rgba(${pixel[0]}, ${pixel[1]}, ${pixel[2]}, ${Math.round((pixel[3] / 255) * 1000) / 1000})`
+      : value;
+
+  if (normalizedColors.size > 256) normalizedColors.clear();
+  normalizedColors.set(value, result);
+  return result;
+}
+
+// ============================================================================
 // Module-Level Caching
 // ============================================================================
 
@@ -51,6 +129,8 @@ let uiTokenCache: ChartUITokens | null = null;
 function clearThemeCaches(): void {
   colorCache.clear();
   uiTokenCache = null;
+  // `light-dark()` and `currentColor` convert differently after a change.
+  normalizedColors.clear();
 }
 
 /**
@@ -74,7 +154,7 @@ function getThemeColors(palette: ChartColorPalette = "categorical"): string[] {
 
   for (const varName of config.vars) {
     const value = styles.getPropertyValue(varName).trim();
-    if (value) colors.push(value);
+    if (value) colors.push(toEChartsColor(value));
   }
 
   const result = colors.length > 0 ? colors : config.fallback;
@@ -152,6 +232,7 @@ function ensureListening(): void {
  */
 export function resetThemeCache(): void {
   clearThemeCaches();
+  colorProbe = undefined;
   subscribers.clear();
   teardownListeners?.();
   teardownListeners = null;
@@ -236,19 +317,19 @@ const CSS_VAR_PATTERN = /^var\(\s*(--[\w-]+)\s*(?:,\s*(.+?)\s*)?\)$/;
 /**
  * Resolves `var(--name)` and `var(--name, fallback)` colors against the root
  * element's computed style. ECharts draws on a canvas and can't resolve
- * `var()`, so an unresolved token draws grey. Other colors pass through.
+ * `var()`, so an unresolved token draws grey. Every color is then converted to
+ * one ECharts parses ({@link toEChartsColor}).
  */
 function resolveColors(colors: string[]): string[] {
   if (typeof window === "undefined") return colors;
-  if (!colors.some((color) => CSS_VAR_PATTERN.test(color.trim()))) {
-    return colors;
-  }
-  const styles = getComputedStyle(document.documentElement);
+  const styles = colors.some((color) => CSS_VAR_PATTERN.test(color.trim()))
+    ? getComputedStyle(document.documentElement)
+    : undefined;
   return colors.map((color) => {
-    const match = CSS_VAR_PATTERN.exec(color.trim());
-    if (!match) return color;
+    const match = styles && CSS_VAR_PATTERN.exec(color.trim());
+    if (!match) return toEChartsColor(color);
     const value = styles.getPropertyValue(match[1]).trim();
-    return value || match[2] || color;
+    return toEChartsColor(value || match[2] || color);
   });
 }
 

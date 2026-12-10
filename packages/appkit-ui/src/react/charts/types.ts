@@ -110,13 +110,13 @@ export interface ChartBaseProps {
    */
   colorPalette?: ChartColorPalette;
   /**
-   * Custom colors for series (overrides colorPalette): hex, `rgb()` or `hsl()`
-   * strings, or theme tokens such as `var(--chart-cat-1)`, which are resolved
-   * against the root element before drawing (and again on theme change).
-   * Without it, series colors are the CSS variables `--chart-cat-1` to
-   * `--chart-cat-8` on `:root` (`--chart-seq-*` and `--chart-div-*` for the
-   * sequential and diverging palettes). ECharts can't parse `oklch()`, so the
-   * variables must hold hex, rgb or hsl values.
+   * Custom colors for series (overrides colorPalette): any CSS color (hex,
+   * `rgb()`, `hsl()`, `oklch()`, `color-mix()` …) or theme tokens such as
+   * `var(--chart-cat-1)`, which are resolved against the root element before
+   * drawing (and again on theme change). Without it, series colors are the CSS
+   * variables `--chart-cat-1` to `--chart-cat-8` on `:root` (`--chart-seq-*`
+   * and `--chart-div-*` for the sequential and diverging palettes). Colors
+   * ECharts can't parse are converted to `rgba()` in the browser.
    */
   colors?: string[];
   /**

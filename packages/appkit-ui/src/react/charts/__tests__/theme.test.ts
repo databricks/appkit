@@ -1,4 +1,4 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import {
@@ -13,6 +13,7 @@ import {
 } from "../constants";
 import {
   resetThemeCache,
+  toEChartsColor,
   useAllThemeColors,
   useChartUITokens,
   useResolvedColors,
@@ -874,5 +875,129 @@ describe("useResolvedColors", () => {
   test("undefined stays undefined", () => {
     const { result } = renderHook(() => useResolvedColors(undefined));
     expect(result.current).toBeUndefined();
+  });
+});
+
+describe("toEChartsColor", () => {
+  // A fake 2D context: knows a few colors, ignores the rest like a canvas.
+  const pixels: Record<string, number[]> = {
+    "#ffffff": [255, 255, 255, 255],
+    "#000000": [0, 0, 0, 255],
+    "oklch(0.6 0.2 30)": [215, 70, 55, 255],
+    "rgb(194 65 12 / 50%)": [194, 65, 12, 128],
+    rebeccapurple: [102, 51, 153, 255],
+  };
+  const originalGetContext = HTMLCanvasElement.prototype.getContext;
+  beforeEach(() => {
+    resetThemeCache();
+    let fill = "#000000";
+    let painted = [0, 0, 0, 0];
+    const context = {
+      get fillStyle() {
+        return fill;
+      },
+      set fillStyle(value: string) {
+        if (value in pixels) fill = value;
+      },
+      clearRect: () => {
+        painted = [0, 0, 0, 0];
+      },
+      fillRect: () => {
+        painted = pixels[fill];
+      },
+      getImageData: () => ({ data: painted }),
+    };
+    HTMLCanvasElement.prototype.getContext = (() =>
+      context) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+  });
+  afterEach(() => {
+    HTMLCanvasElement.prototype.getContext = originalGetContext;
+    resetThemeCache();
+  });
+
+  test("keeps colors ECharts parses", () => {
+    for (const color of [
+      "#2563eb",
+      "#abc",
+      "rgba(1, 2, 3, 0.5)",
+      "hsl(221, 83%, 53%)",
+      "tomato",
+    ]) {
+      expect(toEChartsColor(color)).toBe(color);
+    }
+  });
+
+  test("converts oklch, space-separated rgb and newer names to rgba", () => {
+    expect(toEChartsColor("oklch(0.6 0.2 30)")).toBe("rgba(215, 70, 55, 1)");
+    expect(toEChartsColor(" rgb(194 65 12 / 50%) ")).toBe(
+      "rgba(194, 65, 12, 0.502)",
+    );
+    expect(toEChartsColor("rebeccapurple")).toBe("rgba(102, 51, 153, 1)");
+  });
+
+  test("resolves light-dark() and currentColor in the page first", () => {
+    pixels["rgb(10, 20, 30)"] = [10, 20, 30, 255];
+    const spy = vi
+      .spyOn(window, "getComputedStyle")
+      .mockImplementation(
+        () => ({ color: "rgb(10, 20, 30)" }) as unknown as CSSStyleDeclaration,
+      );
+    expect(toEChartsColor("light-dark(#111111, #eeeeee)")).toBe(
+      "rgba(10, 20, 30, 1)",
+    );
+    expect(toEChartsColor("currentColor")).toBe("rgba(10, 20, 30, 1)");
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(document.documentElement.querySelector("span")).toBeNull();
+  });
+
+  test("a theme change converts context colors again", () => {
+    pixels["rgb(10, 20, 30)"] = [10, 20, 30, 255];
+    pixels["rgb(200, 210, 220)"] = [200, 210, 220, 255];
+    let computed = "rgb(10, 20, 30)";
+    vi.spyOn(window, "getComputedStyle").mockImplementation(
+      () =>
+        ({
+          color: computed,
+          getPropertyValue: () => "",
+        }) as unknown as CSSStyleDeclaration,
+    );
+    window.matchMedia = createMockMatchMedia() as typeof window.matchMedia;
+    const custom = renderHook(() => useResolvedColors(["currentColor"]));
+    expect(custom.result.current).toEqual(["rgba(10, 20, 30, 1)"]);
+    computed = "rgb(200, 210, 220)";
+    act(() => {
+      document.documentElement.classList.add("dark");
+    });
+    return waitFor(() =>
+      expect(custom.result.current).toEqual(["rgba(200, 210, 220, 1)"]),
+    ).finally(() => document.documentElement.classList.remove("dark"));
+  });
+
+  test("returns the color unchanged without a canvas", () => {
+    HTMLCanvasElement.prototype.getContext = (() =>
+      null) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+    expect(toEChartsColor("oklch(0.6 0.2 30)")).toBe("oklch(0.6 0.2 30)");
+  });
+
+  test("theme variables and custom colors are converted", () => {
+    vi.spyOn(window, "getComputedStyle").mockImplementation(
+      () =>
+        ({
+          getPropertyValue: (prop: string) =>
+            prop === "--chart-cat-1" ? "oklch(0.6 0.2 30)" : "",
+        }) as unknown as CSSStyleDeclaration,
+    );
+    window.matchMedia = createMockMatchMedia() as typeof window.matchMedia;
+    const theme = renderHook(() => useThemeColors("categorical"));
+    expect(theme.result.current).toEqual(["rgba(215, 70, 55, 1)"]);
+    const custom = renderHook(() =>
+      useResolvedColors(["var(--chart-cat-1)", "rebeccapurple", "#123456"]),
+    );
+    expect(custom.result.current).toEqual([
+      "rgba(215, 70, 55, 1)",
+      "rgba(102, 51, 153, 1)",
+      "#123456",
+    ]);
+    vi.restoreAllMocks();
   });
 });
