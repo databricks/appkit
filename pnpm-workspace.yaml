@@ -5,13 +5,18 @@ packages:
   # deps resolve to the monorepo; knip skips them via the apps/** ignore.
   - "apps/scratch/*"
   - "docs"
+# Match CI's npm registry, which rejects versions published less than 7 days
+# ago (minutes). Our own scope is exempt, as in tools/publish-template-tag.ts.
+minimumReleaseAge: 10080
+minimumReleaseAgeExclude:
+  - '@databricks/*'
 overrides:
   conventional-changelog-conventionalcommits: 9.1.0
   '@opentelemetry/core@<2.8.0': 2.8.0
   protobufjs@<7.6.2: 7.6.2
   qs@<6.16.2: 6.16.2
   size-sensor: 1.0.3
-  vite: 7.3.8
+  vite: 8.4.1
 allowBuilds:
   '@appthreat/sqlite3': true
   autoevals: false

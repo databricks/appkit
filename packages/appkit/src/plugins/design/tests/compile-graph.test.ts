@@ -125,9 +125,10 @@ describe("compileGraph on a real Vite server", () => {
     );
     const status = JSON.parse(body);
     expect(status).toMatchObject({ compiled: false, waitingFor: "compile" });
-    expect(String(status.compileError)).toMatch(
-      /Bad\.tsx.*(Unexpected|Expected)/,
-    );
+    // Order-agnostic: vite's oxc puts the error code+wording before the
+    // file path in its code frame; esbuild puts the path first.
+    expect(String(status.compileError)).toMatch(/Bad\.tsx/);
+    expect(String(status.compileError)).toMatch(/Unexpected|Expected/);
   });
 
   test("an app's react-router 7 is found when Vite serves its pre-bundled copy", async () => {

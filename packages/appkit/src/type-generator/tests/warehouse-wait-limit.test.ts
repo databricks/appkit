@@ -9,6 +9,7 @@ import {
   expect,
   test,
   vi,
+  type MockInstance,
 } from "vitest";
 
 /**
@@ -113,7 +114,7 @@ async function settle(promise: Promise<unknown>): Promise<unknown> {
   return result;
 }
 
-function gateWarnings(spy: ReturnType<typeof vi.spyOn>): string {
+function gateWarnings(spy: MockInstance<typeof console.warn>): string {
   return spy.mock.calls
     .flat()
     .map(String)

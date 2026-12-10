@@ -311,7 +311,7 @@ Databricks Services (SQL Warehouse, APIs)
 
 ### Frontend: Vite
 
-The frontend uses standard `vite@7.3.8`.
+The frontend uses `vite@8.4.1` (Vite 8 uses Rolldown as its bundler).
 
 **Key plugins:**
 - `@vitejs/plugin-react` - React Fast Refresh

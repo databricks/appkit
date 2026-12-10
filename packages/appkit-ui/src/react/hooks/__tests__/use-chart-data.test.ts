@@ -400,7 +400,7 @@ describe("useChartData", () => {
       const { result } = renderHook(() =>
         useChartData({
           queryKey: "test",
-          transformer,
+          transformer: transformer as <T>(data: T) => T,
         }),
       );
 
@@ -455,7 +455,10 @@ describe("useChartData", () => {
       });
       const transformer = vi.fn(<T>(data: T): T => data);
       const { result } = renderHook(() =>
-        useChartData({ queryKey: "test", transformer }),
+        useChartData({
+          queryKey: "test",
+          transformer: transformer as <T>(data: T) => T,
+        }),
       );
       expect(transformer).toHaveBeenCalledWith(table);
       expect(result.current.data).toBe(table);
@@ -495,7 +498,11 @@ describe("useChartData", () => {
       const initialProps: { defaults?: "v3" } = {};
       const { result, rerender } = renderHook(
         ({ defaults }: { defaults?: "v3" }) =>
-          useChartData({ queryKey: "test", defaults, transformer }),
+          useChartData({
+            queryKey: "test",
+            defaults,
+            transformer: transformer as <T>(data: T) => T,
+          }),
         { initialProps },
       );
       expect(result.current.data).toBe(table);

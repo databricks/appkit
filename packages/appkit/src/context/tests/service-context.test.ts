@@ -23,19 +23,22 @@ const {
   const mockGetHost = vi.fn();
   const mockApiRequest = vi.fn();
 
-  const MockWorkspaceClient = vi.fn().mockImplementation(() => ({
-    currentUser: { me: mockMe },
-    getHost: mockGetHost,
-    // Tests script legacy-style results; adapt them to the raw `Response`
-    // `client.request` returns (org id → response header, else JSON body).
-    request: async (req: unknown) => {
-      const result = await mockApiRequest(req);
-      const orgId = result?.["x-databricks-org-id"];
-      return orgId !== undefined
-        ? new Response(null, { headers: { "x-databricks-org-id": orgId } })
-        : new Response(JSON.stringify(result ?? {}));
-    },
-  }));
+  // Function impl: vitest 4 requires it for mocks called with `new`.
+  const MockWorkspaceClient = vi.fn().mockImplementation(function () {
+    return {
+      currentUser: { me: mockMe },
+      getHost: mockGetHost,
+      // Tests script legacy-style results; adapt them to the raw `Response`
+      // `client.request` returns (org id → response header, else JSON body).
+      request: async (req: unknown) => {
+        const result = await mockApiRequest(req);
+        const orgId = result?.["x-databricks-org-id"];
+        return orgId !== undefined
+          ? new Response(null, { headers: { "x-databricks-org-id": orgId } })
+          : new Response(JSON.stringify(result ?? {}));
+      },
+    };
+  });
 
   class MockConfigError extends Error {
     baseMessage: string;
