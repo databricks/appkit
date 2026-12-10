@@ -6,10 +6,12 @@ import type { RowSelectionState, Table } from "@tanstack/react-table";
  * @template TProcessed - The processed data type after transformation
  */
 export interface TableWrapperProps<TRaw = any, TProcessed = any> {
-  /** The query key to fetch the data */
-  queryKey: string;
-  /** The parameters to pass to the query */
-  parameters: Record<string, any>;
+  /** The query key to fetch the data. Required unless `data` is set. */
+  queryKey?: string;
+  /** The parameters to pass to the query. Used only when `data` is not set. */
+  parameters?: Record<string, any>;
+  /** Rows to render directly. When set, no query runs. */
+  data?: TRaw[];
   /**
    * Optional function to transform raw data before creating table.
    * A new function reference re-runs it and resets the table to the first page,
@@ -35,10 +37,12 @@ export interface TableWrapperProps<TRaw = any, TProcessed = any> {
 
 /** Props for the DataTable component */
 export interface DataTableProps {
-  /** The query key to fetch the data */
-  queryKey: string;
-  /** The parameters to pass to the query */
-  parameters: Record<string, any>;
+  /** The query key to fetch the data. Required unless `data` is set. */
+  queryKey?: string;
+  /** The parameters to pass to the query. Used only when `data` is not set. */
+  parameters?: Record<string, any>;
+  /** Rows to render directly, for example in an MCP view that cannot fetch. When set, no query runs. */
+  data?: any[];
   /** The column to filter by */
   filterColumn?: string;
   /** Optional placeholder for the filter input */
