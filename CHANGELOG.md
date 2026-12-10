@@ -260,6 +260,17 @@ All notable changes to this project will be documented in this file.
 
 # Changelog
 
+# Changelog
+
+## [0.111.0](https://github.com/databricks/appkit/compare/v0.110.0...v0.111.0) (2026-12-10)
+
+### appkit
+
+* **appkit:** add appkit db init, clean and seed ([#762](https://github.com/databricks/appkit/issues/762)) ([d2a858d](https://github.com/databricks/appkit/commit/d2a858d8075853dd0d33756931abb2ffbbc9489b))
+* **appkit:** add appkit db verify and appkit db check ([#763](https://github.com/databricks/appkit/issues/763)) ([e551a7d](https://github.com/databricks/appkit/commit/e551a7d5a073e66522f01dd4c5354973cb8d7a0c))
+* **appkit:** render the database development flow in the app template ([#675](https://github.com/databricks/appkit/issues/675)) ([a347511](https://github.com/databricks/appkit/commit/a347511f784b7d41b0f5699bea212536cc69296a))
+
+
 ## [0.110.0](https://github.com/databricks/appkit/compare/v0.109.0...v0.110.0) (2026-12-10)
 
 ### appkit
