@@ -1379,6 +1379,42 @@ function scatterPoints(
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Up to about two months of data, ticks fall on days. */
+const SHORT_TIME_SPAN_MS = 62 * DAY_MS;
+
+/**
+ * Tick labels of a time axis. ECharts' defaults print a bare day number
+ * ("2", "3") and, on Jan 1, the year, so ten days of data read
+ * "2026 2 3 4 …" with no month. Days now read "Jan 2"; on a span of up to
+ * about two months, month and year ticks do too ("Feb 1", "Jan 1"), while
+ * longer spans keep "Feb" and "2026". Times of day read "14:00".
+ */
+function timeAxisLabelFormatter(
+  xData: (string | number)[],
+): (value: number) => string {
+  // A loop, not Math.max(...times): spreading 100k+ points overflows the stack.
+  let min = Infinity;
+  let max = -Infinity;
+  for (const x of xData) {
+    const t = Number(x);
+    if (!Number.isFinite(t)) continue;
+    if (t < min) min = t;
+    if (t > max) max = t;
+  }
+  const short = max >= min && max - min <= SHORT_TIME_SPAN_MS;
+  return (value: number) => {
+    const d = new Date(value);
+    const month = d.toLocaleString("en-US", { month: "short" });
+    const monthDay = `${month} ${d.getDate()}`;
+    if (d.getHours() || d.getMinutes() || d.getSeconds()) {
+      const pad = (n: number) => String(n).padStart(2, "0");
+      return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+    if (d.getDate() !== 1 || short) return monthDay;
+    return d.getMonth() === 0 ? String(d.getFullYear()) : month;
+  };
+}
 const HOUR_MS = 60 * 60 * 1000;
 /** Widest a bar gets when the chart has a single category. */
 const SINGLE_BAR_MAX_WIDTH = 80;
@@ -1960,7 +1996,11 @@ export function buildCartesianOption(
         isTimeAxis || isTimeScatter
           ? // Bold month or year labels printed over the day labels next to
             // them; ECharts drops the label that would overlap.
-            { show: true, hideOverlap: true }
+            {
+              show: true,
+              hideOverlap: true,
+              formatter: timeAxisLabelFormatter(ctx.xData),
+            }
           : isScatter || isValueX
             ? {
                 show: true,

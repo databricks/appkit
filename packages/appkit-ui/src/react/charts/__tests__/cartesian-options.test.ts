@@ -1001,6 +1001,53 @@ describe("time axis tick labels", () => {
     });
   });
 
+  test("day ticks name the month instead of a bare day or the year", () => {
+    const day = (d: number) => new Date(2026, 0, d).getTime();
+    const option = cartesian({
+      chartType: "line",
+      isTimeSeries: true,
+      xData: [day(1), day(10)],
+      yFields: ["a"],
+      yDataMap: { a: [1, 2] },
+    }) as unknown as {
+      xAxis: { axisLabel: { formatter: (v: number) => string } };
+    };
+    const format = option.xAxis.axisLabel.formatter;
+    expect(format(day(1))).toBe("Jan 1");
+    expect(format(day(2))).toBe("Jan 2");
+    expect(format(new Date(2026, 0, 2, 14).getTime())).toBe("14:00");
+  });
+
+  test("a long span keeps month and year ticks short", () => {
+    const option = cartesian({
+      chartType: "line",
+      isTimeSeries: true,
+      xData: [new Date(2025, 0, 1).getTime(), new Date(2026, 5, 1).getTime()],
+      yFields: ["a"],
+      yDataMap: { a: [1, 2] },
+    }) as unknown as {
+      xAxis: { axisLabel: { formatter: (v: number) => string } };
+    };
+    const format = option.xAxis.axisLabel.formatter;
+    expect(format(new Date(2026, 0, 1).getTime())).toBe("2026");
+    expect(format(new Date(2026, 1, 1).getTime())).toBe("Feb");
+    expect(format(new Date(2026, 1, 15).getTime())).toBe("Feb 15");
+  });
+
+  test("a series of 200k timestamps builds without overflowing", () => {
+    const xData = Array.from({ length: 200_000 }, (_, i) => 1735689600000 + i);
+    const option = cartesian({
+      chartType: "line",
+      isTimeSeries: true,
+      xData,
+      yFields: ["a"],
+      yDataMap: { a: xData.map(() => 1) },
+    }) as unknown as {
+      xAxis: { axisLabel: { formatter: (v: number) => string } };
+    };
+    expect(typeof option.xAxis.axisLabel.formatter).toBe("function");
+  });
+
   test("a category axis is not affected", () => {
     const label = (
       cartesian().xAxis as { axisLabel: { hideOverlap?: boolean } }
