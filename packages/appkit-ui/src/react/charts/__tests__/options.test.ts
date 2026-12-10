@@ -66,6 +66,7 @@ interface EChartsOption {
     min: number;
     max: number;
     formatter?: (value: number) => string;
+    text?: string[];
     inRange: { color: string[] };
   };
 }
@@ -876,7 +877,11 @@ describe("buildHeatmapOption", () => {
     expect(opt.series[0].label?.formatter?.({ data: [1, 2, 25] })).toBe(
       "value: 25%",
     );
-    expect(opt.visualMap?.formatter?.(25)).toBe("value: 25%");
+    // The scale's end labels are formatted; the hover indicator has no label.
+    expect(opt.visualMap?.text).toEqual(
+      expect.arrayContaining([expect.stringMatching(/^value: /)]),
+    );
+    expect(opt.visualMap?.formatter?.(25)).toBe("");
   });
 });
 

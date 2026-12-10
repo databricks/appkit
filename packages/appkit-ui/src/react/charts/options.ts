@@ -1187,10 +1187,10 @@ export function buildHeatmapOption(
       // `calculable: false` also removed the handle labels, so the scale had
       // no numbers: print the largest and smallest value at its ends.
       text: [formatScaleValue(ctx.max), formatScaleValue(ctx.min)],
-      formatter:
-        axisFormatter && valueField
-          ? (value: number) => axisFormatter(value, valueField)
-          : undefined,
+      // The formatter only feeds the hover indicator's label, which printed
+      // the hovered value beside the scale, on top of the end label. The
+      // tooltip already shows it; the indicator marker stays.
+      formatter: () => "",
       inRange: {
         // A visualMap gradient needs at least two stops; with a single-color
         // palette, ramp from a light grey to that color instead of passing a
