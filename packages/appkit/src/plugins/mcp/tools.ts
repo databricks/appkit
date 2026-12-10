@@ -1,3 +1,7 @@
+import {
+  fromJsonSchema,
+  type StandardSchemaWithJSON,
+} from "@modelcontextprotocol/server";
 import type { Request } from "express";
 import { SCOPE_BY_TYPE, type ToolAnnotations, type ToolProvider } from "shared";
 
@@ -35,11 +39,19 @@ interface ServedTool {
   annotations: ReturnType<typeof mapAnnotations>;
   runAs: Identity;
   scopes: string[];
+  /** Checks each result; a result that does not match is a tool error. */
+  outputSchema?: StandardSchemaWithJSON;
+  view?: string;
+  visibility?: "app";
   run(
     req: Request,
     args: Record<string, unknown>,
     signal: AbortSignal,
-  ): Promise<{ content: { type: "text"; text: string }[]; isError?: boolean }>;
+  ): Promise<{
+    content: { type: "text"; text: string }[];
+    isError?: boolean;
+    structuredContent?: Record<string, unknown>;
+  }>;
 }
 
 export function mapAnnotations(annotations?: ToolAnnotations) {
@@ -183,6 +195,10 @@ export function resolveTools(
           ? pluginScopes(provider as ToolProvider)
           : [...new Set(entry.scopes ?? [])];
     const definition = toolkit ? entry.def : entry;
+    const fn = isFunctionTool(entry) ? entry : undefined;
+    const outputSchema =
+      definition.outputSchema &&
+      fromJsonSchema(definition.outputSchema as Record<string, unknown>);
     const annotations = toolkit
       ? (entry.annotations ?? entry.def.annotations)
       : entry.annotations;
@@ -208,6 +224,9 @@ export function resolveTools(
       annotations: mapAnnotations(annotations),
       runAs,
       scopes,
+      outputSchema,
+      view: fn?.view,
+      visibility: fn?.visibility,
       async run(req, args, signal) {
         try {
           let result: unknown;
@@ -233,11 +252,42 @@ export function resolveTools(
               ? createRequestScope(req).run(() => entry.execute(args))
               : runOutsideCallerScope(() => entry.execute(args)));
           }
-          const text =
-            typeof result === "string"
+          if (outputSchema) {
+            // A string from a tool with an output schema is an error message: tool() and query tools return argument errors that way.
+            if (typeof result === "string")
+              return {
+                isError: true,
+                content: [{ type: "text", text: result }],
+              };
+            const checked = await outputSchema["~standard"].validate(result);
+            if (checked.issues) {
+              logger.error(
+                'Tool "%s" returned output that does not match its output schema: %O',
+                name,
+                checked.issues,
+              );
+              return {
+                isError: true,
+                content: [
+                  {
+                    type: "text",
+                    text: `Tool "${name}" returned output that does not match its output schema.`,
+                  },
+                ],
+              };
+            }
+          }
+          const text = fn?.text
+            ? fn.text(result)
+            : typeof result === "string"
               ? result
               : (JSON.stringify(result) ?? "");
-          return { content: [{ type: "text", text }] };
+          return {
+            content: [{ type: "text", text }],
+            ...(outputSchema
+              ? { structuredContent: result as Record<string, unknown> }
+              : {}),
+          };
         } catch (error) {
           logger.error('Tool "%s" failed: %O', name, error);
           const missing = getRequiredScopes(error);

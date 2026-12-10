@@ -401,4 +401,150 @@ describe("MCP through AppKit", () => {
       await app.close();
     }
   });
+
+  describe("views and structured output", () => {
+    const views = {
+      "client/mcp/views/pickup.tsx": "export default null;\n",
+      "dist/mcp/views/pickup.html": "<html>pickup</html>",
+    };
+    async function appWith(
+      tools: Record<string, ReturnType<typeof tool>>,
+      name = "sales team",
+    ) {
+      const { createTestApp } =
+        await import("../../../testing/create-test-app");
+      const { mcp } = await import("../mcp");
+      return createTestApp({ plugins: [mcp({ name, tools: () => tools })] });
+    }
+
+    it("publishes outputSchema and _meta.ui, lists each view once and checks results", async () => {
+      chdirWithMcp(views);
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      const wrong: unknown = { count: "many" };
+      const app = await appWith({
+        zones: tool({
+          description: "zones",
+          schema: z.object({ limit: z.number() }),
+          runAs: "app",
+          output: z.object({ count: z.number() }),
+          text: (result) => `${result.count} zones`,
+          view: "pickup",
+          execute: ({ limit }) => ({ count: limit }),
+        }),
+        again: tool({
+          description: "again",
+          schema: z.object({}),
+          runAs: "app",
+          output: z.object({ count: z.number() }),
+          view: "pickup",
+          execute: () => ({ count: 0 }),
+        }),
+        hidden: tool({
+          description: "hidden",
+          schema: z.object({}),
+          runAs: "app",
+          visibility: "app",
+          execute: () => "hidden",
+        }),
+        broken: tool({
+          description: "broken",
+          schema: z.object({}),
+          runAs: "app",
+          output: z.object({ count: z.number() }),
+          execute: () => wrong as { count: number },
+        }),
+      });
+      try {
+        const list = (await rpc(app, "tools/list")).result.tools as any[];
+        const zones = list.find((t) => t.name === "zones");
+        expect(zones.outputSchema.properties.count.type).toBe("number");
+        expect(zones._meta.ui).toEqual({
+          resourceUri: "ui://sales%20team/pickup.html",
+        });
+        expect(list.find((t) => t.name === "hidden")._meta.ui).toEqual({
+          visibility: ["app"],
+        });
+        expect(
+          list.find((t) => t.name === "hidden")._meta.ui,
+        ).not.toHaveProperty("resourceUri");
+        expect(list.find((t) => t.name === "plain")).toBeUndefined();
+
+        const resources = (await rpc(app, "resources/list")).result.resources;
+        expect(
+          resources.filter(
+            (r: any) => r.uri === "ui://sales%20team/pickup.html",
+          ),
+        ).toHaveLength(1);
+
+        const read = (
+          await rpc(app, "resources/read", {
+            uri: "ui://sales%20team/pickup.html",
+          })
+        ).result.contents[0];
+        expect(read).toMatchObject({
+          uri: "ui://sales%20team/pickup.html",
+          mimeType: "text/html;profile=mcp-app",
+          text: "<html>pickup</html>",
+        });
+        expect(read._meta).toBeUndefined();
+
+        const ok = (
+          await rpc(app, "tools/call", {
+            name: "zones",
+            arguments: { limit: 2 },
+          })
+        ).result;
+        expect(ok.structuredContent).toEqual({ count: 2 });
+        expect(ok.content[0].text).toBe("2 zones");
+
+        const bad = (
+          await rpc(app, "tools/call", { name: "broken", arguments: {} })
+        ).result;
+        expect(bad.isError).toBe(true);
+        expect(bad.content[0].text).toBe(
+          'Tool "broken" returned output that does not match its output schema.',
+        );
+        expect(error.mock.calls.flat().join(" ")).toContain("broken");
+      } finally {
+        await app.close();
+      }
+    });
+
+    it("fails setup for an unknown or invalid view name", async () => {
+      chdirWithMcp({});
+      const view = (name: string) =>
+        tool({
+          description: name,
+          schema: z.object({}),
+          view: name,
+          execute: () => "",
+        });
+      await expect(appWith({ a: view("missing") })).rejects.toThrow(
+        'MCP view "missing" not found',
+      );
+      await expect(appWith({ a: view("../secret") })).rejects.toThrow(
+        "must match",
+      );
+    });
+
+    it("reports a view whose HTML is not built on resources/read", async () => {
+      chdirWithMcp({ "client/mcp/views/pickup.tsx": "export default null;\n" });
+      const app = await appWith({
+        zones: tool({
+          description: "zones",
+          schema: z.object({}),
+          view: "pickup",
+          execute: () => "",
+        }),
+      });
+      try {
+        const { error } = await rpc(app, "resources/read", {
+          uri: "ui://sales%20team/pickup.html",
+        });
+        expect(error.message).toContain("view not built: run the client build");
+      } finally {
+        await app.close();
+      }
+    });
+  });
 });

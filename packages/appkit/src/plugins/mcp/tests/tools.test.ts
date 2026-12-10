@@ -110,6 +110,80 @@ describe("MCP tools", () => {
     expect(mapAnnotations()).toEqual({});
   });
 
+  it("checks output against its schema: structuredContent, text(), a sanitized error and string errors", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const fake = createTestPluginContext({});
+    const wrong: unknown = { count: "many" };
+    const message: unknown =
+      "Invalid arguments for count: fail: expected boolean";
+    const tools = resolveTools(fake.ctx, () => ({
+      count: tool({
+        description: "count",
+        schema: z.object({}),
+        runAs: "app" as const,
+        output: z.object({ count: z.number() }),
+        text: (result) => `${result.count} items`,
+        execute: () => ({ count: 3 }),
+      }),
+      mismatch: tool({
+        description: "mismatch",
+        schema: z.object({}),
+        runAs: "app" as const,
+        output: z.object({ count: z.number() }),
+        execute: () => wrong as { count: number },
+      }),
+      rejected: tool({
+        description: "rejected",
+        schema: z.object({}),
+        runAs: "app" as const,
+        output: z.object({ count: z.number() }),
+        execute: () => message as { count: number },
+      }),
+      json: tool({
+        description: "json",
+        schema: z.object({}),
+        runAs: "app" as const,
+        output: z.object({ count: z.number() }),
+        execute: () => ({ count: 1 }),
+      }),
+      plain: tool({
+        description: "plain",
+        schema: z.object({}),
+        runAs: "app" as const,
+        execute: () => ({ count: 1 }),
+      }),
+    }));
+    const [count, mismatch, rejected, json, plain] = await Promise.all(
+      tools.map((t) =>
+        t.run(createMockRequest(), {}, new AbortController().signal),
+      ),
+    );
+
+    expect(count).toEqual({
+      content: [{ type: "text", text: "3 items" }],
+      structuredContent: { count: 3 },
+    });
+    expect(mismatch).toEqual({
+      isError: true,
+      content: [
+        {
+          type: "text",
+          text: 'Tool "mismatch" returned output that does not match its output schema.',
+        },
+      ],
+    });
+    expect(error.mock.calls.flat().join(" ")).toContain("count");
+    expect(rejected).toEqual({
+      isError: true,
+      content: [{ type: "text", text: message }],
+    });
+    expect(json).toEqual({
+      content: [{ type: "text", text: '{"count":1}' }],
+      structuredContent: { count: 1 },
+    });
+    expect(plain).toEqual({ content: [{ type: "text", text: '{"count":1}' }] });
+  });
+
   it("records user scopes and logs their union and app identity", async () => {
     const info = vi.spyOn(console, "log");
     const warn = vi.spyOn(console, "warn");
