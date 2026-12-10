@@ -1,5 +1,10 @@
 import type { Request } from "express";
-import { SCOPE_BY_TYPE, type ToolAnnotations, type ToolProvider } from "shared";
+import {
+  SCOPE_BY_TYPE,
+  type ToolAnnotations,
+  type ToolProvider,
+  userApiScopeSchema,
+} from "shared";
 
 import {
   getWorkspaceClient,
@@ -26,6 +31,19 @@ const logger = createLogger("mcp");
 const lakebaseReason =
   "Lakebase tools run as the App: no workspace test yet confirms that an Apps-forwarded user token can mint a Lakebase credential (AppKit doesn't map the postgres scope).";
 type Identity = "user" | "app";
+const knownScopes: ReadonlySet<string> = new Set(userApiScopeSchema.options);
+
+/** Scope names from a missing-scope error, limited to real scope names: the rest is exception text. */
+function missingScopes(error: unknown, declared: string[]): string[] {
+  const named = (getRequiredScopes(error) ?? "").split(/[\s,]+/);
+  return [
+    ...new Set(
+      named.filter(
+        (scope) => knownScopes.has(scope) || declared.includes(scope),
+      ),
+    ),
+  ];
+}
 
 interface ServedTool {
   name: string;
@@ -110,14 +128,19 @@ export function resolveTools(
       toolkit: (options = {}) => {
         const { runAs, ...rest } = options;
         const identity = toolkitIdentity(name, runAs);
-        const entries = resolveToolkitFromProvider(name, provider, rest);
-        for (const [key, entry] of Object.entries(entries)) {
+        const entries: Record<string, ToolkitEntry> = {};
+        for (const [key, entry] of Object.entries(
+          resolveToolkitFromProvider(name, provider, rest),
+        )) {
           if (
             rest.only === undefined &&
             (entry.annotations ?? entry.def.annotations)?.effect !== "read"
           )
-            delete entries[key];
-          else identities.set(entry, identity);
+            continue;
+          // Copy: a provider may return a cached record, and identity belongs to this call.
+          const copy = { ...entry };
+          identities.set(copy, identity);
+          entries[key] = copy;
         }
         return entries;
       },
@@ -206,12 +229,12 @@ export function resolveTools(
           return { content: [{ type: "text", text }] };
         } catch (error) {
           logger.error('Tool "%s" failed: %O', name, error);
-          const missing = getRequiredScopes(error);
+          const missing = missingScopes(error, scopes);
           const text =
             error instanceof AuthenticationError
               ? `Tool "${name}" requires a user token. Declare user_api_scopes: ${scopes.join(", ") || "(none specified)"}.`
-              : missing !== undefined
-                ? `Tool "${name}" requires user_api_scopes: ${missing}.`
+              : missing.length
+                ? `Tool "${name}" requires user_api_scopes: ${missing.join(", ")}.`
                 : `Tool "${name}" failed.`;
           return { isError: true, content: [{ type: "text", text }] };
         }
