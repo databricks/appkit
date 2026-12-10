@@ -1,3 +1,5 @@
+import { color as zrColor } from "echarts/core";
+
 import { FALLBACK_UI_TOKENS } from "./constants";
 import type {
   ChartReferenceLine,
@@ -1108,6 +1110,28 @@ function scaleBarHeight(ctx: HeatmapContext): number | undefined {
   return Math.max(20, Math.min(SCALE_BAR_MAX_HEIGHT, room));
 }
 
+/**
+ * Cell labels on a translucent ramp: ECharts picks white or black from the
+ * fill without its alpha, so labels on pale see-through cells were near white
+ * on near white. They use the theme's text color with a halo instead.
+ */
+function translucentRampLabel(
+  colors: string[],
+  ui: ChartUITokens,
+): Record<string, unknown> {
+  const translucent = colors.some((color) => {
+    const rgba = zrColor.parse(color);
+    return rgba !== undefined && rgba[3] < 1;
+  });
+  return translucent
+    ? {
+        color: ui.axisTitle,
+        textBorderColor: ui.tooltipBg,
+        textBorderWidth: 2,
+      }
+    : {};
+}
+
 /** Most cells a heatmap labels by default. */
 const HEATMAP_MAX_LABELLED_CELLS = 100;
 /** Narrowest cell that gets a label, in px. */
@@ -1225,6 +1249,7 @@ export function buildHeatmapOption(
           show: ctx.autoShowLabels ? heatmapLabelsFit(ctx) : ctx.showLabels,
           formatter: (params: { data: [number, number, number] }) =>
             formatHeatmapValue(params.data[2]),
+          ...translucentRampLabel(ctx.colors, ui),
         },
         emphasis: {
           itemStyle: {

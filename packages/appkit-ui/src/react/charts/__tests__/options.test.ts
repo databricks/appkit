@@ -791,6 +791,21 @@ describe("buildHeatmapOption", () => {
     showLabels: false,
   });
 
+  test("labels on a translucent ramp use the theme text color with a halo", () => {
+    const label = (colors: string[]) =>
+      (
+        buildHeatmapOption({ ...createHeatmapContext(), colors }).series as {
+          label: { color?: string; textBorderWidth?: number };
+        }[]
+      )[0].label;
+    expect(label(["#ffffff00", "#cc0000cc"])).toMatchObject({
+      color: TEST_UI.axisTitle,
+      textBorderWidth: 2,
+    });
+    expect(label(["transparent", "#0066cc"]).color).toBe(TEST_UI.axisTitle);
+    expect(label(["#f7fbff", "#08306b"]).color).toBeUndefined();
+  });
+
   test("the color scale fits a short chart", () => {
     const scaleHeight = (chartHeight?: number) =>
       (
