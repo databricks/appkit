@@ -258,6 +258,15 @@ All notable changes to this project will be documented in this file.
 
 # Changelog
 
+# Changelog
+
+## [0.110.0](https://github.com/databricks/appkit/compare/v0.109.0...v0.110.0) (2026-12-10)
+
+### appkit
+
+* **appkit:** add appkit db introspect for apps with existing tables ([#761](https://github.com/databricks/appkit/issues/761)) ([be0c4db](https://github.com/databricks/appkit/commit/be0c4dbae4733192075f43a26d6051d142c89e56))
+
+
 ## [0.109.0](https://github.com/databricks/appkit/compare/v0.108.0...v0.109.0) (2026-12-10)
 
 ### appkit
