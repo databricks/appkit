@@ -18,13 +18,27 @@ import {
 } from "../migrations/paths";
 import type { Schema } from "../schema-builder";
 import { drizzleKitImports } from "./drizzle-exports";
+import { refuseSymlink } from "./files";
 import type { HistoryLock } from "./history-lock";
 
 export const DRIZZLE_KIT_VERSION = "0.31.10";
 
 interface GenerateOptions {
   readonly schema: Schema;
+  readonly tag?: string;
   readonly interactive: boolean;
+  readonly beforeWrite?: (migration: PlannedMigration) => void;
+}
+
+export interface SchemaObject {
+  readonly kind: "table" | "column" | "default" | "constraint" | "type";
+  readonly name: string;
+  readonly member?: string;
+}
+
+export interface PlannedMigration {
+  readonly statements: readonly string[];
+  removes(object: SchemaObject): boolean;
 }
 
 export interface GeneratedMigration {
@@ -54,7 +68,7 @@ export class MigrationRenameAmbiguityError extends Error {
       kind === "column" ? `columns of table "${table}"` : `${kind}s`;
     super(
       `Cannot tell whether ${scope} were renamed: removed ${deleted.join(", ")}; added ${created.join(", ")}. ` +
-        "Run `appkit db migrate` in an interactive terminal to choose between a rename and a drop plus create.",
+        "Run the command in an interactive terminal to choose between a rename and a drop plus create.",
     );
     this.name = "MigrationRenameAmbiguityError";
     this.kind = kind;
@@ -66,12 +80,57 @@ export class MigrationRenameAmbiguityError extends Error {
 
 const BREAKPOINT = "--> statement-breakpoint\n";
 const ORIGIN_ID = "00000000-0000-0000-0000-000000000000";
+const TAG_NAME = /^[a-z0-9_]+$/;
 
 interface Snapshot {
   id: string;
-  tables: Record<string, { columns: Record<string, unknown> }>;
+  /** Keyed "<schema>.<table>", public included. */
+  tables: Record<string, SnapshotTable>;
+  /** Keyed "<schema>.<type>", public included. */
   enums: Record<string, unknown>;
   [key: string]: unknown;
+}
+
+interface SnapshotTable {
+  columns: Record<string, { default?: unknown }>;
+  foreignKeys?: Record<string, unknown>;
+  uniqueConstraints?: Record<string, unknown>;
+  checkConstraints?: Record<string, unknown>;
+  compositePrimaryKeys?: Record<string, unknown>;
+}
+
+function snapshotHas(
+  snapshot: Snapshot,
+  schemaName: string,
+  object: SchemaObject,
+): boolean {
+  const key = `${schemaName}.${object.name}`;
+  if (object.kind === "type") return Object.hasOwn(snapshot.enums, key);
+  const table = Object.hasOwn(snapshot.tables, key)
+    ? snapshot.tables[key]
+    : undefined;
+  if (!table) return false;
+  const member = object.member ?? "";
+  const column = Object.hasOwn(table.columns, member)
+    ? table.columns[member]
+    : undefined;
+  switch (object.kind) {
+    case "table":
+      return true;
+    case "column":
+      return column !== undefined;
+    case "default":
+      return column?.default !== undefined;
+    case "constraint":
+      return [
+        table.foreignKeys,
+        table.uniqueConstraints,
+        table.checkConstraints,
+        table.compositePrimaryKeys,
+      ].some(
+        (constraints) => !!constraints && Object.hasOwn(constraints, member),
+      );
+  }
 }
 
 /** drizzle-kit's empty starting snapshot (its `dryPg`). */
@@ -92,13 +151,15 @@ function originSnapshot(): Snapshot {
   };
 }
 
-function latestSnapshot(folder: string, journal: Journal | null): Snapshot {
-  const last = journal?.entries.at(-1);
-  if (!last) return originSnapshot();
-  const file = snapshotFile(folder, last.idx);
+function snapshotAfter(
+  folder: string,
+  entry: JournalEntry | undefined,
+): Snapshot {
+  if (!entry) return originSnapshot();
+  const file = snapshotFile(folder, entry.idx);
   if (!fs.existsSync(file)) {
     throw new Error(
-      `Missing ${file} for migration ${last.tag}. Restore it from version control; it is the baseline for the next migration.`,
+      `Missing ${file} for migration ${entry.tag}. Restore it from version control; it is the baseline for the next migration.`,
     );
   }
   return readJsonFile<Snapshot>(file);
@@ -337,27 +398,20 @@ export function dataDependentStatements(
   return statementsWhere(MAY_FAIL_ON_EXISTING_ROWS, statements);
 }
 
-export async function generateMigrationFiles(
-  lock: HistoryLock,
-  options: GenerateOptions,
-): Promise<GeneratedMigration | null> {
+async function diffSchema(
+  prev: Snapshot,
+  schema: Schema,
+  interactive: boolean,
+): Promise<{ cur: Snapshot; statements: string[] }> {
   const { generateDrizzleJson, generateMigration } = await loadDrizzleKit();
-  const { folder } = lock;
-
-  const journal = readJournal(folder);
-  const prev = latestSnapshot(folder, journal);
-  const cur = generateDrizzleJson(drizzleKitImports(options.schema), prev.id, [
-    options.schema.$schemaName,
+  const cur = generateDrizzleJson(drizzleKitImports(schema), prev.id, [
+    schema.$schemaName,
   ]) as unknown as Snapshot;
   assertGenerationNames(prev, "the previous snapshot");
   assertGenerationNames(cur, "the current schema");
 
-  if (!options.interactive) {
-    const ambiguity = findRenameAmbiguity(
-      prev,
-      cur,
-      options.schema.$schemaName,
-    );
+  if (!interactive) {
+    const ambiguity = findRenameAmbiguity(prev, cur, schema.$schemaName);
     if (ambiguity) throw ambiguity;
   }
 
@@ -366,12 +420,74 @@ export async function generateMigrationFiles(
     prev as unknown as KitSnapshot,
     cur as unknown as KitSnapshot,
   );
+  return { cur, statements };
+}
+
+export async function generatesPending(
+  folder: string,
+  schema: Schema,
+  tags: readonly string[],
+  interactive: boolean,
+): Promise<boolean> {
+  const entries = readJournal(folder)?.entries ?? [];
+  const first = entries.findIndex((entry) => entry.tag === tags[0]);
+  if (first < 0) return false;
+  const { statements } = await diffSchema(
+    snapshotAfter(folder, entries[first - 1]),
+    schema,
+    interactive,
+  );
+  const normalized = (text: string) => text.replace(/\r\n/g, "\n");
+  const committed = tags.flatMap((tag) =>
+    normalized(fs.readFileSync(migrationFile(folder, tag), "utf-8")).split(
+      BREAKPOINT,
+    ),
+  );
+  return (
+    committed.length === statements.length &&
+    committed.every(
+      (statement, index) =>
+        statement.trim() === normalized(statements[index] ?? "").trim(),
+    )
+  );
+}
+
+export async function generateMigrationFiles(
+  lock: HistoryLock,
+  options: GenerateOptions,
+): Promise<GeneratedMigration | null> {
+  const name = options.tag ?? "migration";
+  if (!TAG_NAME.test(name)) {
+    throw new Error(
+      `Migration tag "${name}" must use lowercase letters, digits and underscores`,
+    );
+  }
+  const { folder } = lock;
+  const meta = metaFolder(folder);
+  const journalPath = journalFile(folder);
+  for (const destination of [folder, meta, journalPath])
+    refuseSymlink(destination);
+
+  const journal = readJournal(folder);
+  const prev = snapshotAfter(folder, journal?.entries.at(-1));
+  const { cur, statements } = await diffSchema(
+    prev,
+    options.schema,
+    options.interactive,
+  );
   if (statements.length === 0) return null;
+  const schemaName = options.schema.$schemaName;
+  options.beforeWrite?.({
+    statements,
+    removes: (object) =>
+      snapshotHas(prev, schemaName, object) &&
+      !snapshotHas(cur, schemaName, object),
+  });
 
   const entries = journal?.entries ?? [];
   const last = entries.at(-1);
   const idx = last ? last.idx + 1 : 0;
-  const tag = `${migrationPrefix(idx)}_migration`;
+  const tag = `${migrationPrefix(idx)}_${name}`;
   const entry: JournalEntry = {
     idx,
     version: "7",
@@ -388,26 +504,53 @@ export async function generateMigrationFiles(
 
   lock.assertHeld();
   const file = migrationFile(folder, tag);
-  const journalPath = journalFile(folder);
+  const snapshot = snapshotFile(folder, idx);
+  refuseSymlink(file);
+  refuseSymlink(snapshot);
   const journalBefore = fs.existsSync(journalPath)
     ? fs.readFileSync(journalPath, "utf-8")
     : null;
-  fs.mkdirSync(metaFolder(folder), { recursive: true });
-  fs.writeFileSync(
-    snapshotFile(folder, idx),
-    JSON.stringify(
-      { ...cur, _meta: { columns: {}, schemas: {}, tables: {} } },
-      null,
-      2,
-    ),
-  );
-  fs.writeFileSync(file, statements.join(BREAKPOINT));
-  await publishJournal(folder, next);
+  const createdFiles: string[] = [];
+  const createdDirs: string[] = [];
+  const writeNew = (destination: string, contents: string) => {
+    const fd = fs.openSync(destination, "wx");
+    createdFiles.push(destination);
+    try {
+      fs.writeFileSync(fd, contents);
+    } finally {
+      fs.closeSync(fd);
+    }
+  };
+  try {
+    for (const dir of [folder, meta]) {
+      if (fs.mkdirSync(dir, { recursive: true }) !== undefined)
+        createdDirs.push(dir);
+    }
+    writeNew(
+      snapshot,
+      JSON.stringify(
+        { ...cur, _meta: { columns: {}, schemas: {}, tables: {} } },
+        null,
+        2,
+      ),
+    );
+    writeNew(file, statements.join(BREAKPOINT));
+    await publishJournal(folder, next);
+  } catch (error) {
+    lock.assertHeld();
+    for (const destination of createdFiles)
+      fs.rmSync(destination, { force: true });
+    for (const dir of createdDirs.reverse()) {
+      if (!fs.readdirSync(dir).length) fs.rmdirSync(dir);
+    }
+    throw error;
+  }
   return { tag, file, statements, journalBefore };
 }
 
 async function publishJournal(folder: string, journal: Journal): Promise<void> {
   const journalPath = journalFile(folder);
+  refuseSymlink(journalPath);
   await writeIfChanged(journalPath, JSON.stringify(journal, null, 2));
 }
 
@@ -419,6 +562,7 @@ async function unpublishJournal(
     fs.rmSync(journalFile(folder), { force: true });
     return;
   }
+  refuseSymlink(journalFile(folder));
   await writeIfChanged(journalFile(folder), journalBefore);
 }
 
