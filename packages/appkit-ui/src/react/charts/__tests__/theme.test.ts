@@ -343,7 +343,7 @@ describe("useThemeColors", () => {
       expect(MockMutationObserver).toHaveBeenCalledWith(expect.any(Function));
       expect(observeSpy).toHaveBeenCalledWith(document.documentElement, {
         attributes: true,
-        attributeFilter: ["class", "data-theme", "data-mode"],
+        attributeFilter: ["class", "data-theme", "data-mode", "style"],
       });
 
       unmount();
@@ -401,7 +401,7 @@ describe("useThemeColors", () => {
     });
 
     test("updates colors when theme attributes change via MutationObserver", () => {
-      let mutationCallback: () => void = () => {};
+      let mutationCallback: (mutations: MutationRecord[]) => void = () => {};
 
       const MockMutationObserver = vi
         .fn()
@@ -433,7 +433,7 @@ describe("useThemeColors", () => {
 
       // Simulate class attribute change (e.g., adding "dark" class)
       act(() => {
-        mutationCallback();
+        mutationCallback([{ attributeName: "class" } as MutationRecord]);
       });
 
       expect(result.current).toEqual(withDefaults("#dark"));
@@ -754,7 +754,7 @@ describe("useChartUITokens", () => {
     });
 
     test("updates tokens when theme attributes change via MutationObserver", () => {
-      let mutationCallback: () => void = () => {};
+      let mutationCallback: (mutations: MutationRecord[]) => void = () => {};
 
       window.MutationObserver = vi.fn().mockImplementation(function (callback) {
         mutationCallback = callback;
@@ -781,7 +781,7 @@ describe("useChartUITokens", () => {
       expect(result.current.axisLabel).toBe("rgb(10, 10, 10)");
 
       act(() => {
-        mutationCallback();
+        mutationCallback([{ attributeName: "class" } as MutationRecord]);
       });
 
       expect(result.current.axisLabel).toBe("rgb(20, 20, 20)");
@@ -1115,5 +1115,53 @@ describe("withThemeFallback", () => {
       "#a",
       "#c",
     ]);
+  });
+});
+
+describe("inline style theme changes", () => {
+  const originalMatchMedia = window.matchMedia;
+  beforeEach(() => {
+    resetThemeCache();
+    window.matchMedia = createMockMatchMedia() as typeof window.matchMedia;
+  });
+  afterEach(() => {
+    document.documentElement.style.removeProperty("--chart-cat-1");
+    window.matchMedia = originalMatchMedia;
+    resetThemeCache();
+  });
+
+  test("setting a chart variable on <html> recolors mounted charts", async () => {
+    document.documentElement.style.setProperty("--chart-cat-1", "#111111");
+    const { result } = renderHook(() => useThemeColors("categorical"));
+    expect(result.current[0]).toBe("#111111");
+
+    act(() => {
+      document.documentElement.style.setProperty("--chart-cat-1", "#ff0000");
+    });
+    await waitFor(() => expect(result.current[0]).toBe("#ff0000"));
+  });
+
+  test("an unrelated style change does not re-read the theme", async () => {
+    const { result } = renderHook(() => useThemeColors("categorical"));
+    const spy = vi.spyOn(window, "getComputedStyle");
+    act(() => {
+      document.documentElement.style.setProperty("--scroll-y", "120px");
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(spy).not.toHaveBeenCalled();
+    expect(result.current[0]).toBe(FALLBACK_COLORS_CATEGORICAL[0]);
+    document.documentElement.style.removeProperty("--scroll-y");
+    spy.mockRestore();
+  });
+
+  test("an unrelated style change keeps the same colors array", async () => {
+    const { result } = renderHook(() => useThemeColors("categorical"));
+    const before = result.current;
+    act(() => {
+      document.documentElement.style.setProperty("overflow", "hidden");
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(result.current).toBe(before);
+    document.documentElement.style.removeProperty("overflow");
   });
 });

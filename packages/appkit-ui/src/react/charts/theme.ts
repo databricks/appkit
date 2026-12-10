@@ -224,16 +224,36 @@ function handleThemeChange(): void {
   for (const notify of [...subscribers]) notify();
 }
 
+/** The `--chart-*` declarations in the root element's inline style. */
+function chartVarsInStyle(): string {
+  const style = document.documentElement.getAttribute("style") ?? "";
+  return style.match(/--chart-[\w-]+\s*:[^;]*/g)?.join(";") ?? "";
+}
+
 function ensureListening(): void {
   if (teardownListeners) return;
 
   const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
   mediaQuery.addEventListener("change", handleThemeChange);
 
-  const observer = new MutationObserver(handleThemeChange);
+  // `style`: theme and brand pickers set the chart variables with
+  // `document.documentElement.style.setProperty`, which charts missed. Other
+  // inline style writes (scroll lock, scroll position vars) are ignored.
+  let chartStyle = chartVarsInStyle();
+  const observer = new MutationObserver((mutations) => {
+    const next = chartVarsInStyle();
+    const chartVarsChanged = next !== chartStyle;
+    chartStyle = next;
+    if (
+      chartVarsChanged ||
+      mutations.some((mutation) => mutation.attributeName !== "style")
+    ) {
+      handleThemeChange();
+    }
+  });
   observer.observe(document.documentElement, {
     attributes: true,
-    attributeFilter: ["class", "data-theme", "data-mode"],
+    attributeFilter: ["class", "data-theme", "data-mode", "style"],
   });
 
   teardownListeners = () => {
@@ -286,6 +306,16 @@ function useThemeChangeEffect(onChange: () => void): void {
 // Hooks
 // ============================================================================
 
+/** Keeps the previous array when the colors are the same, so charts don't rebuild. */
+function keepIfSame<T>(prev: T[] | undefined, next: T[] | undefined) {
+  return prev &&
+    next &&
+    prev.length === next.length &&
+    prev.every((color, i) => color === next[i])
+    ? prev
+    : next;
+}
+
 /**
  * Hook to get theme colors with automatic updates on theme change.
  * Re-resolves CSS variables when color scheme or theme attributes change.
@@ -303,7 +333,7 @@ export function useThemeColors(
 
   // Re-resolve colors when the theme changes.
   const updateColors = useCallback(() => {
-    setColors(getThemeColors(palette));
+    setColors((prev) => keepIfSame(prev, getThemeColors(palette)) ?? prev);
   }, [palette]);
 
   useThemeChangeEffect(updateColors);
@@ -323,7 +353,14 @@ export function useChartUITokens(): ChartUITokens {
 
   // Re-resolve tokens when the theme changes.
   const updateTokens = useCallback(() => {
-    setTokens(getThemeUITokens());
+    setTokens((prev) => {
+      const next = getThemeUITokens();
+      return (Object.keys(next) as (keyof ChartUITokens)[]).every(
+        (key) => prev[key] === next[key],
+      )
+        ? prev
+        : next;
+    });
   }, []);
 
   useThemeChangeEffect(updateTokens);
@@ -374,8 +411,11 @@ export function useResolvedColors(
   }, [key]);
 
   const update = useCallback(() => {
-    setResolved(
-      colorsRef.current ? resolveColors(colorsRef.current) : undefined,
+    setResolved((prev) =>
+      keepIfSame(
+        prev,
+        colorsRef.current ? resolveColors(colorsRef.current) : undefined,
+      ),
     );
   }, []);
   useThemeChangeEffect(update);
