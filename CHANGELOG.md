@@ -256,6 +256,15 @@ All notable changes to this project will be documented in this file.
 
 # Changelog
 
+# Changelog
+
+## [0.109.0](https://github.com/databricks/appkit/compare/v0.108.0...v0.109.0) (2026-12-10)
+
+### appkit
+
+* **appkit:** add appkit db migrate for the database development flow ([#666](https://github.com/databricks/appkit/issues/666)) ([eb54ac4](https://github.com/databricks/appkit/commit/eb54ac44816a063f9819420d06209d2f31655e51))
+
+
 ## [0.108.0](https://github.com/databricks/appkit/compare/v0.107.5...v0.108.0) (2026-12-09)
 
 ### appkit
