@@ -31,14 +31,11 @@ Configure a Lakebase `postgres` resource and its connection environment variable
 as described in [Lakebase configuration](./lakebase.md#environment-variables).
 
 Apps scaffolded with the Database plugin selected include an empty
-`config/database/schema.ts`, so `database()` can start without requiring sample
-tables. Replace the empty declaration with your tables once they exist in
-PostgreSQL. The plugin creates and migrates tables only in a deployed app that
-sets `APPKIT_DB_MIGRATE_ON_START=true`. That app applies the committed migrations
-in `config/database/migrations` at startup, as its service principal. On your
-own branch, `npx appkit db migrate` creates them instead (see
-[Development workflow](#development-workflow)). After any migrations, setup
-checks that every declared table and column exists and fails if one is missing.
+`config/database/schema.ts` in the Postgres schema `app`, and set
+`APPKIT_DB_MIGRATE_ON_START=true` in `app.yaml` so the deployed app applies its
+migrations on start. Run `npx appkit db init` once to point `.env` at a branch of
+your own, declare your tables, then run `npx appkit db migrate` to create them there
+(see [Development workflow](#development-workflow)).
 
 For local development, the PostgreSQL username is resolved from your Databricks
 credentials when `PGUSER` and `DATABRICKS_CLIENT_ID` are absent. An explicitly
@@ -196,6 +193,16 @@ you picked in its prompts, usually the branch the app deploys to, and
 `db init` never changes the project's default branch, a protected branch or a
 branch `databricks.yml` deploys to, and never edits `databricks.yml`.
 
+The development server and `appkit db` both select a working target from `.env`
+when `LAKEBASE_ENDPOINT` names an AppKit dev or session branch. Set `PGHOST`,
+`PGDATABASE` and `PGUSER` in the same file: missing values never come from an
+attached database. The endpoint determines the project, the port defaults to
+5432, and the connection requires certificate-verified TLS (`PGSSLMODE=require`).
+The CLI also uses this rule when `NODE_ENV` is unset. Workspace credentials and
+other settings keep normal shell-over-file precedence. A missing,
+malformed or non-development endpoint does not enable this exception, and
+production processes always keep the platform's values.
+
 :::caution[A new branch copies the branch the app deploys to]
 A new branch forks the branch the default `databricks.yml` target binds, or the
 project's default branch when `init` cannot resolve that target, so it starts
@@ -265,16 +272,6 @@ dev branch has no rows, so they pass there and can fail on the deploy branch.
 Test the migration on a branch that has a copy of the deploy branch's data
 before you deploy, for example a session branch created with
 `npx appkit db init --session --schema migrate`.
-
-The development server and `appkit db` both select a working target from `.env`
-when `LAKEBASE_ENDPOINT` names an AppKit dev or session branch. Set `PGHOST`,
-`PGDATABASE` and `PGUSER` in the same file: missing values never come from an
-attached database. The endpoint determines the project, the port defaults to
-5432, and the connection requires certificate-verified TLS (`PGSSLMODE=require`).
-The CLI also uses this rule when `NODE_ENV` is unset. Workspace credentials and
-other settings keep normal shell-over-file precedence. A missing,
-malformed or non-development endpoint does not enable this exception, and
-production processes always keep the platform's values.
 
 ### Your branch's data
 
@@ -402,8 +399,8 @@ repair the rows, as
 
 When the deployed app starts with `APPKIT_DB_MIGRATE_ON_START=true` in `app.yaml`,
 `database()` applies the committed migrations the deploy branch has not recorded
-yet, before it checks the tables and serves requests. The flag is off by
-default. Set it in the `env` of `app.yaml`:
+yet, before it checks the tables and serves requests. Apps scaffolded with the
+plugin set it; add it to the `env` of an app that predates it:
 
 ```yaml
 env:
