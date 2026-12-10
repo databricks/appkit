@@ -684,6 +684,28 @@ describe.skipIf(!url)("applyPendingMigrations against Postgres", () => {
       });
     });
 
+    test("refuses to record on ambiguous same-timestamp history", async () => {
+      const folder = withTags();
+      await applyPendingMigrations(newPool(), options(folder));
+      await admin.query(
+        `delete from ${q("__drizzle_migrations")} where created_at = 3000`,
+      );
+      await admin.query(
+        `update ${q("__drizzle_migrations")} set hash = 'unmatched'`,
+      );
+      await admin.query(
+        `insert into ${q("__drizzle_migrations")} (hash, created_at) values ('also-unmatched', 1000)`,
+      );
+      const before = await recorded();
+      await expect(
+        markMigrationsApplied(newPool(), options(folder), ["0001_introspect"]),
+      ).rejects.toThrow(/cannot tell which/);
+      await expect(
+        readMigrationDriftUnlocked(newPool(), options(folder)),
+      ).rejects.toThrow(/cannot tell which/);
+      expect(await recorded()).toEqual(before);
+    });
+
     test("records exactly the pending migrations, without running them", async () => {
       await admin.query(`create schema "${schema}"`);
       const folder = withTags();

@@ -855,7 +855,10 @@ interface MigrationDrift {
 
 function driftOf(
   history: ReturnType<typeof reconcileMigrations>,
+  schemaName: string,
 ): MigrationDrift {
+  const ambiguous = history.ambiguous[0];
+  if (ambiguous) throw new MigrationHistoryError(schemaName, { ambiguous });
   return {
     pending: tags(history.pending),
     stranded: tags(history.stranded),
@@ -878,6 +881,7 @@ export async function readMigrationDriftUnlocked(
       committedMigrations(options.migrationsFolder),
       await readRecordedMigrations(client, options.schemaName),
     ),
+    options.schemaName,
   );
 }
 
@@ -933,7 +937,7 @@ export async function markMigrationsApplied(
       files,
       await readRecordedMigrations(client, schemaName),
     );
-    const reason = driftReason(driftOf(history), toRecord);
+    const reason = driftReason(driftOf(history, schemaName), toRecord);
     if (reason) {
       throw new Error(
         `Schema "${schemaName}" changed while this ran (${reason}), so nothing was recorded.`,
