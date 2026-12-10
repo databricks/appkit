@@ -89,6 +89,12 @@ describe("useToolResult", () => {
       }),
     );
     expect(screen.getByTestId("error").textContent).toBe("true");
+
+    // A new call's input clears the previous call's result.
+    act(() => mocks.app.ontoolinput?.({ arguments: { limit: 25 } }));
+    expect(screen.getByTestId("args").textContent).toBe('{"limit":25}');
+    expect(screen.getByTestId("zones").textContent).toBe("none");
+    expect(screen.getByTestId("error").textContent).toBe("false");
   });
 
   test("callTool forwards to callServerTool with arguments", async () => {

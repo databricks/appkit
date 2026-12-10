@@ -50,7 +50,12 @@ export function McpViewProvider({ children }: { children: ReactNode }) {
     // Resizing is done by useAutoResize below.
     autoResize: false,
     onAppCreated: (created) => {
-      created.ontoolinput = (params) => setArgs(params.arguments);
+      // New input starts a new call: drop the previous call's result.
+      created.ontoolinput = (params) => {
+        setArgs(params.arguments);
+        setStructuredContent(undefined);
+        setIsError(false);
+      };
       created.ontoolresult = (params) => {
         setStructuredContent(params.structuredContent);
         setIsError(!!params.isError);
