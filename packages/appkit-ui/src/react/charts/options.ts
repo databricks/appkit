@@ -1335,6 +1335,10 @@ function scatterTooltip(ctx: OptionBuilderContext, xIsTime = false) {
 
 /** Room under a scatter plot's x ticks for the axis name, in px. */
 const SCATTER_X_NAME_BAND = 40;
+/** Gap between a category x axis and its name below upright labels, in px. */
+const X_NAME_GAP = 28;
+/** The same below 45 degree labels. */
+const X_NAME_GAP_ROTATED = 80;
 
 /** Largest |x| from which scatter x ticks are compacted. */
 const SCATTER_COMPACT_X_MIN = 10000;
@@ -1794,6 +1798,10 @@ export function buildCartesianOption(
     ? []
     : ctx.yFields.filter((f) => ctx.seriesConfig?.[f]?.axis === "right");
   const leftFields = ctx.yFields.filter((f) => !rightFields.includes(f));
+  // A right value axis puts its lowest tick where the x axis name sits
+  // ("0Q"): the name goes centred below the axis instead.
+  const xNameBelowForRightAxis =
+    rightFields.length > 0 && !ctx.v3 && !!ctx.xField;
   // A scatter over dates plots them on a time axis, not as epoch numbers.
   const isTimeScatter = isScatter && isTimeSeries;
   // Bars over dates use a category axis of formatted dates: on a time axis
@@ -1863,10 +1871,11 @@ export function buildCartesianOption(
         : "10%",
       // With zoom, room for the slider (and the legend above it).
       bottom: zoom
-        ? ctx.showLegend && hasMultipleSeries
-          ? ZOOM_SLIDER_SIZE + 52
-          : ZOOM_SLIDER_SIZE + 20
-        : ctx.v3 && isScatter && ctx.xField
+        ? (ctx.showLegend && hasMultipleSeries
+            ? ZOOM_SLIDER_SIZE + 52
+            : ZOOM_SLIDER_SIZE + 20) +
+          (xNameBelowForRightAxis ? SCATTER_X_NAME_BAND : 0)
+        : (ctx.v3 && isScatter && ctx.xField) || xNameBelowForRightAxis
           ? // The x axis name sits between the ticks and the legend row.
             (ctx.showLegend && hasMultipleSeries ? LEGEND_BAND : 0) +
             SCATTER_X_NAME_BAND
@@ -1915,6 +1924,23 @@ export function buildCartesianOption(
           }
         : {}),
       ...axisName(ctx, isScatter, "x", ctx.xField),
+      ...(xNameBelowForRightAxis
+        ? {
+            nameLocation: "middle",
+            // Below the labels: 45 degree labels are about 72 px tall.
+            nameGap:
+              !isTimeAxis &&
+              !isTimeScatter &&
+              !isScatter &&
+              !isValueX &&
+              (isTimeBar
+                ? dateBarXAxisLabel(ctx, ctx.xData.length)
+                : categoryXAxisLabel(ctx, ctx.xData.length, 10)
+              ).rotate === 45
+                ? X_NAME_GAP_ROTATED
+                : X_NAME_GAP,
+          }
+        : {}),
       ...mergeAxisLabel(
         ui,
         isTimeAxis || isTimeScatter

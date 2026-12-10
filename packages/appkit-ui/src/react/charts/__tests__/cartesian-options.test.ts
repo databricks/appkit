@@ -506,6 +506,67 @@ describe("combo charts and a second y axis", () => {
     });
   });
 
+  test("with a right axis the x axis name sits below the axis", () => {
+    const base = {
+      xField: "quarter",
+      yFields: ["revenue", "margin_pct"],
+      yDataMap: { revenue: [100, 200, 300], margin_pct: [10, 12, 9] },
+    };
+    const combo = cartesian({
+      ...base,
+      seriesConfig: { margin_pct: { type: "line", axis: "right" } },
+    }) as unknown as { xAxis: Record<string, unknown> };
+    expect(combo.xAxis).toMatchObject({
+      name: "Quarter",
+      nameLocation: "middle",
+    });
+    const plain = cartesian(base) as unknown as {
+      xAxis: Record<string, unknown>;
+    };
+    expect(plain.xAxis.nameLocation).toBeUndefined();
+  });
+
+  test("the right-axis x name clears rotated labels and the zoom slider", () => {
+    const quarters = Array.from({ length: 30 }, (_, i) => `Q${i}`);
+    const base = {
+      xField: "quarter",
+      xData: quarters,
+      yFields: ["revenue", "margin_pct"],
+      yDataMap: {
+        revenue: quarters.map(() => 1),
+        margin_pct: quarters.map(() => 2),
+      },
+      seriesConfig: {
+        margin_pct: { type: "line" as const, axis: "right" as const },
+      },
+    };
+    type Option = {
+      xAxis: { nameGap: number };
+      grid: { bottom: number };
+    };
+    const upright = cartesian({
+      ...base,
+      chartWidth: 2000,
+    }) as unknown as Option;
+    const rotated = cartesian({
+      ...base,
+      chartWidth: 400,
+    }) as unknown as Option;
+    expect(rotated.xAxis.nameGap).toBeGreaterThan(upright.xAxis.nameGap);
+    const zoomed = cartesian({
+      ...base,
+      chartWidth: 2000,
+      zoom: true,
+    }) as unknown as Option;
+    const zoomedPlain = cartesian({
+      ...base,
+      seriesConfig: undefined,
+      chartWidth: 2000,
+      zoom: true,
+    }) as unknown as Option;
+    expect(zoomed.grid.bottom).toBeGreaterThan(zoomedPlain.grid.bottom);
+  });
+
   test("without series config there is one value axis", () => {
     const option = cartesian() as unknown as { yAxis: unknown };
     expect(Array.isArray(option.yAxis)).toBe(false);
