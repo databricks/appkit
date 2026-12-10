@@ -1300,6 +1300,23 @@ describe("applySelectionEmphasis", () => {
       expect(data[0].itemStyle?.opacity).toBe(0.3);
       expect(data[2].itemStyle?.opacity).toBe(1);
     });
+
+    test("labels of dimmed slices stay opaque", () => {
+      const ctx = createBaseContext({
+        xData: ["EMEA", "APAC", "AMER"],
+        yDataMap: { value: [10, 20, 30] },
+        yFields: ["value"],
+      });
+      const built = buildPieOption(ctx, "pie", 0, true, "inside");
+      const out = asOption(applySelectionEmphasis(built, "AMER"));
+      const data = out.series[0].data as Array<{
+        label?: { opacity?: number };
+        labelLine?: { lineStyle?: { opacity?: number } };
+      }>;
+      expect(data[0].label?.opacity).toBe(1);
+      expect(data[0].labelLine?.lineStyle?.opacity).toBe(1);
+      expect(data[2].label).toBeUndefined();
+    });
   });
 
   describe("non-categorical series are passed through untouched", () => {

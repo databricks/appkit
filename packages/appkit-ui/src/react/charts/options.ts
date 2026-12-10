@@ -2439,7 +2439,23 @@ function emphasizeSeries(
     const name = nameAt(datum, index);
     if (name === undefined) return datum;
     const opacity = selected.has(name) ? selectedOpacity : dimmedOpacity;
-    return withDatumOpacity(datum, opacity);
+    const dimmed = withDatumOpacity(datum, opacity);
+    // A pie label takes its slice's opacity, which left the dimmed slices'
+    // labels as grey smudges: they stay opaque, only the slice dims.
+    if (s.type !== "pie" || opacity === 1 || !isPlainObject(dimmed)) {
+      return dimmed;
+    }
+    const d = dimmed;
+    const label = isPlainObject(d.label) ? d.label : {};
+    const labelLine = isPlainObject(d.labelLine) ? d.labelLine : {};
+    const lineStyle = isPlainObject(labelLine.lineStyle)
+      ? labelLine.lineStyle
+      : {};
+    return {
+      ...d,
+      label: { ...label, opacity: 1 },
+      labelLine: { ...labelLine, lineStyle: { ...lineStyle, opacity: 1 } },
+    };
   });
 
   return { ...s, data };
