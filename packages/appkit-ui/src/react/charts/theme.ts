@@ -386,8 +386,8 @@ export function useResolvedColors(
 /**
  * Custom colors with gaps filled from the theme. An empty `colors` array drew
  * nothing (`colors[i % 0]`), and an invalid entry drew no series or reused the
- * last color. Series and slices take the theme color for an invalid slot; a
- * heatmap ramp drops the invalid stops.
+ * last color. Series and slices take the theme color for an invalid or
+ * missing slot; a heatmap ramp drops the invalid stops.
  */
 export function withThemeFallback(
   custom: (string | undefined)[] | undefined,
@@ -398,7 +398,11 @@ export function withThemeFallback(
   const valid = custom.filter((color) => color !== undefined);
   if (valid.length === 0) return theme;
   if (ramp) return valid;
-  return custom.map((color, i) => color ?? theme[i % theme.length]);
+  const colors = custom.map((color, i) => color ?? theme[i % theme.length]);
+  // Fewer colors than the theme has: the rest come from the theme, so a
+  // single custom color no longer paints every series the same.
+  for (let i = colors.length; i < theme.length; i++) colors.push(theme[i]);
+  return colors;
 }
 
 /**

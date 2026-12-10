@@ -1101,6 +1101,15 @@ describe("withThemeFallback", () => {
     ]);
   });
 
+  test("fewer colors than the theme are padded with the theme's", () => {
+    expect(withThemeFallback(["#a"], theme, false)).toEqual([
+      "#a",
+      "#t2",
+      "#t3",
+    ]);
+    expect(withThemeFallback(["#a"], theme, true)).toEqual(["#a"]);
+  });
+
   test("a ramp drops its invalid stops", () => {
     expect(withThemeFallback(["#a", undefined, "#c"], theme, true)).toEqual([
       "#a",

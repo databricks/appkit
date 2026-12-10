@@ -119,6 +119,7 @@ export interface ChartBaseProps {
    * ECharts can't parse are converted to `rgba()` in the browser. An empty
    * array uses the theme palette; an invalid or unresolved entry takes the
    * theme color for its slot (a heatmap drops it), with a console warning.
+   * Series past the end of a short array take the theme's colors.
    */
   colors?: string[];
   /**
