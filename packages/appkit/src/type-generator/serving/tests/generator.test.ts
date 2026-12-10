@@ -107,9 +107,6 @@ describe("generateServingTypes", () => {
     delete process.env.TEST_SERVING_ENDPOINT;
     delete process.env.DATABRICKS_SERVING_ENDPOINT_NAME;
     vi.restoreAllMocks();
-    // vitest 4's restoreAllMocks no longer clears vi.fn() history; without
-    // this, call counts accumulate across tests in this file.
-    vi.clearAllMocks();
   });
 
   test("generates .d.ts with module augmentation for a chat endpoint", async () => {

@@ -6,8 +6,10 @@ packages:
   - "apps/scratch/*"
   - "docs"
 # Match CI's npm registry, which rejects versions published less than 7 days
-# ago (minutes).
+# ago (minutes). Our own scope is exempt, as in tools/publish-template-tag.ts.
 minimumReleaseAge: 10080
+minimumReleaseAgeExclude:
+  - '@databricks/*'
 overrides:
   conventional-changelog-conventionalcommits: 9.1.0
   '@opentelemetry/core@<2.8.0': 2.8.0

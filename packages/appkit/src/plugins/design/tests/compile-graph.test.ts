@@ -61,7 +61,6 @@ describe("compileGraph on a real Vite server", () => {
     expect(error).toMatch(/Bad\.tsx/);
     // Parser wording differs: oxc says "Unexpected", esbuild (standard Vite) "Expected".
     expect(error).toMatch(/Unexpected|Expected/);
-    expect(error).toMatch(/Bad\.tsx/);
   });
 
   test("an unresolvable import in an imported module is reported", async () => {

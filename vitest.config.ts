@@ -9,6 +9,10 @@ import { defineConfig } from "vitest/config";
 // out on module transforms rather than on the code under test.
 const slowImportTimeouts = { testTimeout: 30_000, hookTimeout: 30_000 };
 
+// vitest 4 `restoreAllMocks` no longer clears `vi.fn()` call history; clear it
+// before every test. Inline projects do not inherit root `test` options.
+const clearMocks = { clearMocks: true };
+
 export default defineConfig({
   test: {
     globals: true,
@@ -30,6 +34,7 @@ export default defineConfig({
       {
         plugins: [tsconfigPaths()],
         test: {
+          ...clearMocks,
           name: "playground",
           root: "./apps/dev-playground",
           environment: "node",
@@ -40,6 +45,7 @@ export default defineConfig({
       },
       {
         test: {
+          ...clearMocks,
           name: "tools",
           root: "./tools",
           environment: "node",
@@ -54,6 +60,7 @@ export default defineConfig({
           },
         },
         test: {
+          ...clearMocks,
           name: "appkit-ui",
           root: "./packages/appkit-ui",
           environment: "jsdom",
@@ -71,6 +78,7 @@ export default defineConfig({
           },
         },
         test: {
+          ...clearMocks,
           name: "appkit",
           root: "./packages/appkit",
           environment: "node",
@@ -80,6 +88,7 @@ export default defineConfig({
       {
         plugins: [tsconfigPaths()],
         test: {
+          ...clearMocks,
           name: "lakebase",
           root: "./packages/lakebase",
           environment: "node",
@@ -88,6 +97,7 @@ export default defineConfig({
       {
         plugins: [tsconfigPaths()],
         test: {
+          ...clearMocks,
           name: "shared",
           root: "./packages/shared",
           environment: "node",
@@ -96,6 +106,7 @@ export default defineConfig({
       {
         plugins: [tsconfigPaths()],
         test: {
+          ...clearMocks,
           name: "dev-playground",
           root: "./apps/dev-playground",
           environment: "node",

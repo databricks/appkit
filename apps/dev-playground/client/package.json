@@ -46,6 +46,7 @@
     "vite": "8.4.1"
   },
   "overrides": {
-    "@babel/core": "7.29.16"
+    "@babel/core": "7.29.16",
+    "vite": "8.4.1"
   }
 }

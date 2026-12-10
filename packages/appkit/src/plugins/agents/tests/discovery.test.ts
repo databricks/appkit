@@ -40,9 +40,9 @@ type ExportsApi = {
 };
 
 // Discovery scans `<cwd>/server/agents`, so each test runs in a fresh temp cwd.
-// Code fixtures are symlinked in (not copied) so their `.ts` files resolve their
-// relative imports from the committed location; markdown-only cases pass no
-// fixture (an absent server/agents = empty discovery).
+// Code fixtures are copied in and import the core through the `@/` alias (set
+// in vitest.config.ts), so they resolve from any directory; markdown-only cases
+// pass no fixture (an absent server/agents = empty discovery).
 describe("AgentsPlugin agent discovery", () => {
   let restoreCwd: (() => void) | undefined;
 
