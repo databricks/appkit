@@ -22,8 +22,10 @@
  *   --run              Install, build with prebuild, and check HTTP startup.
  *   --all-plugins      Keep every plugin's code, with the server that registers every plugin.
  *                      With --run, install, then typecheck and lint instead of building.
+ *   --local-sdk        Use locally packed SDKs for the pnpm all-plugins run.
  */
 
+import { execFileSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
@@ -33,7 +35,7 @@ import {
   rmSync,
   readdirSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import {
@@ -50,6 +52,7 @@ const { values } = parseArgs({
     "package-manager": { type: "string", default: "pnpm", short: "p" },
     run: { type: "boolean", default: false },
     "all-plugins": { type: "boolean", default: false },
+    "local-sdk": { type: "boolean", default: false },
   },
   strict: true,
 });
@@ -66,6 +69,14 @@ if (packageManager !== "npm" && packageManager !== "pnpm") {
 if (!SCRATCH_DIR.startsWith(`${join(ROOT, ".smoke-test")}/`)) {
   throw new Error("Smoke output must be a subdirectory of .smoke-test");
 }
+if (
+  values["local-sdk"] &&
+  (!values.run || !values["all-plugins"] || packageManager !== "pnpm")
+) {
+  throw new Error(
+    "--local-sdk requires --run --all-plugins --package-manager pnpm",
+  );
+}
 
 // Clean up any prior run
 if (existsSync(SCRATCH_DIR)) {
@@ -73,10 +84,22 @@ if (existsSync(SCRATCH_DIR)) {
 }
 mkdirSync(SCRATCH_DIR, { recursive: true });
 
-// Copy the template
-const templateSrc = join(ROOT, "template");
-cpSync(templateSrc, SCRATCH_DIR, { recursive: true });
-console.log(`✓ Copied template → ${outputDir}`);
+if (values["local-sdk"]) {
+  execFileSync(
+    process.execPath,
+    [
+      "--import",
+      "tsx",
+      "tools/prepare-template-artifact.ts",
+      "--output-dir",
+      relative(ROOT, SCRATCH_DIR),
+    ],
+    { cwd: ROOT, stdio: "inherit" },
+  );
+} else {
+  cpSync(join(ROOT, "template"), SCRATCH_DIR, { recursive: true });
+  console.log(`✓ Copied template → ${outputDir}`);
+}
 
 selectSmokePackageManager(SCRATCH_DIR, packageManager);
 
@@ -264,10 +287,15 @@ console.log(
 );
 console.log(`\nTemplate scaffolded to ${SCRATCH_DIR}`);
 if (values.run) {
-  await (values["all-plugins"] ? checkAllPluginsTemplate : runTemplateSmoke)(
-    SCRATCH_DIR,
-    packageManager,
-  );
+  if (values["all-plugins"]) {
+    await checkAllPluginsTemplate(
+      SCRATCH_DIR,
+      packageManager,
+      values["local-sdk"],
+    );
+  } else {
+    await runTemplateSmoke(SCRATCH_DIR, packageManager);
+  }
 } else if (packageManager === "pnpm") {
   console.log("Next step: pnpm install --frozen-lockfile in that directory");
 } else if (packageManager === "npm") {
