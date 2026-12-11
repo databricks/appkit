@@ -1,6 +1,8 @@
-import DOMPurify from "dompurify";
-import { marked } from "marked";
-import { useMemo } from "react";
+import Markdown from "react-markdown";
+import rehypeRaw from "rehype-raw";
+import rehypeSanitize from "rehype-sanitize";
+import remarkBreaks from "remark-breaks";
+import remarkGfm from "remark-gfm";
 
 import { cn } from "../lib/utils";
 import { Avatar, AvatarFallback } from "../ui/avatar";
@@ -8,12 +10,9 @@ import { Card } from "../ui/card";
 import { GenieQueryVisualization } from "./genie-query-visualization";
 import type { GenieAttachmentResponse, GenieMessageItem } from "./types";
 
-/**
- * Using `marked` instead of `react-markdown` because `react-markdown` depends on
- * `micromark-util-symbol` which has broken ESM exports with `rolldown-vite`.
- * Output is sanitized with DOMPurify before being passed to `dangerouslySetInnerHTML`.
- */
-marked.setOptions({ breaks: true, gfm: true });
+const remarkPlugins = [remarkGfm, remarkBreaks];
+// Raw HTML in answers is rendered, but rehype-sanitize must run after rehype-raw to strip anything unsafe.
+const rehypePlugins = [rehypeRaw, rehypeSanitize];
 
 const markdownStyles = cn(
   "text-sm break-words",
@@ -83,13 +82,6 @@ export function GenieChatMessage({
   const unmatchedVisualizations = visualizations.filter(
     (viz) => !queryById.has(viz.queryAttachmentId),
   );
-  const html = useMemo(
-    () =>
-      message.content
-        ? DOMPurify.sanitize(marked.parse(message.content) as string)
-        : "",
-    [message.content],
-  );
 
   return (
     <div
@@ -135,11 +127,15 @@ export function GenieChatMessage({
             </details>
           )}
 
-          {html && (
-            <div
-              className={markdownStyles}
-              dangerouslySetInnerHTML={{ __html: html }}
-            />
+          {message.content && (
+            <div className={markdownStyles}>
+              <Markdown
+                remarkPlugins={remarkPlugins}
+                rehypePlugins={rehypePlugins}
+              >
+                {message.content}
+              </Markdown>
+            </div>
           )}
 
           {message.error && (
