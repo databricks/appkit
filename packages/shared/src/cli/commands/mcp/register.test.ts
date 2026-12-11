@@ -109,8 +109,18 @@ describe("appkit mcp", () => {
     });
   });
 
-  it("does not update a service whose current config can't be read", async () => {
-    for (const out of ["{", "", "{}", '{"config":null}']) {
+  it("does not update a service whose current config or etag can't be read", async () => {
+    const bad = [
+      "{",
+      "",
+      "{}",
+      '{"etag":"e","config":null}',
+      '{"etag":"e","config":[]}',
+      '{"etag":"e","config":{"rate_limits":[]}}', // no source: a partial read
+      '{"config":{"source_app":{"name":"a"}}}', // no etag: the update can't be guarded
+      '{"etag":"","config":{"source_app":{"name":"a"}}}',
+    ];
+    for (const out of bad) {
       calls.length = 0;
       respond = (args) => (args[1] === "get" ? ok(out) : ok());
       await run("register", FQN, "--app", "my-app");
@@ -118,10 +128,12 @@ describe("appkit mcp", () => {
       expect(api("post")).toHaveLength(0);
     }
     expect(errLog.mock.calls[0][0]).toContain("Could not parse");
-    expect(errLog.mock.calls[1][0]).toContain(
-      `Could not read the current config of MCP Service ${FQN}`,
-    );
-    expect(errLog).toHaveBeenCalledTimes(4);
+    for (const [msg] of errLog.mock.calls.slice(1)) {
+      expect(msg).toContain(
+        `Could not read the current config and etag of MCP Service ${FQN}`,
+      );
+    }
+    expect(errLog).toHaveBeenCalledTimes(bad.length);
     expect(process.exitCode).toBe(1);
   });
 
@@ -161,22 +173,22 @@ describe("appkit mcp", () => {
     );
     const patches = api("patch");
     expect(patches).toHaveLength(6);
-    expect(patches[0][2]).toBe(
-      `/api/2.1/unity-catalog/permissions/mcp_service/${FQN}`,
-    );
-    expect(body(patches[0])).toEqual({
-      changes: [{ principal: "a@x.com", add: ["EXECUTE"] }],
-    });
-    expect(patches[1][2]).toBe("/api/2.0/permissions/apps/my-app");
-    expect(body(patches[1]).access_control_list[0]).toEqual({
+    expect(patches[0][2]).toBe("/api/2.0/permissions/apps/my-app");
+    expect(body(patches[0]).access_control_list[0]).toEqual({
       user_name: "a@x.com",
       permission_level: "CAN_USE",
     });
-    expect(body(patches[3]).access_control_list[0]).toEqual({
+    expect(patches[1][2]).toBe(
+      `/api/2.1/unity-catalog/permissions/mcp_service/${FQN}`,
+    );
+    expect(body(patches[1])).toEqual({
+      changes: [{ principal: "a@x.com", add: ["EXECUTE"] }],
+    });
+    expect(body(patches[2]).access_control_list[0]).toEqual({
       group_name: "analysts",
       permission_level: "CAN_USE",
     });
-    expect(body(patches[5]).access_control_list[0]).toEqual({
+    expect(body(patches[4]).access_control_list[0]).toEqual({
       service_principal_name: "11111111-2222-3333-4444-555555555555",
       permission_level: "CAN_USE",
     });
@@ -215,6 +227,39 @@ describe("appkit mcp", () => {
       api("patch").filter((c) => c[2].includes("/mcp_service/")),
     ).toHaveLength(2);
     expect(errLog).not.toHaveBeenCalled();
+
+    // The ACL is read again just before each principal's patch, so a promotion
+    // that lands after an earlier principal's grant is seen and kept.
+    calls.length = 0;
+    let reads = 0;
+    respond = (args) =>
+      args[1] === "get" && args[2].startsWith(APP_PERMS)
+        ? appAcl(
+            ++reads === 1
+              ? []
+              : [
+                  {
+                    user_name: "boss@x.com",
+                    all_permissions: [{ permission_level: "CAN_MANAGE" }],
+                  },
+                ],
+          )
+        : base(args);
+    await run(
+      "register",
+      FQN,
+      "--app",
+      "my-app",
+      "--grant",
+      "a@x.com",
+      "--grant",
+      "boss@x.com",
+    );
+    expect(reads).toBe(2);
+    const later = api("patch").filter((c) => c[2].startsWith(APP_PERMS));
+    expect(later.map((c) => body(c).access_control_list[0].user_name)).toEqual([
+      "a@x.com",
+    ]);
 
     calls.length = 0;
     respond = withAppPerms(ok("{}"));

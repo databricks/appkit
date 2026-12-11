@@ -53,6 +53,9 @@ export function principalField(principal: string): string {
   return "group_name";
 }
 
+const isObject = (v: unknown): v is Record<string, any> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
 const FLAG_OFF =
   /enableMcpAppSource|unknown field.*source_app|source_app.*(not (enabled|supported)|unknown field)|(feature|app source).*not (enabled|supported)/i;
 const NOT_FOUND = /404|NOT_FOUND|does not exist|not found/i;
@@ -88,10 +91,17 @@ export const mcpRegisterCommand = new Command("register")
 
       const existing = await databricksApi("get", url, { profile }).then(
         (svc) => {
-          // Fail closed: updating without the current config would clear its selectors and rate limits.
-          if (typeof svc?.config !== "object" || svc.config === null) {
+          // Fail closed: a replacement built from a partial read would clear selectors and
+          // rate limits, and one without an etag could overwrite a concurrent change.
+          const c = svc?.config;
+          if (
+            !isObject(c) ||
+            !(isObject(c.source_app) || isObject(c.source_connection)) ||
+            typeof svc.etag !== "string" ||
+            !svc.etag
+          ) {
             throw new Error(
-              `Could not read the current config of MCP Service ${fqn}; it was not changed.`,
+              `Could not read the current config and etag of MCP Service ${fqn}; it was not changed.`,
             );
           }
           return svc;
@@ -116,14 +126,11 @@ export const mcpRegisterCommand = new Command("register")
             ...(rate_limits !== undefined && { rate_limits }),
           };
           // The etag makes the server reject the update if the service changed since the GET.
-          const etag =
-            typeof existing.etag === "string"
-              ? `&etag=${encodeURIComponent(existing.etag)}`
-              : "";
-          await databricksApi("patch", `${url}?update_mask=config${etag}`, {
-            body: { config: merged },
-            profile,
-          });
+          await databricksApi(
+            "patch",
+            `${url}?update_mask=config&etag=${encodeURIComponent(existing.etag)}`,
+            { body: { config: merged }, profile },
+          );
         } else {
           // parent and mcp_service_id are query params; the body is the service itself.
           await databricksApi(
@@ -145,16 +152,34 @@ export const mcpRegisterCommand = new Command("register")
       );
 
       const appPermsPath = `/api/2.0/permissions/apps/${app}`;
-      let appAcl: any[] = [];
-      if (opts.grant.length > 0) {
+      for (const principal of opts.grant) {
+        const field = principalField(principal);
+        // A CAN_USE patch would replace a direct CAN_MANAGE, and a manager can already use the app.
+        // shortcut: the Permissions API has no etag or conditional update, so a promotion to
+        // CAN_MANAGE between this read and the patch right after it is still overwritten;
+        // read just before each patch to keep that window to one call, until the API offers one.
         const perms = await databricksApi("get", appPermsPath, { profile });
         // Fail closed: without the current ACL a CAN_USE patch could downgrade a manager.
         if (!Array.isArray(perms?.access_control_list)) {
           throw new Error(`Could not read the permissions of app ${app}.`);
         }
-        appAcl = perms.access_control_list;
-      }
-      for (const principal of opts.grant) {
+        const manages = perms.access_control_list.some(
+          (e: any) =>
+            String(e?.[field]).toLowerCase() === principal.toLowerCase() &&
+            e.all_permissions?.some(
+              (p: any) => p?.permission_level === "CAN_MANAGE",
+            ),
+        );
+        if (!manages) {
+          await databricksApi("patch", appPermsPath, {
+            body: {
+              access_control_list: [
+                { [field]: principal, permission_level: "CAN_USE" },
+              ],
+            },
+            profile,
+          });
+        }
         await databricksApi(
           "patch",
           `/api/2.1/unity-catalog/permissions/mcp_service/${encodeFqn(fqn)}`,
@@ -163,31 +188,10 @@ export const mcpRegisterCommand = new Command("register")
             profile,
           },
         );
-        const field = principalField(principal);
-        // A CAN_USE patch would replace a direct CAN_MANAGE, and a manager can already use the app.
-        const manages = appAcl.some(
-          (e) =>
-            String(e?.[field]).toLowerCase() === principal.toLowerCase() &&
-            e.all_permissions?.some(
-              (p: any) => p?.permission_level === "CAN_MANAGE",
-            ),
-        );
-        if (manages) {
-          console.log(
-            `Granted EXECUTE on ${fqn} to ${principal}; it already has CAN_MANAGE on app ${app}.`,
-          );
-          continue;
-        }
-        await databricksApi("patch", appPermsPath, {
-          body: {
-            access_control_list: [
-              { [field]: principal, permission_level: "CAN_USE" },
-            ],
-          },
-          profile,
-        });
         console.log(
-          `Granted EXECUTE on ${fqn} and CAN_USE on app ${app} to ${principal}.`,
+          manages
+            ? `Granted EXECUTE on ${fqn} to ${principal}; it already has CAN_MANAGE on app ${app}.`
+            : `Granted EXECUTE on ${fqn} and CAN_USE on app ${app} to ${principal}.`,
         );
       }
 
