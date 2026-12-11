@@ -406,6 +406,11 @@ const typedocSidebar: SidebarsConfig = {
         },
         {
           type: "doc",
+          id: "api/appkit/Interface.McpPluginConfig",
+          label: "McpPluginConfig"
+        },
+        {
+          type: "doc",
           id: "api/appkit/Interface.Message",
           label: "Message"
         },
@@ -1255,6 +1260,11 @@ const typedocSidebar: SidebarsConfig = {
           type: "doc",
           id: "api/appkit/Function.matches",
           label: "matches"
+        },
+        {
+          type: "doc",
+          id: "api/appkit/Function.mcp",
+          label: "mcp"
         },
         {
           type: "doc",

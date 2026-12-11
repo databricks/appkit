@@ -1,0 +1,432 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+
+import {
+  getCallerContext,
+  runInCallerContext,
+} from "../../../context/execution-context";
+import { tool } from "../../../core/agent/tools/tool";
+import { createMockRequest, fakeUserContext } from "../../../testing/fixtures";
+import { createMockWorkspaceClient } from "../../../testing/mock-workspace-client";
+import { createTestPluginContext } from "../../../testing/test-plugin-context";
+import { checkScopes, mapAnnotations, resolveTools } from "../tools";
+
+afterEach(() => vi.restoreAllMocks());
+
+describe("MCP tools", () => {
+  it("keeps toolkit keys, filters unknown and mutating effects unless only names them", () => {
+    const fake = createTestPluginContext({
+      sample: { read: "", write: "", update: "", delete: "", unknown: "" },
+    });
+    const defs = fake.providers.get("sample")?.tools ?? [];
+    for (const [i, effect] of (
+      ["read", "write", "update", "destructive"] as const
+    ).entries())
+      defs[i].annotations = { effect };
+    const tools = resolveTools(fake.ctx, (plugins) => ({
+      ...plugins.sample.toolkit(),
+      ...plugins.sample.toolkit({
+        only: ["write", "update", "delete", "unknown"],
+        prefix: "chosen.",
+      }),
+      local: tool({
+        description: "local",
+        schema: z.object({}),
+        execute: () => "ok",
+      }),
+    }));
+    expect(tools.map((t) => t.name)).toEqual([
+      "sample.read",
+      "chosen.write",
+      "chosen.update",
+      "chosen.delete",
+      "chosen.unknown",
+      "local",
+    ]);
+  });
+
+  it("maps effects, legacy hints and idempotency", () => {
+    expect(mapAnnotations({ effect: "read", idempotent: true })).toEqual({
+      readOnlyHint: true,
+      idempotentHint: true,
+    });
+    expect(mapAnnotations({ effect: "write" })).toEqual({
+      readOnlyHint: false,
+      destructiveHint: false,
+    });
+    expect(mapAnnotations({ effect: "update" })).toEqual({
+      readOnlyHint: false,
+      destructiveHint: false,
+    });
+    expect(mapAnnotations({ effect: "destructive" })).toEqual({
+      readOnlyHint: false,
+      destructiveHint: true,
+    });
+    expect(
+      mapAnnotations({ readOnly: false, destructive: true, idempotent: false }),
+    ).toEqual({
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
+    });
+    expect(mapAnnotations()).toEqual({});
+  });
+
+  it("records user scopes and logs their union and app identity", async () => {
+    const info = vi.spyOn(console, "log");
+    const warn = vi.spyOn(console, "warn");
+    const fake = createTestPluginContext({});
+    const tools = resolveTools(fake.ctx, () => ({
+      a: tool({
+        description: "a",
+        schema: z.object({}),
+        scopes: ["sql", "genie"],
+        execute: () => "",
+      }),
+      b: tool({
+        description: "b",
+        schema: z.object({}),
+        scopes: ["sql"],
+        runAs: "app",
+        execute: () => "",
+      }),
+    }));
+    await checkScopes(tools);
+    expect(tools.map((t) => t.scopes)).toEqual([["sql", "genie"], []]);
+    expect(info.mock.calls.flat().join(" ")).toContain(
+      'Tool "a": runAs=user scopes=sql, genie',
+    );
+    expect(info.mock.calls.flat().join(" ")).toContain(
+      'Tool "b": runAs=app scopes=(none)',
+    );
+    expect(info.mock.calls.flat().join(" ")).toContain(
+      "Required user_api_scopes: sql, genie",
+    );
+    expect(warn.mock.calls.flat().join(" ")).toContain(
+      "runs as the App service principal",
+    );
+  });
+
+  it("uses the provider toolkit and derives manifest and resource scopes", () => {
+    const fake = createTestPluginContext({ reports: { read: "ok" } });
+    const provider = fake.ctx.getToolProviders()[0].provider;
+    Object.defineProperty(provider, "constructor", {
+      value: {
+        manifest: {
+          scopes: ["genie"],
+          resources: {
+            required: [{ type: "volume", fields: {} }],
+            optional: [
+              {
+                type: "sql_warehouse",
+                fields: { id: { env: "MCP_TEST_WAREHOUSE_ID" } },
+              },
+            ],
+          },
+        },
+      },
+    });
+    const def = fake.providers.get("reports")?.tools[0];
+    if (!def) throw new Error("Missing definition");
+    def.annotations = { effect: "read" };
+    const ownToolkit = vi.fn(() => ({
+      renamed: {
+        __toolkitRef: true as const,
+        pluginName: "reports",
+        localName: "read",
+        def,
+      },
+    }));
+    Object.assign(provider, { toolkit: ownToolkit });
+    const [entry] = resolveTools(fake.ctx, (plugins) =>
+      plugins.reports.toolkit({
+        only: ["read"],
+        rename: { read: "renamed" },
+        runAs: "user",
+      }),
+    );
+    expect(ownToolkit).toHaveBeenCalledWith({
+      only: ["read"],
+      rename: { read: "renamed" },
+    });
+    expect(entry.name).toBe("renamed");
+    // The optional warehouse is unset, so it needs no scope.
+    expect(entry.scopes).toEqual(["genie", "files"]);
+    vi.stubEnv("MCP_TEST_WAREHOUSE_ID", "wh-1");
+    try {
+      const [bound] = resolveTools(fake.ctx, (plugins) =>
+        plugins.reports.toolkit({ only: ["read"] }),
+      );
+      expect(bound.scopes).toEqual(["genie", "files", "sql"]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("refuses a runAs other than user or app at startup", () => {
+    const fake = createTestPluginContext({ sample: { read: "" } });
+    const def = fake.providers.get("sample")?.tools[0];
+    if (!def) throw new Error("Missing definition");
+    def.annotations = { effect: "read" };
+    expect(() =>
+      resolveTools(fake.ctx, () => ({
+        typo: tool({
+          description: "typo",
+          schema: z.object({}),
+          runAs: "User" as "user",
+          execute: () => "ok",
+        }),
+      })),
+    ).toThrow('MCP tool "typo": runAs must be "user" or "app" (got "User")');
+    expect(() =>
+      resolveTools(fake.ctx, (plugins) =>
+        plugins.sample.toolkit({ runAs: "App" as "app" }),
+      ),
+    ).toThrow('MCP toolkit "sample": runAs must be "user" or "app"');
+  });
+
+  it("requires an explicit app identity for Lakebase and refuses user", async () => {
+    const warn = vi.spyOn(console, "warn");
+    const fake = createTestPluginContext({
+      lakebase: { query: () => getCallerContext()?.principal.userId ?? "app" },
+    });
+    const definition = fake.providers.get("lakebase")?.tools[0];
+    if (!definition) throw new Error("Missing Lakebase definition");
+    definition.annotations = { effect: "read" };
+    expect(() =>
+      resolveTools(fake.ctx, (plugins) => plugins.lakebase.toolkit()),
+    ).toThrow('must set runAs: "app". Lakebase tools run as the App');
+    const [entry] = resolveTools(fake.ctx, (plugins) =>
+      plugins.lakebase.toolkit({ runAs: "app" }),
+    );
+    expect(entry.runAs).toBe("app");
+    expect(entry.scopes).toEqual([]);
+    const caller = fakeUserContext(createMockWorkspaceClient(), {
+      workspaceId: Promise.resolve("test"),
+    })("token", "alice");
+    const inside = await runInCallerContext(caller, () =>
+      entry.run(
+        createMockRequest({ obo: true }),
+        {},
+        new AbortController().signal,
+      ),
+    );
+    expect(inside.content[0].text).toBe("app");
+    expect(warn.mock.calls.flat().join(" ")).toContain(
+      "no workspace test yet confirms",
+    );
+    expect(
+      (
+        await entry.run(
+          createMockRequest({ obo: true }),
+          {},
+          new AbortController().signal,
+        )
+      ).content[0].text,
+    ).toBe("app");
+    expect(() =>
+      resolveTools(fake.ctx, (plugins) =>
+        plugins.lakebase.toolkit({ runAs: "user" }),
+      ),
+    ).toThrow("no workspace test yet confirms");
+  });
+
+  it("leaves a provider's cached toolkit record intact and keeps runAs per call", () => {
+    const fake = createTestPluginContext({ sample: { read: "", write: "" } });
+    const provider = fake.ctx.getToolProviders()[0].provider;
+    const [readDef, writeDef] = fake.providers.get("sample")?.tools ?? [];
+    readDef.annotations = { effect: "read" };
+    writeDef.annotations = { effect: "write" };
+    const entry = (localName: string, def: typeof readDef) => ({
+      __toolkitRef: true as const,
+      pluginName: "sample",
+      localName,
+      def,
+    });
+    const shared = entry("read", readDef);
+    const cached = {
+      "sample.read": shared,
+      "sample.write": entry("write", writeDef),
+    };
+    Object.assign(provider, {
+      toolkit: (opts?: { prefix?: string }) =>
+        opts?.prefix ? { [`${opts.prefix}read`]: shared } : cached,
+    });
+    const tools = resolveTools(fake.ctx, (plugins) => ({
+      ...plugins.sample.toolkit(),
+      ...plugins.sample.toolkit({ prefix: "app.", runAs: "app" }),
+    }));
+    expect(Object.keys(cached)).toEqual(["sample.read", "sample.write"]);
+    expect(tools.map((t) => [t.name, t.runAs])).toEqual([
+      ["sample.read", "user"],
+      ["app.read", "app"],
+    ]);
+  });
+
+  it("names only real scopes from a missing-scope error", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const fake = createTestPluginContext({});
+    const failing = (message: string) =>
+      tool({
+        description: "failing",
+        schema: z.object({}),
+        runAs: "app",
+        execute: () => {
+          throw new Error(message);
+        },
+      });
+    const tools = resolveTools(fake.ctx, () => ({
+      leak: failing("required scopes: sql PRIVATE TOKEN"),
+      list: failing("does not have required scopes: sql, files, hunter2"),
+      unknown: failing("required scopes: secret-value"),
+      punctuated: failing("required scopes: sql. [ReqId: x]"),
+      long: failing(`required scopes: ${".".repeat(200_000)}x`),
+    }));
+    const started = Date.now();
+    const texts = await Promise.all(
+      tools.map(
+        async (t) =>
+          (await t.run(createMockRequest(), {}, new AbortController().signal))
+            .content[0].text,
+      ),
+    );
+    expect(texts).toEqual([
+      'Tool "leak" requires user_api_scopes: sql.',
+      'Tool "list" requires user_api_scopes: sql, files.',
+      'Tool "unknown" failed.',
+      'Tool "punctuated" requires user_api_scopes: sql.',
+      'Tool "long" failed.',
+    ]);
+    // A quadratic trim took minutes on this input.
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
+
+  it("returns a fixed error for a thrown value with no string form", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const fake = createTestPluginContext({});
+    const [entry] = resolveTools(fake.ctx, () => ({
+      odd: tool({
+        description: "odd",
+        schema: z.object({}),
+        runAs: "app",
+        execute: () => {
+          throw Object.create(null);
+        },
+      }),
+    }));
+    expect(
+      await entry.run(createMockRequest(), {}, new AbortController().signal),
+    ).toEqual({
+      isError: true,
+      content: [{ type: "text", text: 'Tool "odd" failed.' }],
+    });
+  });
+
+  it("returns a zod-only validation failure as an error without running the tool", async () => {
+    const fake = createTestPluginContext({});
+    const execute = vi.fn(() => "ran");
+    const [entry] = resolveTools(fake.ctx, () => ({
+      even: tool({
+        description: "even",
+        schema: z.object({ count: z.number().refine((n) => n % 2 === 0) }),
+        runAs: "app",
+        execute,
+      }),
+    }));
+    const result = await entry.run(
+      createMockRequest(),
+      { count: 3 },
+      new AbortController().signal,
+    );
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain(
+      "Invalid arguments for even: count",
+    );
+    expect(execute).not.toHaveBeenCalled();
+    expect(
+      (
+        await entry.run(
+          createMockRequest(),
+          { count: 4 },
+          new AbortController().signal,
+        )
+      ).content[0].text,
+    ).toBe("ran");
+  });
+
+  it("refuses a non-object tool schema at startup", () => {
+    const fake = createTestPluginContext({});
+    expect(() =>
+      resolveTools(fake.ctx, () => ({
+        scalar: tool({
+          description: "scalar",
+          schema: z.string(),
+          runAs: "app",
+          execute: () => "ok",
+        }),
+      })),
+    ).toThrow('MCP tool "scalar" needs an object input schema');
+    expect(() =>
+      resolveTools(fake.ctx, () => ({
+        mixed: tool({
+          description: "mixed",
+          schema: z.union([z.object({ id: z.string() }), z.string()]),
+          runAs: "app",
+          execute: () => "ok",
+        }),
+      })),
+    ).toThrow('MCP tool "mixed" needs an object input schema');
+    expect(
+      resolveTools(fake.ctx, () => ({
+        either: tool({
+          description: "either",
+          schema: z.union([
+            z.object({ id: z.string() }),
+            z.object({ name: z.string() }),
+          ]),
+          runAs: "app",
+          execute: () => "ok",
+        }),
+      }))[0].name,
+    ).toBe("either");
+  });
+
+  it("rejects hosted tools", () => {
+    const fake = createTestPluginContext({});
+    expect(() =>
+      resolveTools(fake.ctx, () => ({ hosted: { type: "hosted" } as never })),
+    ).toThrow("not a function tool or toolkit entry");
+  });
+
+  it("warns for missing scopes and failed App lookup", async () => {
+    const warn = vi.spyOn(console, "warn");
+    const fake = createTestPluginContext(
+      {},
+      {
+        env: { DATABRICKS_APP_NAME: "test" },
+        responses: { "apps.getApp": { effectiveUserApiScopes: ["genie"] } },
+      },
+    );
+    const tools = resolveTools(fake.ctx, () => ({
+      a: tool({
+        description: "a",
+        schema: z.object({}),
+        scopes: ["sql", "genie"],
+        execute: () => "",
+      }),
+    }));
+    await checkScopes(tools);
+    expect(warn.mock.calls.flat().join(" ")).toContain(
+      "missing user_api_scopes: sql",
+    );
+    fake.restore?.();
+    createTestPluginContext(
+      {},
+      { env: { DATABRICKS_APP_NAME: "test" }, strict: true },
+    );
+    await checkScopes(tools);
+    expect(warn.mock.calls.flat().join(" ")).toContain(
+      "Could not check App user_api_scopes",
+    );
+  });
+});

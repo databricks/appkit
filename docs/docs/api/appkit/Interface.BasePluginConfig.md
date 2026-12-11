@@ -6,6 +6,7 @@ Base configuration interface for AppKit plugins
 
 - [`AgentsPluginConfig`](Interface.AgentsPluginConfig.md)
 - [`IAiSearchConfig`](Interface.IAiSearchConfig.md)
+- [`McpPluginConfig`](Interface.McpPluginConfig.md)
 - [`IJobsConfig`](Interface.IJobsConfig.md)
 
 ## Indexable
