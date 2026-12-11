@@ -17,15 +17,12 @@ const {
     closeAllConnections: vi.fn(),
     on: vi.fn(),
     address: vi.fn().mockReturnValue({ port: 8000 }),
+    listen: vi.fn((_port: any, _host: any, cb: any) => cb?.()),
   };
 
   const expressApp = {
     use: vi.fn().mockReturnThis(),
     get: vi.fn().mockReturnThis(),
-    listen: vi.fn((_port: any, _host: any, cb: any) => {
-      cb?.();
-      return httpServer;
-    }),
     _router: {
       stack: [] as any[],
     },
@@ -59,6 +56,8 @@ const {
     mockGetPort,
   };
 });
+
+vi.mock("node:http", () => ({ createServer: vi.fn(() => mockHttpServer) }));
 
 vi.mock("get-port", async (importOriginal) => {
   const actual = await importOriginal<typeof import("get-port")>();
@@ -197,6 +196,7 @@ vi.mock("../client-config-sanitizer", () => ({
 }));
 
 import fs from "node:fs";
+import { createServer } from "node:http";
 
 import express from "express";
 
@@ -279,12 +279,13 @@ describe("ServerPlugin", () => {
   });
 
   describe("start", () => {
-    test("should call listen on express app", async () => {
+    test("should create an HTTP server for the express app and listen", async () => {
       const plugin = new ServerPlugin({ port: 3000 });
 
       await plugin.start();
 
-      expect(mockExpressApp.listen).toHaveBeenCalledWith(
+      expect(createServer).toHaveBeenCalledWith(mockExpressApp);
+      expect(mockHttpServer.listen).toHaveBeenCalledWith(
         3000,
         expect.any(String),
         expect.any(Function),
@@ -310,7 +311,7 @@ describe("ServerPlugin", () => {
         ServerPlugin.DEFAULT_CONFIG.port,
         ServerPlugin.DEFAULT_CONFIG.port + 1,
       ]);
-      expect(mockExpressApp.listen).toHaveBeenCalledWith(
+      expect(mockHttpServer.listen).toHaveBeenCalledWith(
         8123,
         expect.any(String),
         expect.any(Function),
@@ -333,7 +334,7 @@ describe("ServerPlugin", () => {
         port: Iterable<number>;
       };
       expect([...opts.port].slice(0, 2)).toEqual([4000, 4001]);
-      expect(mockExpressApp.listen).toHaveBeenCalledWith(
+      expect(mockHttpServer.listen).toHaveBeenCalledWith(
         9123,
         expect.any(String),
         expect.any(Function),
@@ -348,7 +349,7 @@ describe("ServerPlugin", () => {
       await plugin.start();
 
       expect(mockGetPort).not.toHaveBeenCalled();
-      expect(mockExpressApp.listen).toHaveBeenCalledWith(
+      expect(mockHttpServer.listen).toHaveBeenCalledWith(
         3000,
         expect.any(String),
         expect.any(Function),
@@ -393,7 +394,7 @@ describe("ServerPlugin", () => {
 
       expect(ViteDevServer).toHaveBeenCalled();
       const viteInstance = vi.mocked(ViteDevServer).mock.results[0].value;
-      expect(viteInstance.setup).toHaveBeenCalled();
+      expect(viteInstance.setup).toHaveBeenCalledWith(mockHttpServer);
     });
 
     test("should register RemoteTunnelController middleware and set server", async () => {
