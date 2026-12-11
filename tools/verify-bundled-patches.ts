@@ -9,6 +9,11 @@
  * from the installed package's real directory, asserts every
  * `bundledDependencies` entry resolves to the bundled (patched) copy and that
  * each of that copy's dependencies resolves too.
+ *
+ * When a sibling `../lakebase/tmp/*.tgz` exists (`pnpm pack:prerelease` builds
+ * it), the scratch project overrides `@databricks/lakebase` with it instead of
+ * fetching the pinned version from the registry. On failure, the package
+ * manager's own output is printed.
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -42,6 +47,21 @@ for (const packageDir of packageDirs) {
   );
   if (bundled.length === 0) continue;
 
+  // The tarball pins the workspace's lakebase version, which the registry may
+  // not serve yet right after a lakebase release: install the local pack
+  // instead, as tools/prepare-template-artifact.ts does.
+  const lakebaseDir = path.resolve(packageDir, "../lakebase/tmp");
+  const lakebaseTarball = fs.existsSync(lakebaseDir)
+    ? fs
+        .readdirSync(lakebaseDir)
+        .find((f) => /^databricks-lakebase-.+\.tgz$/.test(f))
+    : undefined;
+  const overrides = lakebaseTarball
+    ? {
+        "@databricks/lakebase": `file:${path.join(lakebaseDir, lakebaseTarball)}`,
+      }
+    : undefined;
+
   for (const pm of ["npm", "pnpm"] as const) {
     const scratch = fs.mkdtempSync(path.join(os.tmpdir(), `verify-${pm}-`));
     try {
@@ -53,8 +73,16 @@ for (const packageDir of packageDirs) {
           dependencies: {
             [manifest.name]: `file:${path.join(tmpDir, tarball)}`,
           },
+          overrides,
         }),
       );
+      if (overrides) {
+        // pnpm ignores package.json overrides; JSON is valid YAML.
+        fs.writeFileSync(
+          path.join(scratch, "pnpm-workspace.yaml"),
+          JSON.stringify({ overrides }),
+        );
+      }
       try {
         execFileSync(pm, ["install", "--ignore-scripts"], {
           cwd: scratch,
