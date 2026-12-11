@@ -92,6 +92,21 @@ describe("MCP HTTP", () => {
             throw new Error("private detail");
           },
         }),
+        // Keys that exist on Object.prototype are still valid tool names.
+        constructor: tool({
+          description: "constructor",
+          schema: z.object({}),
+          runAs: "app",
+          annotations: { effect: "read" },
+          execute: () => "built",
+        }),
+        toString: tool({
+          description: "toString",
+          schema: z.object({}),
+          runAs: "app",
+          annotations: { effect: "read" },
+          execute: () => "text",
+        }),
       }),
     });
     await plugin.setup();
@@ -136,6 +151,13 @@ describe("MCP HTTP", () => {
     const missing = await call("user");
     expect(missing.isError).toBe(true);
     expect(missing.content[0].text).toContain("sql");
+    const noUser = await call("user", {
+      "x-forwarded-access-token": "token",
+    });
+    expect(noUser.isError).toBe(true);
+    expect(noUser.content[0].text).toBe(
+      'Tool "user" received a user token without a user ID (x-forwarded-user).',
+    );
     expect((await call("app")).content[0].text).toBe("app");
   });
   it("sanitizes errors and returns missing scope", async () => {
@@ -154,7 +176,16 @@ describe("MCP HTTP", () => {
       "app",
       "scope",
       "failure",
+      "constructor",
+      "toString",
     ]);
+    expect((await call("constructor")).content[0].text).toBe("built");
+    expect((await call("toString")).content[0].text).toBe("text");
+    // An unregistered name that exists on Object.prototype is still unknown.
+    expect(
+      (await rpc("tools/call", { name: "hasOwnProperty", arguments: {} })).body
+        .error.code,
+    ).toBe(-32602);
     expect(
       body.result.tools.find((t: any) => t.name === "app").annotations
         .readOnlyHint,
@@ -163,6 +194,15 @@ describe("MCP HTTP", () => {
   it("maps parser and authentication errors", async () => {
     const bad = await fetch(url, { method: "POST", headers, body: "{" });
     expect(bad.status).toBe(400);
+    const allowedBad = await fetch(url, {
+      method: "POST",
+      headers: { ...headers, origin: "https://allowed.example" },
+      body: "{",
+    });
+    expect(allowedBad.status).toBe(400);
+    expect(allowedBad.headers.get("access-control-allow-origin")).toBe(
+      "https://allowed.example",
+    );
     expect(((await bad.json()) as any).error.code).toBe(-32700);
     const large = await fetch(url, {
       method: "POST",
@@ -223,15 +263,18 @@ describe("MCP HTTP", () => {
       headers: {
         origin: allowed,
         "access-control-request-method": "POST",
-        "access-control-request-headers": "content-type, mcp-protocol-version",
+        "access-control-request-headers":
+          "content-type, mcp-protocol-version, x-forwarded-access-token",
       },
     });
     expect(preflight.status).toBe(204);
     expect(preflight.headers.get("access-control-allow-origin")).toBe(allowed);
     expect(preflight.headers.get("access-control-allow-methods")).toBe("POST");
-    expect(preflight.headers.get("access-control-allow-headers")).toBe(
-      "content-type, mcp-protocol-version",
-    );
+    const allowHeaders = preflight.headers.get("access-control-allow-headers");
+    expect(allowHeaders).toContain("content-type");
+    expect(allowHeaders).toContain("mcp-protocol-version");
+    // Identity headers are never allowed, whatever the preflight asks for.
+    expect(allowHeaders).not.toContain("x-forwarded");
     const foreignPreflight = await fetch(url, {
       method: "OPTIONS",
       headers: {

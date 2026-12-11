@@ -16,6 +16,7 @@ import { createPluginsProxy } from "../../core/agent/plugins-map";
 import { getRequiredScopes } from "../../core/agent/scope-error";
 import { resolveToolkitFromProvider } from "../../core/agent/toolkit-resolver";
 import { isFunctionTool } from "../../core/agent/tools/function-tool";
+import { formatZodError, getToolSchema } from "../../core/agent/tools/tool";
 import {
   isToolkitEntry,
   type AgentTools,
@@ -37,7 +38,9 @@ const knownScopes: ReadonlySet<string> = new Set(userApiScopeSchema.options);
 function missingScopes(error: unknown, declared: string[]): string[] {
   const named = (getRequiredScopes(error) ?? "")
     .split(/[\s,]+/)
-    .map((scope) => scope.replace(/[.;:]+$/, ""));
+    // Scope names are short; skipping long pieces keeps the trim below from going quadratic on caller text.
+    .filter((piece) => piece.length <= 64)
+    .map((piece) => piece.replace(/[.;:]+$/, ""));
   return [
     ...new Set(
       named.filter(
@@ -84,22 +87,10 @@ export function mapAnnotations(annotations?: ToolAnnotations) {
 
 function pluginScopes(provider: ToolProvider): string[] {
   const manifest = (
-    provider.constructor as {
-      manifest?: {
-        scopes?: string[];
-        resources?: {
-          required?: { type: string }[];
-          optional?: { type: string }[];
-        };
-      };
-    }
+    provider.constructor as { manifest?: { scopes?: string[] } }
   ).manifest;
-  const types = [
-    ...getPluginResourceTypes(provider),
-    ...(manifest?.resources?.required ?? []).map((r) => r.type),
-    ...(manifest?.resources?.optional ?? []).map((r) => r.type),
-  ];
-  const resourceScopes = types.flatMap((type) =>
+  // Required and bound optional resources only: an unset optional resource needs no scope.
+  const resourceScopes = getPluginResourceTypes(provider).flatMap((type) =>
     Object.hasOwn(SCOPE_BY_TYPE, type)
       ? [SCOPE_BY_TYPE[type as keyof typeof SCOPE_BY_TYPE]]
       : [],
@@ -107,7 +98,26 @@ function pluginScopes(provider: ToolProvider): string[] {
   return [...new Set([...(manifest?.scopes ?? []), ...resourceScopes])];
 }
 
-function toolkitIdentity(name: string, requested?: Identity): Identity {
+function checkIdentity(label: string, runAs: unknown): Identity | undefined {
+  if (runAs === undefined || runAs === "user" || runAs === "app") return runAs;
+  throw new Error(
+    `${label}: runAs must be "user" or "app" (got ${JSON.stringify(runAs)})`,
+  );
+}
+
+/** MCP requires an object input; a union with a non-object branch would be advertised as object-only. */
+function isObjectSchema(schema: Record<string, unknown>): boolean {
+  const branches = (schema.anyOf ?? schema.oneOf) as
+    | Record<string, unknown>[]
+    | undefined;
+  return (
+    (schema.type === undefined || schema.type === "object") &&
+    (branches?.every((branch) => branch.type === "object") ?? true)
+  );
+}
+
+function toolkitIdentity(name: string, value?: unknown): Identity {
+  const requested = checkIdentity(`MCP toolkit "${name}"`, value);
   // Stopgap: remove after a workspace test confirms Apps-forwarded user tokens can mint Lakebase credentials.
   if (name === "lakebase") {
     // Explicit, so the service principal's database rights are never served by accident.
@@ -170,7 +180,7 @@ export function resolveTools(
       throw new Error(`MCP tool "${name}" has no registered provider`);
     const runAs = toolkit
       ? (identities.get(entry) ?? toolkitIdentity(entry.pluginName))
-      : (entry.runAs ?? "user");
+      : (checkIdentity(`MCP tool "${name}"`, entry.runAs) ?? "user");
     const scopes =
       runAs === "app"
         ? []
@@ -183,9 +193,9 @@ export function resolveTools(
       properties: {},
     }) as Record<string, unknown>;
     // The MCP SDK rejects a non-object schema only at tools/list, which would break discovery of every tool.
-    if (parameters.type !== undefined && parameters.type !== "object")
+    if (!isObjectSchema(parameters))
       throw new Error(
-        `MCP tool "${name}" needs an object input schema (got type ${JSON.stringify(parameters.type)}); wrap it in z.object({...})`,
+        `MCP tool "${name}" needs an object input schema (got ${JSON.stringify(parameters.type ?? "a union with a non-object branch")}); wrap it in z.object({...})`,
       );
     const annotations = toolkit
       ? (entry.annotations ?? entry.def.annotations)
@@ -210,6 +220,17 @@ export function resolveTools(
       runAs,
       scopes,
       async run(req, args, signal) {
+        // tool() returns a refinement failure as text; over MCP it must be an error.
+        const parsed = toolkit
+          ? undefined
+          : getToolSchema(entry)?.safeParse(args);
+        if (parsed && !parsed.success)
+          return {
+            isError: true,
+            content: [
+              { type: "text", text: formatZodError(parsed.error, name) },
+            ],
+          };
         try {
           let result: unknown;
           if (toolkit) {
@@ -244,7 +265,9 @@ export function resolveTools(
           const missing = missingScopes(error, scopes);
           const text =
             error instanceof AuthenticationError
-              ? `Tool "${name}" requires a user token. Declare user_api_scopes: ${scopes.join(", ") || "(none specified)"}.`
+              ? req.header("x-forwarded-access-token")
+                ? `Tool "${name}" received a user token without a user ID (x-forwarded-user).`
+                : `Tool "${name}" requires a user token. Declare user_api_scopes: ${scopes.join(", ") || "(none specified)"}.`
               : missing.length
                 ? `Tool "${name}" requires user_api_scopes: ${missing.join(", ")}.`
                 : `Tool "${name}" failed.`;
