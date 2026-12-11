@@ -4755,6 +4755,16 @@
       margin-block: calc(var(--spacing) * 1);
     }
   }
+  .\[\&_ol\]\:list-decimal {
+    & ol {
+      list-style-type: decimal;
+    }
+  }
+  .\[\&_ol\]\:pl-5 {
+    & ol {
+      padding-left: calc(var(--spacing) * 5);
+    }
+  }
   .\[\&_p\]\:my-1 {
     & p {
       margin-block: calc(var(--spacing) * 1);
@@ -4911,6 +4921,21 @@
   .\[\&_ul\]\:my-1 {
     & ul {
       margin-block: calc(var(--spacing) * 1);
+    }
+  }
+  .\[\&_ul\]\:list-disc {
+    & ul {
+      list-style-type: disc;
+    }
+  }
+  .\[\&_ul\]\:pl-5 {
+    & ul {
+      padding-left: calc(var(--spacing) * 5);
+    }
+  }
+  .\[\&_ul_ul\]\:list-\[circle\] {
+    & ul ul {
+      list-style-type: circle;
     }
   }
   .\[\&\+\[data-slot\=item-content\]\]\:flex-none {
