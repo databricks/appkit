@@ -55,10 +55,21 @@ for (const packageDir of packageDirs) {
           },
         }),
       );
-      execFileSync(pm, ["install", "--ignore-scripts"], {
-        cwd: scratch,
-        stdio: "ignore",
-      });
+      try {
+        execFileSync(pm, ["install", "--ignore-scripts"], {
+          cwd: scratch,
+          encoding: "utf-8",
+          stdio: "pipe",
+        });
+      } catch (error) {
+        // The package manager's own output is the only clue to why it failed in CI.
+        const { stdout, stderr } = error as {
+          stdout?: string;
+          stderr?: string;
+        };
+        fail(`${pm} install failed:\n${stdout ?? ""}${stderr ?? ""}`);
+        continue;
+      }
       const installedDir = fs.realpathSync(
         path.join(scratch, "node_modules", manifest.name),
       );
