@@ -100,8 +100,8 @@ for (const packageDir of packageDirs) {
           stdio: "pipe",
         });
       } catch (error) {
-        // The package manager's own output is the only clue to why it failed in CI.
-        // The message's first line says why when it never started (ENOENT).
+        // CI's only clue: the package manager's output, and the message's first
+        // line for one that never started (ENOENT).
         const { message, stdout, stderr } = error as Error & {
           stdout?: string;
           stderr?: string;
