@@ -1,0 +1,177 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, dirname, join, resolve } from "node:path";
+
+import { afterEach, beforeEach, expect, test } from "vitest";
+
+const root = resolve(import.meta.dirname, "..");
+
+let scratch: string;
+beforeEach(() => {
+  scratch = mkdtempSync(join(tmpdir(), "verify-bundled-test-"));
+  mkdirSync(join(scratch, "bin"));
+  mkdirSync(join(scratch, "tmp"));
+});
+afterEach(() => rmSync(scratch, { recursive: true, force: true }));
+
+/** Writes `files` into `<scratch>/<dir>/tmp`, where `pnpm tarball` packs. */
+function writeTmp(dir: string, files: Record<string, string>) {
+  for (const [file, content] of Object.entries(files)) {
+    const target = join(scratch, dir, "tmp", file);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, content);
+  }
+}
+
+const fakeAppkit = () =>
+  writeTmp("appkit", {
+    "package.json": JSON.stringify({
+      name: "example",
+      bundledDependencies: ["patched"],
+    }),
+    "example.tgz": "",
+  });
+
+/** Replaces `npm` and `pnpm` with a script that runs `body` and exits `code`. */
+function fakePackageManagers(body: string, code = 42) {
+  for (const pm of ["npm", "pnpm"]) {
+    writeFileSync(
+      join(scratch, "bin", pm),
+      `#!${process.execPath}\n${body}\nprocess.exitCode = ${code};\n`,
+      { mode: 0o755 },
+    );
+  }
+}
+
+function runVerifier(env: NodeJS.ProcessEnv = {}) {
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--import",
+      "tsx",
+      join(root, "tools/verify-bundled-patches.ts"),
+      join(scratch, "appkit"),
+    ],
+    {
+      cwd: root,
+      env: {
+        ...process.env,
+        PATH: `${join(scratch, "bin")}${delimiter}${process.env.PATH}`,
+        ...env,
+      },
+      encoding: "utf-8",
+    },
+  );
+  return { status: result.status, output: result.stdout + result.stderr };
+}
+
+test.each(["stdout", "stderr"] as const)(
+  "reports npm %s when bundled-patch installation fails",
+  (stream) => {
+    fakeAppkit();
+    fakePackageManagers(
+      "process.stdout.write('npm stdout detail');\nprocess.stderr.write('npm stderr detail');",
+    );
+    const { status, output } = runVerifier();
+    expect(status).toBe(1);
+    expect(output).toContain(`npm ${stream} detail`);
+  },
+);
+
+test("passes a successful install that prints more than 1 MiB", () => {
+  writeTmp("appkit", {
+    "package.json": JSON.stringify({
+      name: "example",
+      bundledDependencies: ["patched"],
+    }),
+    "example.tgz": "",
+    "bin/appkit.js": "",
+    "node_modules/patched/package.json": JSON.stringify({ name: "patched" }),
+  });
+  // Installs by copying the unpacked package, after verbose-sized output.
+  const unpacked = JSON.stringify(join(scratch, "appkit", "tmp"));
+  fakePackageManagers(
+    `process.stdout.write("x".repeat(2 * 1024 * 1024));\nrequire("node:fs").cpSync(${unpacked}, "node_modules/example", { recursive: true });`,
+    0,
+  );
+  const { status, output } = runVerifier();
+  expect(output).not.toContain("install failed");
+  expect(output).toContain(
+    "✓ pnpm: patched resolves to the bundled patched copy",
+  );
+  expect(status).toBe(0);
+});
+
+test("reports why a package manager could not start", () => {
+  fakeAppkit();
+  const { status, output } = runVerifier({ PATH: join(scratch, "bin") });
+  expect(status).toBe(1);
+  expect(output).toContain("npm install failed (spawnSync npm ENOENT)");
+});
+
+test(
+  "installs the locally packed lakebase with real npm and pnpm",
+  { timeout: 120_000 },
+  () => {
+    // Offline, so the pinned lakebase version can only come from the local
+    // pack, as right after a release the registry does not serve yet.
+    const offline = {
+      npm_config_offline: "true",
+      pnpm_config_offline: "true",
+      npm_config_cache: join(scratch, "npm-cache"),
+      TMPDIR: join(scratch, "tmp"),
+    };
+    writeTmp("appkit", {
+      "package.json": JSON.stringify({
+        name: "example",
+        version: "1.0.0",
+        dependencies: { "@databricks/lakebase": "99.0.0", patched: "1.0.0" },
+        bundledDependencies: ["patched"],
+      }),
+      "bin/appkit.js": "",
+      "node_modules/patched/package.json": JSON.stringify({
+        name: "patched",
+        version: "1.0.0",
+      }),
+    });
+    writeTmp("lakebase", {
+      "package.json": JSON.stringify({
+        name: "@databricks/lakebase",
+        version: "99.0.0-pr.abc1234",
+      }),
+      // A stale pack of another version, unusable if picked.
+      "databricks-lakebase-98.0.0.tgz": "",
+    });
+    for (const dir of ["appkit", "lakebase"]) {
+      const tmp = join(scratch, dir, "tmp");
+      execFileSync("npm", ["pack", tmp, "--pack-destination", tmp], {
+        env: { ...process.env, ...offline },
+        stdio: "pipe",
+      });
+    }
+    // Outside a project, corepack's pnpm shim would fetch "latest"; pin ours.
+    const { packageManager } = JSON.parse(
+      readFileSync(join(root, "package.json"), "utf-8"),
+    );
+    writeFileSync(
+      join(scratch, "package.json"),
+      JSON.stringify({ packageManager }),
+    );
+
+    const { status, output } = runVerifier(offline);
+    expect(output).toContain(
+      "✓ npm: patched resolves to the bundled patched copy",
+    );
+    expect(output).toContain(
+      "✓ pnpm: patched resolves to the bundled patched copy",
+    );
+    expect(status).toBe(0);
+  },
+);
