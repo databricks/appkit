@@ -1,3 +1,9 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { context as otelContext } from "@opentelemetry/api";
+import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import {
   createMockRequest,
   createMockResponse,
@@ -22,7 +28,9 @@ import { sql } from "shared";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { runInCallerContext } from "../../../context";
+import { createRequestScope } from "../../../context/request-scope";
 import { ServiceContext } from "../../../context/service-context";
+import { PluginContext } from "../../../core/plugin-context";
 import { IdentityExpiredError } from "../../../errors";
 import { createMockWorkspaceClient } from "../../../testing";
 import { useTestCache } from "../../../testing/test-cache";
@@ -57,6 +65,188 @@ describe("Analytics Plugin", () => {
     const plugin = new AnalyticsPlugin(config);
 
     expect(plugin.name).toBe("analytics");
+  });
+
+  describe("named queries", () => {
+    let dir: string;
+    let plugin: AnalyticsPlugin;
+    let execute: ReturnType<typeof vi.fn>;
+    beforeEach(() => {
+      dir = mkdtempSync(join(tmpdir(), "analytics-named-"));
+      plugin = new AnalyticsPlugin(config);
+      Object.defineProperty((plugin as any).app, "_queriesDir", { value: dir });
+      (plugin as any).SQLClient.ensureWarehouseRunning = vi
+        .fn()
+        .mockResolvedValue(undefined);
+      execute = vi.fn().mockImplementation((client) =>
+        Promise.resolve({
+          result: {
+            data: [
+              {
+                client:
+                  client === serviceContextMock.serviceContext.client
+                    ? "app"
+                    : "caller",
+              },
+            ],
+          },
+        }),
+      );
+      (plugin as any).SQLClient.executeStatement = execute;
+    });
+    afterEach(() => rmSync(dir, { recursive: true, force: true }));
+    const caller = (id: string) => ({
+      principal: { type: "user" as const, userId: id },
+      client: createMockWorkspaceClient(),
+      workspaceId: Promise.resolve("workspace"),
+    });
+
+    test("runs app queries outside caller scope and OBO queries in caller scope with isolated caches", async () => {
+      writeFileSync(join(dir, "app.sql"), "SELECT 1");
+      writeFileSync(join(dir, "user.obo.sql"), "SELECT 1");
+      const first = caller("first"),
+        second = caller("second");
+      expect(
+        await runInCallerContext(first, () => plugin.runQuery("app")),
+      ).toEqual([{ client: "app" }]);
+      expect(
+        await runInCallerContext(first, () => plugin.runQuery("user")),
+      ).toEqual([{ client: "caller" }]);
+      expect(
+        await runInCallerContext(second, () => plugin.runQuery("user")),
+      ).toEqual([{ client: "caller" }]);
+      expect(
+        await runInCallerContext(first, () => plugin.runQuery("user")),
+      ).toEqual([{ client: "caller" }]);
+      expect(execute).toHaveBeenCalledTimes(3);
+      expect(execute.mock.calls.map((call) => call[0])).toEqual([
+        serviceContextMock.serviceContext.client,
+        first.client,
+        second.client,
+      ]);
+      await expect(plugin.runQuery("user")).rejects.toThrow(/token/i);
+      await expect(plugin.runQuery("missing")).rejects.toThrow(/missing/i);
+      expect(plugin.exports().runQuery).toBe(plugin.runQuery);
+    });
+
+    test("allows the development OBO fallback", async () => {
+      writeFileSync(join(dir, "user.obo.sql"), "SELECT 1");
+      const manager = new AsyncLocalStorageContextManager().enable();
+      otelContext.setGlobalContextManager(manager);
+      vi.stubEnv("NODE_ENV", "development");
+      try {
+        const scope = createRequestScope(
+          createMockRequest() as unknown as express.Request,
+        );
+        expect(await scope.run(() => plugin.runQuery("user"))).toEqual([
+          { client: "app" },
+        ]);
+      } finally {
+        otelContext.disable();
+        manager.disable();
+        vi.unstubAllEnvs();
+      }
+    });
+
+    test("dispatches query tools through request-created caller scopes", async () => {
+      writeFileSync(join(dir, "app.sql"), "-- @description app\nSELECT 1");
+      writeFileSync(
+        join(dir, "user.obo.sql"),
+        "-- @description user\nSELECT 1",
+      );
+      plugin.queries();
+      const context = new PluginContext();
+      context.registerToolProvider("analytics", plugin);
+      const req = createMockRequest({
+        headers: {
+          "x-forwarded-access-token": "token",
+          "x-forwarded-user": "user-a",
+        },
+      }) as unknown as express.Request;
+      expect(
+        await context.executeTool(req, "analytics", "query.app", {}),
+      ).toEqual({ rows: [{ client: "app" }], rowCount: 1 });
+      expect(
+        await context.executeTool(req, "analytics", "query.user", {}),
+      ).toEqual({ rows: [{ client: "caller" }], rowCount: 1 });
+      expect(execute.mock.calls[0][0]).toBe(
+        serviceContextMock.serviceContext.client,
+      );
+      expect(execute.mock.calls[1][0]).toBe(
+        serviceContextMock.createUserContextSpy.mock.results[1].value.client,
+      );
+    });
+
+    test("forwards abort signals to warehouse readiness and SQL", async () => {
+      writeFileSync(join(dir, "signal.sql"), "SELECT 1");
+      const controller = new AbortController();
+      await plugin.runQuery("signal", {}, controller.signal);
+      expect(
+        (plugin as any).SQLClient.ensureWarehouseRunning,
+      ).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        expect.objectContaining({ signal: controller.signal }),
+      );
+      const sqlSignal = execute.mock.calls[0][2] as AbortSignal;
+      expect(sqlSignal.aborted).toBe(false);
+      controller.abort();
+      expect(sqlSignal.aborted).toBe(true);
+      await expect(
+        plugin.runQuery("signal", {}, controller.signal),
+      ).rejects.toMatchObject({ name: "AbortError" });
+    });
+
+    test("merges selections for dispatch, validates and passes markers to warehouse", async () => {
+      writeFileSync(
+        join(dir, "a.sql"),
+        "-- @description A\n-- @param n INT Number\n-- @param region STRING Region\n-- @param flag BOOLEAN Flag\n-- @param amount DOUBLE Amount\nSELECT :n, :region, :flag, :amount, :workspaceId",
+      );
+      writeFileSync(join(dir, "b.sql"), "-- @description B\nSELECT 2");
+      expect(Object.keys(plugin.queries({ only: ["a"] }))).toEqual(["query.a"]);
+      expect(Object.keys(plugin.queries({ only: ["b"] }))).toEqual(["query.b"]);
+      expect(await plugin.executeAgentTool("query.a", {})).toMatch(
+        /Invalid arguments/,
+      );
+      expect(execute).not.toHaveBeenCalled();
+      expect(
+        await plugin.executeAgentTool("query.a", {
+          n: 4,
+          region: "west",
+          flag: true,
+          amount: 2.5,
+        }),
+      ).toEqual({
+        rows: [{ client: "app" }],
+        rowCount: 1,
+      });
+      expect(execute).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          parameters: [
+            { name: "n", value: "4", type: "INT" },
+            { name: "region", value: "west", type: "STRING" },
+            { name: "flag", value: "true", type: "BOOLEAN" },
+            { name: "amount", value: "2.5", type: "DOUBLE" },
+            { name: "workspaceId", value: "test-workspace-id", type: "STRING" },
+          ],
+        }),
+        expect.any(AbortSignal),
+      );
+      expect(await plugin.executeAgentTool("query.b", {})).toEqual({
+        rows: [{ client: "app" }],
+        rowCount: 1,
+      });
+      writeFileSync(join(dir, "b.sql"), "-- @description Changed\nSELECT 3");
+      expect(plugin.queries({ only: ["b"] })["query.b"].def.description).toBe(
+        "B",
+      );
+      await expect(plugin.executeAgentTool("query.b", {})).rejects.toThrow(
+        /changed/,
+      );
+      writeFileSync(join(dir, "b.sql"), "DELETE FROM t");
+      await expect(plugin.executeAgentTool("query.b", {})).rejects.toThrow();
+    });
   });
 
   describe("injectRoutes", () => {

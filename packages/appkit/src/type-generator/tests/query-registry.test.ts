@@ -578,6 +578,11 @@ describe("inferParameterTypes", () => {
     expect(result.fake).toBeUndefined();
   });
 
+  test("does not treat a block comment opener as an arithmetic operator", () => {
+    expect(inferParameterTypes("SELECT :value /* :hidden */")).toEqual({});
+    expect(inferParameterTypes("SELECT :value -- :hidden")).toEqual({});
+  });
+
   test("handles multiple params in one query with mixed contexts", () => {
     const sql = "SELECT * FROM t WHERE name = :name LIMIT :count OFFSET :skip";
     const result = inferParameterTypes(sql);
@@ -889,6 +894,16 @@ describe("substituteParametersForDescribe (IDENTIFIER support, #383)", () => {
     );
     expect(substituteParametersForDescribe(sql)).toBe(
       "-- @param limit INT\nSELECT * FROM t LIMIT 0",
+    );
+  });
+
+  test("leaves block comment placeholders untouched while substituting later parameters", () => {
+    const sql = "SELECT /* :hidden\n:also_hidden */ :visible, '/* :literal'";
+    expect(substituteParametersForDescribe(sql)).toBe(
+      "SELECT /* :hidden\n:also_hidden */ '', '/* :literal'",
+    );
+    expect(substituteParametersForDescribe("SELECT :visible /* :hidden")).toBe(
+      "SELECT '' /* :hidden",
     );
   });
 

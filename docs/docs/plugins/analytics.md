@@ -114,6 +114,55 @@ type-based placeholder, so a sample value can never break out of the
 WHERE workspace_id = :workspaceId
 ```
 
+## Named queries as tools
+
+Expose named queries explicitly in an agent or on an [MCP server](./mcp.md).
+`queries()` returns keys such as `query.top_customers`; it does not include the
+raw SQL tool from `toolkit()`.
+
+```ts
+const agent = createAgent({
+  instructions: "Answer questions about customers.",
+  tools: (plugins) => ({
+    ...plugins.analytics.queries({ only: ["top_customers"] }),
+  }),
+});
+```
+
+Write descriptions for the model in the SQL file:
+
+```sql
+-- @description Find customers with the most orders.
+-- @param min_orders INT Minimum number of orders
+-- @param region STRING Region to search
+SELECT customer, count(*) AS orders FROM sales
+WHERE region = :region AND workspace_id = :workspaceId
+GROUP BY customer HAVING count(*) >= :min_orders
+```
+
+Multiple `@description` lines are joined. Without one, AppKit warns and uses a
+generic description. Only actual `:name` markers become required inputs;
+untyped inputs are strings. `workspaceId` is injected by the server and is not
+exposed to the model. A `-- @param x TYPE = sample` line supplies a typegen
+sample, not a tool-parameter description. See [sample values](#sample-values-for-type-generation).
+
+`.sql` tools always run as the app service principal, even within a user
+request. `.obo.sql` tools run as the caller and require caller credentials
+(except for the existing local-development fallback). If both variants exist,
+the OBO file wins. Only expose app-identity queries to agents whose users may
+see the data available to the app. The same conservative read-only SQL check
+used by the raw analytics tool applies; an invalid explicit selection fails at
+startup, while an invalid query discovered without `only` is skipped with a
+warning. The classifier checks statement prefixes; it does not guarantee that
+functions or CTEs have no side effects. Use warehouse permissions to enforce
+read-only access. Tool lists are built at startup, so restart after adding or
+changing queries. Results contain `rows` and `rowCount`; results over 100 rows are
+truncated with a note. This limit applies after fetching, not at the warehouse.
+
+For application code, `appkit.analytics.runQuery(name, parameters?, signal?)`
+returns uncapped rows and accepts the usual SQL type markers. It follows the
+same app/caller identity rules.
+
 ## HTTP endpoints
 
 The analytics plugin exposes these endpoints (mounted under `/api/analytics`):
