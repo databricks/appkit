@@ -12,7 +12,9 @@ import {
   FALLBACK_UI_TOKENS,
 } from "../constants";
 import {
+  resetColorNormalization,
   resetThemeCache,
+  toEChartsColor,
   useAllThemeColors,
   useChartUITokens,
   useResolvedColors,
@@ -874,5 +876,139 @@ describe("useResolvedColors", () => {
   test("undefined stays undefined", () => {
     const { result } = renderHook(() => useResolvedColors(undefined));
     expect(result.current).toBeUndefined();
+  });
+});
+
+/**
+ * Minimal fake 2D context: accepts colors listed in `pixels` (as the browser
+ * would), ignores anything else, and "paints" the mapped RGBA bytes.
+ */
+function mockCanvas(pixels: Record<string, [number, number, number, number]>) {
+  let fillStyle = "#000000";
+  let painted: [number, number, number, number] = [0, 0, 0, 0];
+  const ctx = {
+    get fillStyle() {
+      return fillStyle;
+    },
+    set fillStyle(value: string) {
+      if (value in pixels || value === "#000000" || value === "#ffffff") {
+        fillStyle = value;
+      }
+    },
+    clearRect: vi.fn(),
+    fillRect: vi.fn(() => {
+      painted = pixels[fillStyle] ?? [0, 0, 0, 255];
+    }),
+    getImageData: vi.fn(() => ({ data: Uint8ClampedArray.from(painted) })),
+  };
+  return vi
+    .spyOn(HTMLCanvasElement.prototype, "getContext")
+    .mockReturnValue(ctx as unknown as CanvasRenderingContext2D);
+}
+
+describe("toEChartsColor", () => {
+  beforeEach(() => resetColorNormalization());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    resetColorNormalization();
+  });
+
+  test("passes zrender-parseable colors through without touching canvas", () => {
+    const spy = mockCanvas({});
+    for (const color of [
+      "#abc",
+      "#a1b2c3",
+      "#a1b2c3ff",
+      "rgb(1, 2, 3)",
+      "rgba(1, 2, 3, 0.5)",
+      "hsl(221, 83%, 53%)",
+      "hsla(221, 83%, 53%, 1)",
+    ]) {
+      expect(toEChartsColor(color)).toBe(color);
+    }
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  test("converts oklch() to rgba() so the hover state can lift it", () => {
+    mockCanvas({ "oklch(0.646 0.222 41.116)": [245, 74, 0, 255] });
+    expect(toEChartsColor("oklch(0.646 0.222 41.116)")).toBe(
+      "rgba(245, 74, 0, 1)",
+    );
+  });
+
+  test("converts space-separated hsl() and keeps alpha", () => {
+    mockCanvas({ "hsl(221 83% 53% / 50%)": [37, 99, 235, 128] });
+    expect(toEChartsColor("hsl(221 83% 53% / 50%)")).toBe(
+      "rgba(37, 99, 235, 0.502)",
+    );
+  });
+
+  test("returns invalid colors unchanged", () => {
+    mockCanvas({});
+    expect(toEChartsColor("not-a-color")).toBe("not-a-color");
+  });
+
+  test("returns the input when no 2D canvas is available", () => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    expect(toEChartsColor("oklch(0.5 0.1 200)")).toBe("oklch(0.5 0.1 200)");
+  });
+
+  test("caches conversions", () => {
+    mockCanvas({ "oklch(0.5 0.1 200)": [0, 120, 140, 255] });
+    toEChartsColor("oklch(0.5 0.1 200)");
+    toEChartsColor("oklch(0.5 0.1 200)");
+    const ctx = HTMLCanvasElement.prototype.getContext.call(
+      document.createElement("canvas"),
+      "2d",
+    ) as unknown as { fillRect: ReturnType<typeof vi.fn> };
+    expect(ctx.fillRect).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("oklch theme tokens", () => {
+  const originalMatchMedia = window.matchMedia;
+  beforeEach(() => {
+    resetThemeCache();
+    resetColorNormalization();
+    window.matchMedia = createMockMatchMedia() as typeof window.matchMedia;
+    mockCanvas({
+      "oklch(0.646 0.222 41.116)": [245, 74, 0, 255],
+      "oklch(0.6 0.118 184.704)": [0, 150, 137, 255],
+    });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    resetThemeCache();
+    resetColorNormalization();
+    window.matchMedia = originalMatchMedia;
+  });
+
+  test("useThemeColors normalizes oklch CSS variables", () => {
+    vi.spyOn(window, "getComputedStyle").mockImplementation(
+      () =>
+        ({
+          getPropertyValue: (name: string) =>
+            name === CHART_COLOR_VARS_CATEGORICAL[0]
+              ? "oklch(0.646 0.222 41.116)"
+              : "",
+        }) as unknown as CSSStyleDeclaration,
+    );
+    const { result } = renderHook(() => useThemeColors("categorical"));
+    expect(result.current).toEqual(["rgba(245, 74, 0, 1)"]);
+  });
+
+  test("useResolvedColors normalizes var() tokens and literal oklch colors", () => {
+    document.documentElement.style.setProperty(
+      "--test-oklch",
+      "oklch(0.646 0.222 41.116)",
+    );
+    const { result } = renderHook(() =>
+      useResolvedColors(["var(--test-oklch)", "oklch(0.6 0.118 184.704)"]),
+    );
+    expect(result.current).toEqual([
+      "rgba(245, 74, 0, 1)",
+      "rgba(0, 150, 137, 1)",
+    ]);
+    document.documentElement.style.removeProperty("--test-oklch");
   });
 });

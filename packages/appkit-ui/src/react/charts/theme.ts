@@ -53,6 +53,96 @@ function clearThemeCaches(): void {
   uiTokenCache = null;
 }
 
+// ============================================================================
+// Color Normalization (for ECharts/zrender)
+// ============================================================================
+
+/**
+ * Colors zrender's own parser understands: hex, and comma-separated
+ * `rgb[a]()` / `hsl[a]()`. These pass through untouched.
+ */
+const ZRENDER_SAFE_COLOR =
+  /^(#[0-9a-f]{3,4}|#[0-9a-f]{6}|#[0-9a-f]{8}|(rgb|hsl)a?\([^()]*,[^()]*\))$/i;
+
+/** Normalized results, keyed by the input color string. */
+const normalizedColorCache = new Map<string, string>();
+
+let probeContext: CanvasRenderingContext2D | null | undefined;
+
+/** Lazily creates a 1x1 canvas context used to let the browser parse colors. */
+function getProbeContext(): CanvasRenderingContext2D | null {
+  if (probeContext !== undefined) return probeContext;
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1;
+    canvas.height = 1;
+    probeContext = canvas.getContext("2d", { willReadFrequently: true });
+  } catch {
+    probeContext = null;
+  }
+  return probeContext;
+}
+
+/**
+ * Converts any CSS color the browser understands (`oklch()`, `lab()`,
+ * space-separated `hsl(221 83% 53%)`, named colors, ...) into an `rgba()`
+ * string zrender can parse.
+ *
+ * Why: ECharts draws the hover (emphasis) state by darkening the series color
+ * with zrender's color parser. When that parser can't read the color, the
+ * hovered fill becomes `undefined` and the bar/slice turns invisible, even
+ * though the browser canvas painted the resting state fine.
+ *
+ * The color is painted onto a 1x1 canvas and read back as sRGB pixels, which
+ * also gamut-maps wide-gamut colors. Strings the browser rejects, and
+ * environments without a 2D canvas (SSR, jsdom), return the input unchanged.
+ *
+ * @param color - Any CSS color string.
+ * @returns A zrender-parseable color string, or the input if it can't be converted.
+ * @internal
+ */
+export function toEChartsColor(color: string): string {
+  const value = color.trim();
+  if (!value || ZRENDER_SAFE_COLOR.test(value)) return value;
+  if (typeof document === "undefined") return value;
+
+  const cached = normalizedColorCache.get(value);
+  if (cached !== undefined) return cached;
+
+  const ctx = getProbeContext();
+  if (!ctx) return value;
+
+  // An invalid color leaves fillStyle unchanged; two different sentinels tell
+  // "invalid" apart from a valid color that equals one of them.
+  ctx.fillStyle = "#000000";
+  ctx.fillStyle = value;
+  const first = ctx.fillStyle;
+  ctx.fillStyle = "#ffffff";
+  ctx.fillStyle = value;
+  if (first === "#000000" && ctx.fillStyle === "#ffffff") {
+    normalizedColorCache.set(value, value);
+    return value;
+  }
+
+  ctx.clearRect(0, 0, 1, 1);
+  ctx.fillRect(0, 0, 1, 1);
+  const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+  const alpha = Math.round((a / 255) * 1000) / 1000;
+  const result = `rgba(${r}, ${g}, ${b}, ${alpha})`;
+
+  normalizedColorCache.set(value, result);
+  return result;
+}
+
+/**
+ * Resets the normalized-color cache and probe canvas. Used by tests.
+ * @internal
+ */
+export function resetColorNormalization(): void {
+  normalizedColorCache.clear();
+  probeContext = undefined;
+}
+
 /**
  * Gets theme colors with module-level caching.
  * Avoids repeated CSS variable lookups for the same palette within a theme.
@@ -74,7 +164,7 @@ function getThemeColors(palette: ChartColorPalette = "categorical"): string[] {
 
   for (const varName of config.vars) {
     const value = styles.getPropertyValue(varName).trim();
-    if (value) colors.push(value);
+    if (value) colors.push(toEChartsColor(value));
   }
 
   const result = colors.length > 0 ? colors : config.fallback;
@@ -87,8 +177,8 @@ function getThemeColors(palette: ChartColorPalette = "categorical"): string[] {
 
 /**
  * Gets the chart UI tokens (axis text, titles, grid lines) with caching.
- * Authored in `hsla` because ECharts/zrender cannot parse the `oklch` semantic
- * tokens.
+ * Authored in `hsla`; other formats (e.g. `oklch`) are normalized with
+ * {@link toEChartsColor} because ECharts/zrender cannot parse them.
  */
 function getThemeUITokens(): ChartUITokens {
   if (typeof window === "undefined") return FALLBACK_UI_TOKENS;
@@ -98,7 +188,7 @@ function getThemeUITokens(): ChartUITokens {
   const styles = getComputedStyle(document.documentElement);
   const read = (varName: string, fallback: string): string => {
     const value = styles.getPropertyValue(varName).trim();
-    return value || fallback;
+    return value ? toEChartsColor(value) : fallback;
   };
 
   uiTokenCache = {
@@ -235,20 +325,19 @@ const CSS_VAR_PATTERN = /^var\(\s*(--[\w-]+)\s*(?:,\s*(.+?)\s*)?\)$/;
 
 /**
  * Resolves `var(--name)` and `var(--name, fallback)` colors against the root
- * element's computed style. ECharts draws on a canvas and can't resolve
- * `var()`, so an unresolved token draws grey. Other colors pass through.
+ * element's computed style, then normalizes every color with
+ * {@link toEChartsColor}. ECharts draws on a canvas and can't resolve `var()`
+ * (an unresolved token draws grey), and its hover state can't parse `oklch()`.
  */
 function resolveColors(colors: string[]): string[] {
   if (typeof window === "undefined") return colors;
-  if (!colors.some((color) => CSS_VAR_PATTERN.test(color.trim()))) {
-    return colors;
-  }
-  const styles = getComputedStyle(document.documentElement);
+  const hasVar = colors.some((color) => CSS_VAR_PATTERN.test(color.trim()));
+  const styles = hasVar ? getComputedStyle(document.documentElement) : null;
   return colors.map((color) => {
-    const match = CSS_VAR_PATTERN.exec(color.trim());
-    if (!match) return color;
+    const match = styles ? CSS_VAR_PATTERN.exec(color.trim()) : null;
+    if (!match || !styles) return toEChartsColor(color);
     const value = styles.getPropertyValue(match[1]).trim();
-    return value || match[2] || color;
+    return value ? toEChartsColor(value) : toEChartsColor(match[2] || color);
   });
 }
 
