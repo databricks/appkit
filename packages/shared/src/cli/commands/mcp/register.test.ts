@@ -1,0 +1,383 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// Fake `databricks` CLI: each call is recorded; `respond` decides the outcome.
+const calls: string[][] = [];
+let respond: (args: string[]) => { out?: string; err?: string; code?: string };
+vi.mock("node:child_process", () => ({
+  execFile: (_bin: string, args: string[], cb: any) => {
+    calls.push(args);
+    const r = respond(args);
+    if (r.err !== undefined || r.code) {
+      cb(
+        Object.assign(new Error(r.err ?? ""), { code: r.code }),
+        "",
+        r.err ?? "",
+      );
+    } else cb(null, r.out ?? "", "");
+  },
+}));
+
+import { mcpCommand } from "./index";
+
+const FQN = "main.default.my_app";
+const ok = (out = "{}") => ({ out });
+const notFound = { err: "Error: 404 NOT_FOUND mcp service does not exist" };
+const api = (method: string) => calls.filter((c) => c[1] === method);
+const body = (c: string[]) => JSON.parse(c[c.indexOf("--json") + 1]);
+const APP_PERMS = "/api/2.0/permissions/apps/";
+const appAcl = (acl: unknown[] = []) =>
+  ok(JSON.stringify({ access_control_list: acl }));
+
+async function run(...argv: string[]) {
+  // Commander keeps option values on the singleton between parses.
+  for (const c of mcpCommand.commands) {
+    c.setOptionValue("app", undefined);
+    c.setOptionValue("profile", undefined);
+    c.setOptionValue("grant", []);
+  }
+  await mcpCommand.parseAsync(argv, { from: "user" });
+}
+
+describe("appkit mcp", () => {
+  let log: ReturnType<typeof vi.spyOn>;
+  let errLog: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    calls.length = 0;
+    process.exitCode = undefined;
+    log = vi.spyOn(console, "log").mockImplementation(() => {});
+    errLog = vi.spyOn(console, "error").mockImplementation(() => {});
+    respond = (args) => {
+      if (args[0] === "auth")
+        return ok('{"details":{"host":"https://ws.example.com/"}}');
+      if (args[1] === "get")
+        return args[2].startsWith(APP_PERMS) ? appAcl() : notFound;
+      return ok();
+    };
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    process.exitCode = undefined;
+  });
+
+  it("creates the service with source_app and no include_tool_selectors, then prints the gateway URL", async () => {
+    await run("register", FQN, "--app", "my-app");
+    const [post] = api("post");
+    expect(post[2]).toBe(
+      "/api/2.1/unity-catalog/mcp-services?mcp_service_id=my_app&parent=schemas%2Fmain.default",
+    );
+    expect(body(post)).toEqual({
+      config: { source_app: { name: "my-app", mcp_path: "/mcp" } },
+    });
+    expect(log).toHaveBeenCalledWith(
+      `Unity Gateway URL: https://ws.example.com/ai-gateway/mcp-services/${FQN}`,
+    );
+  });
+
+  it("updates with PATCH, keeping tool selectors and rate limits and dropping source_connection", async () => {
+    respond = (args) =>
+      args[0] === "auth"
+        ? ok('{"details":{"host":"https://h"}}')
+        : args[1] === "get"
+          ? ok(
+              JSON.stringify({
+                etag: "e/1",
+                config: {
+                  source_connection: { name: "c", options: {} },
+                  include_tool_selectors: [{ name: "t" }],
+                  rate_limits: [{ calls: 5 }],
+                },
+              }),
+            )
+          : ok();
+    await run("register", FQN, "--app", "my-app");
+    expect(api("post")).toHaveLength(0);
+    const [patch] = api("patch");
+    // The etag from the GET guards against overwriting a concurrent change.
+    expect(patch[2]).toBe(
+      `/api/2.1/unity-catalog/mcp-services/${FQN}?update_mask=config&etag=e%2F1`,
+    );
+    expect(body(patch)).toEqual({
+      config: {
+        source_app: { name: "my-app", mcp_path: "/mcp" },
+        include_tool_selectors: [{ name: "t" }],
+        rate_limits: [{ calls: 5 }],
+      },
+    });
+  });
+
+  it("does not update a service whose current config or etag can't be read", async () => {
+    const bad = [
+      "{",
+      "",
+      "{}",
+      '{"etag":"e","config":null}',
+      '{"etag":"e","config":[]}',
+      '{"etag":"e","config":{"rate_limits":[]}}', // no source: a partial read
+      '{"config":{"source_app":{"name":"a"}}}', // no etag: the update can't be guarded
+      '{"etag":"","config":{"source_app":{"name":"a"}}}',
+    ];
+    for (const out of bad) {
+      calls.length = 0;
+      respond = (args) => (args[1] === "get" ? ok(out) : ok());
+      await run("register", FQN, "--app", "my-app");
+      expect(api("patch")).toHaveLength(0);
+      expect(api("post")).toHaveLength(0);
+    }
+    expect(errLog.mock.calls[0][0]).toContain("Could not parse");
+    for (const [msg] of errLog.mock.calls.slice(1)) {
+      expect(msg).toContain(
+        `Could not read the current config and etag of MCP Service ${FQN}`,
+      );
+    }
+    expect(errLog).toHaveBeenCalledTimes(bad.length);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("rejects invalid app names (including unresolved bundle variables) without calling databricks", async () => {
+    await run("register", FQN, "--app", "../../sql/x?y=");
+    expect(errLog.mock.calls[0][0]).toContain(
+      'Invalid app name "../../sql/x?y="',
+    );
+    const dir = fs.mkdtempSync(
+      path.join(process.env.TMPDIR ?? os.tmpdir(), "mcp-"),
+    );
+    fs.writeFileSync(
+      path.join(dir, "databricks.yml"),
+      "resources:\n  apps:\n    a:\n      name: ${var.app_name}\n",
+    );
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue(dir);
+    await run("register", FQN);
+    cwd.mockRestore();
+    fs.rmSync(dir, { recursive: true });
+    expect(errLog.mock.calls[1][0]).toContain("pass --app <name>");
+    expect(calls).toHaveLength(0);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("grants EXECUTE on the service and CAN_USE on the app per principal", async () => {
+    await run(
+      "register",
+      FQN,
+      "--app",
+      "my-app",
+      "--grant",
+      "a@x.com",
+      "--grant",
+      "analysts",
+      "--grant",
+      "11111111-2222-3333-4444-555555555555",
+    );
+    const patches = api("patch");
+    expect(patches).toHaveLength(6);
+    expect(patches[0][2]).toBe("/api/2.0/permissions/apps/my-app");
+    expect(body(patches[0]).access_control_list[0]).toEqual({
+      user_name: "a@x.com",
+      permission_level: "CAN_USE",
+    });
+    expect(patches[1][2]).toBe(
+      `/api/2.1/unity-catalog/permissions/mcp_service/${FQN}`,
+    );
+    expect(body(patches[1])).toEqual({
+      changes: [{ principal: "a@x.com", add: ["EXECUTE"] }],
+    });
+    expect(body(patches[2]).access_control_list[0]).toEqual({
+      group_name: "analysts",
+      permission_level: "CAN_USE",
+    });
+    expect(body(patches[4]).access_control_list[0]).toEqual({
+      service_principal_name: "11111111-2222-3333-4444-555555555555",
+      permission_level: "CAN_USE",
+    });
+  });
+
+  it("leaves an app manager's CAN_MANAGE in place and fails closed on an unreadable app ACL", async () => {
+    const base = respond;
+    const withAppPerms = (perms: ReturnType<typeof ok>) => (args: string[]) =>
+      args[1] === "get" && args[2].startsWith(APP_PERMS) ? perms : base(args);
+    respond = withAppPerms(
+      appAcl([
+        {
+          user_name: "Boss@x.com",
+          all_permissions: [
+            { permission_level: "CAN_MANAGE", inherited: false },
+          ],
+        },
+      ]),
+    );
+    await run(
+      "register",
+      FQN,
+      "--app",
+      "my-app",
+      "--grant",
+      "boss@x.com",
+      "--grant",
+      "a@x.com",
+    );
+    const appPatches = api("patch").filter((c) => c[2].startsWith(APP_PERMS));
+    expect(appPatches).toHaveLength(1);
+    expect(body(appPatches[0]).access_control_list[0].user_name).toBe(
+      "a@x.com",
+    );
+    expect(
+      api("patch").filter((c) => c[2].includes("/mcp_service/")),
+    ).toHaveLength(2);
+    expect(errLog).not.toHaveBeenCalled();
+
+    // The ACL is read again just before each principal's patch, so a promotion
+    // that lands after an earlier principal's grant is seen and kept.
+    calls.length = 0;
+    let reads = 0;
+    respond = (args) =>
+      args[1] === "get" && args[2].startsWith(APP_PERMS)
+        ? appAcl(
+            ++reads === 1
+              ? []
+              : [
+                  {
+                    user_name: "boss@x.com",
+                    all_permissions: [{ permission_level: "CAN_MANAGE" }],
+                  },
+                ],
+          )
+        : base(args);
+    await run(
+      "register",
+      FQN,
+      "--app",
+      "my-app",
+      "--grant",
+      "a@x.com",
+      "--grant",
+      "boss@x.com",
+    );
+    expect(reads).toBe(2);
+    const later = api("patch").filter((c) => c[2].startsWith(APP_PERMS));
+    expect(later.map((c) => body(c).access_control_list[0].user_name)).toEqual([
+      "a@x.com",
+    ]);
+
+    calls.length = 0;
+    respond = withAppPerms(ok("{}"));
+    await run("register", FQN, "--app", "my-app", "--grant", "a@x.com");
+    expect(errLog.mock.calls[0][0]).toContain(
+      "Could not read the permissions of app my-app",
+    );
+    expect(api("patch")).toHaveLength(0);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("explains a workspace without App sources enabled", async () => {
+    respond = (args) =>
+      args[1] === "get"
+        ? notFound
+        : args[1] === "post"
+          ? { err: "Error: unknown field: source_app" }
+          : ok();
+    await run("register", FQN, "--app", "my-app");
+    expect(errLog.mock.calls[0][0]).toContain(
+      "databricks.unitycatalog.aigov.enableMcpAppSource",
+    );
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("does not report an app-not-found error mentioning source_app as flag-off", async () => {
+    respond = (args) =>
+      args[1] === "get"
+        ? notFound
+        : { err: "Error: app 'x' not found (config.source_app.name)" };
+    await run("register", FQN, "--app", "my-app");
+    expect(errLog.mock.calls[0][0]).toBe(
+      "Error: app 'x' not found (config.source_app.name)",
+    );
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("passes other errors through with a non-zero exit", async () => {
+    respond = (args) =>
+      args[1] === "get" ? notFound : { err: "Error: PERMISSION_DENIED" };
+    await run("register", FQN, "--app", "my-app");
+    expect(errLog.mock.calls[0][0]).toBe("Error: PERMISSION_DENIED");
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("passes --profile to every databricks call", async () => {
+    await run(
+      "register",
+      FQN,
+      "--app",
+      "my-app",
+      "--grant",
+      "g",
+      "--profile",
+      "dev",
+    );
+    expect(calls.length).toBeGreaterThan(3);
+    for (const c of calls) expect(c.slice(-2)).toEqual(["--profile", "dev"]);
+  });
+
+  it("reads the app name from databricks.yml", async () => {
+    const dir = fs.mkdtempSync(
+      path.join(process.env.TMPDIR ?? os.tmpdir(), "mcp-"),
+    );
+    fs.writeFileSync(
+      path.join(dir, "databricks.yml"),
+      "resources:\n  apps:\n    a:\n      name: bundle-app\n",
+    );
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue(dir);
+    await run("register", FQN);
+    cwd.mockRestore();
+    fs.rmSync(dir, { recursive: true });
+    expect(body(api("post")[0]).config.source_app.name).toBe("bundle-app");
+  });
+
+  it("fails when no app is given or found, on a bad name, and when the CLI is missing", async () => {
+    const empty = fs.mkdtempSync(
+      path.join(process.env.TMPDIR ?? os.tmpdir(), "mcp-"),
+    );
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue(empty);
+    await run("register", FQN);
+    expect(errLog.mock.calls[0][0]).toContain("pass --app");
+    cwd.mockRestore();
+    fs.rmSync(empty, { recursive: true });
+
+    await run("register", "a.b", "--app", "x");
+    expect(errLog.mock.calls[1][0]).toContain("Invalid MCP service name");
+
+    respond = () => ({ err: "", code: "ENOENT" });
+    await run("register", FQN, "--app", "x");
+    expect(errLog.mock.calls[2][0]).toContain("`databricks` CLI was not found");
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("unregister encodes the name so a # cannot truncate the path", async () => {
+    await run("unregister", "a.b.c#x");
+    expect(calls).toEqual([
+      ["api", "delete", "/api/2.1/unity-catalog/mcp-services/a.b.c%23x"],
+    ]);
+  });
+
+  it("prints a gateway URL with the name encoded, so a # cannot cut it short", async () => {
+    await run("register", "a.b.c#x", "--app", "my-app");
+    expect(log).toHaveBeenCalledWith(
+      "Unity Gateway URL: https://ws.example.com/ai-gateway/mcp-services/a.b.c%23x",
+    );
+  });
+
+  it("unregister deletes only the service", async () => {
+    await run("unregister", FQN, "--profile", "dev");
+    expect(calls).toEqual([
+      [
+        "api",
+        "delete",
+        `/api/2.1/unity-catalog/mcp-services/${FQN}`,
+        "--profile",
+        "dev",
+      ],
+    ]);
+  });
+});

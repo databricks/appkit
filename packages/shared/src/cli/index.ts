@@ -13,6 +13,7 @@ import { docsCommand } from "./commands/docs.js";
 import { doctorCommand } from "./commands/doctor/index.js";
 import { generateTypesCommand } from "./commands/generate-types.js";
 import { lintCommand } from "./commands/lint.js";
+import { mcpCommand } from "./commands/mcp/index.js";
 import { pluginCommand } from "./commands/plugin/index.js";
 import { addCommand } from "./commands/registry/add.js";
 import { registryCommand } from "./commands/registry/index.js";
@@ -42,6 +43,7 @@ cmd.addCommand(dbCommand, { hidden: true });
 cmd.addCommand(registryCommand, { hidden: true });
 cmd.addCommand(addCommand, { hidden: true });
 cmd.addCommand(agentCommand);
+cmd.addCommand(mcpCommand);
 
 // Surface a clean message for any uncaught setup failure (e.g. a root
 // evals.config.ts that throws on import) instead of a raw unhandled-rejection
