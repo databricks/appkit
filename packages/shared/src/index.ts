@@ -16,6 +16,7 @@ export {
   pluginManifestSchema,
   APP_ONLY_RESOURCE_TYPES,
   SCOPE_BY_TYPE,
+  userApiScopeSchema,
 } from "./schemas/manifest";
 export * from "./sql";
 export * from "./sse/analytics";

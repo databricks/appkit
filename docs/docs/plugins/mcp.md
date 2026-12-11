@@ -1,0 +1,117 @@
+---
+sidebar_position: 18
+---
+
+# MCP server plugin
+
+<!-- AUTO-GENERATED: stability-banner-start -->
+:::warning Beta plugin
+This plugin is currently **beta**. APIs may change between minor releases. Import from `@databricks/appkit/beta`. See [Plugin Stability Tiers](./stability.md).
+:::
+<!-- AUTO-GENERATED: stability-banner-end -->
+
+The beta MCP plugin serves selected AppKit tools on `/mcp` using stateless
+streamable HTTP. Register the App as a Unity Catalog MCP Service behind Unity
+Gateway.
+
+:::danger Governance
+Calls made directly to `/mcp` skip Unity Gateway's governance until blocking
+direct calls exists. Restrict access to the App accordingly.
+:::
+
+## Setup
+
+`databricks apps init` does not offer this plugin yet. Add it to your server
+entry yourself:
+
+```ts
+import { createApp, genie, server } from "@databricks/appkit";
+import { mcp, tool } from "@databricks/appkit/beta";
+import { z } from "zod";
+
+await createApp({
+  plugins: [
+    server(),
+    genie({ spaces: { sales: "space-id" } }),
+    mcp({
+      name: "sales",
+      description: "Sales tools",
+      allowedOrigins: ["https://portal.example.com"],
+      tools(plugins) {
+        return {
+          ...plugins.genie.toolkit({ only: ["sales.sendMessage"] }),
+          lookupCustomer: tool({
+            description: "Look up a customer by ID",
+            schema: z.object({ id: z.string() }),
+            runAs: "user",
+            scopes: ["sql"],
+            annotations: { effect: "read" },
+            execute: async ({ id }) => ({ id }),
+          }),
+        };
+      },
+    }),
+  ],
+});
+```
+
+The object returned by `tools(plugins)` is exactly the set served. Toolkit
+entries retain their names (for example `genie.sales.sendMessage`); developer
+tools use the object key. Toolkit options `only`, `except`, `prefix` and
+`rename` work as they do for agents. Toolkit entries are read-only by default:
+write, update, destructive, and tools without an `effect` are omitted unless
+named explicitly in `only`. Developer tools are included explicitly by key.
+Each tool's schema must describe an object (`z.object(...)`); any other schema
+fails startup.
+
+## Identity and scopes
+
+`runAs: "user"` is the default and uses the caller's forwarded token.
+`runAs: "app"` executes as the App's service principal. Set it on `tool()` or
+on `toolkit()`; the caller cannot choose it. App-run tools are logged with a
+warning. `runAs` and `scopes` are honoured by `mcp()` only: agents sharing
+these tools continue to use their own identity.
+
+For user-run developer tools, supply `scopes: ["sql", ...]`. User-run toolkit
+scopes come from the plugin manifest and resource types. At startup AppKit logs
+each tool's identity and scopes and the union to declare in the App's
+`user_api_scopes`. When running in a Databricks App it also warns if the App's
+effective scopes are missing any of them. A lookup failure only warns.
+
+Lakebase toolkit tools run as the App and add no user scopes. The toolkit must
+say so: `plugins.lakebase.toolkit({ runAs: "app" })`. Without `runAs`, startup
+fails, so the App's database rights are never served by accident. Explicit
+`runAs: "user"` is refused at startup: no workspace test has yet confirmed
+that an Apps-forwarded user token can mint a Lakebase credential, and AppKit
+does not map the postgres scope. This stopgap does not affect developer tools
+that query Lakebase themselves.
+
+## Annotations
+
+| AppKit effect | `readOnlyHint` | `destructiveHint` |
+|---|---|---|
+| `read` | `true` | omitted |
+| `write` / `update` | `false` | `false` |
+| `destructive` | `false` | `true` |
+
+Legacy `readOnly` and `destructive` flags map to their corresponding hints;
+`idempotent` maps to `idempotentHint`.
+
+## HTTP behavior and errors
+
+POST supports MCP. GET and DELETE return 405. Requests without Origin are
+accepted; requests with a valid same-origin host or a listed `allowedOrigins`
+origin are accepted. Other, malformed, or `null` origins return 403. A listed
+cross-origin request gets `Access-Control-Allow-Origin`, and its CORS preflight
+(`OPTIONS`) is answered. Cookies are not allowed cross-origin, so a browser
+client sends its token in a header.
+
+Tool failures return MCP `isError` content. Missing user tokens and recognizable
+missing-scope errors identify the required `user_api_scopes`; other failures
+return a fixed message and log the details. Before MCP runs, errors return
+JSON-RPC error objects with the HTTP status preserved: malformed JSON is
+`-32700`, 413 and other 4xx are `-32600`, 401 is `-32000`, and 5xx is
+`-32603` with a fixed internal-error message.
+
+In development, AppKit's usual missing-token fallback runs a user tool as the
+service principal with a warning.

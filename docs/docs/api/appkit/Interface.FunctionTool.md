@@ -68,6 +68,26 @@ optional parameters: Record<string, unknown> | null;
 
 ***
 
+### runAs?
+
+```ts
+optional runAs: "user" | "app";
+```
+
+Honoured by mcp() only; agents use their own identity.
+
+***
+
+### scopes?
+
+```ts
+optional scopes: string[];
+```
+
+Honoured by mcp() only.
+
+***
+
 ### strict?
 
 ```ts

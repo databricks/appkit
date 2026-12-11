@@ -1,0 +1,321 @@
+import type { Server } from "node:http";
+
+import express from "express";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+
+import { AppKitMcpClient } from "../../../connectors/mcp/client";
+import { getCallerContext } from "../../../context/execution-context";
+import { tool } from "../../../core/agent/tools/tool";
+import { AuthenticationError } from "../../../errors";
+import { createTestPluginContext } from "../../../testing/test-plugin-context";
+import { McpPlugin } from "../mcp";
+
+const token = {
+  "x-forwarded-access-token": "token",
+  "x-forwarded-user": "alice",
+};
+const headers = {
+  "content-type": "application/json",
+  accept: "application/json, text/event-stream",
+  "mcp-protocol-version": "2025-03-26",
+};
+
+describe("MCP HTTP", () => {
+  let server: Server;
+  let url: string;
+  let fake: ReturnType<typeof createTestPluginContext>;
+  beforeEach(async () => {
+    fake = createTestPluginContext(
+      {
+        lakebase: {
+          query: () => getCallerContext()?.principal.userId ?? "app",
+        },
+      },
+      {
+        env: { NODE_ENV: "test", DATABRICKS_HOST: "https://workspace.example" },
+      },
+    );
+    const definition = fake.providers.get("lakebase")?.tools[0];
+    if (!definition) throw new Error("Missing Lakebase definition");
+    definition.annotations = { effect: "read" };
+    const app = express();
+    app.use((req, _res, next) =>
+      req.headers["x-test-401"]
+        ? next(
+            new AuthenticationError("secret", {
+              clientMessage: "Login required",
+            }),
+          )
+        : next(),
+    );
+    app.use((req, _res, next) =>
+      req.headers["x-test-500"]
+        ? next(new Error("sensitive server failure"))
+        : next(),
+    );
+    app.use(express.json({ limit: "1kb" }));
+    fake.ctx.registerAsRouteTarget({ addExtension: (fn) => fn(app) });
+    const plugin = new McpPlugin({
+      name: "mcp",
+      serverName: "test",
+      context: fake.ctx,
+      allowedOrigins: ["https://allowed.example"],
+      tools: (plugins: any) => ({
+        ...plugins.lakebase.toolkit({ runAs: "app" }),
+        user: tool({
+          description: "user",
+          schema: z.object({}),
+          scopes: ["sql"],
+          execute: () => getCallerContext()?.principal.userId ?? "app",
+        }),
+        app: tool({
+          description: "app",
+          schema: z.object({}),
+          runAs: "app",
+          annotations: { effect: "read" },
+          execute: () => getCallerContext()?.principal.userId ?? "app",
+        }),
+        scope: tool({
+          description: "scope",
+          schema: z.object({}),
+          runAs: "app",
+          execute: () => {
+            throw new Error("required scopes: sql [ReqId: private]");
+          },
+        }),
+        failure: tool({
+          description: "failure",
+          schema: z.object({}),
+          runAs: "app",
+          execute: () => {
+            throw new Error("private detail");
+          },
+        }),
+      }),
+    });
+    await plugin.setup();
+    server = await new Promise((resolve) => {
+      const s = app.listen(0, "127.0.0.1", () => resolve(s));
+    });
+    url = `http://127.0.0.1:${(server.address() as { port: number }).port}/mcp`;
+  });
+  afterEach(async () => {
+    await new Promise<void>((resolve, reject) =>
+      server.close((err) => (err ? reject(err) : resolve())),
+    );
+    fake.restore?.();
+    vi.restoreAllMocks();
+  });
+  async function rpc(
+    method: string,
+    params: object = {},
+    extra: Record<string, string> = {},
+  ) {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { ...headers, ...extra },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    });
+    const text = await response.text();
+    const payload = text.startsWith("event:")
+      ? (
+          text.split("\n").find((line) => line.startsWith("data: ")) ?? ""
+        ).slice(6)
+      : text;
+    return { response, body: JSON.parse(payload) as any };
+  }
+  async function call(name: string, extra: Record<string, string> = {}) {
+    return (await rpc("tools/call", { name, arguments: {} }, extra)).body
+      .result;
+  }
+  it("runs user and app tools on one endpoint; Lakebase remains app with a caller", async () => {
+    expect((await call("user", token)).content[0].text).toBe("alice");
+    expect((await call("app", token)).content[0].text).toBe("app");
+    expect((await call("lakebase.query", token)).content[0].text).toBe("app");
+    const missing = await call("user");
+    expect(missing.isError).toBe(true);
+    expect(missing.content[0].text).toContain("sql");
+    expect((await call("app")).content[0].text).toBe("app");
+  });
+  it("sanitizes errors and returns missing scope", async () => {
+    const log = vi.spyOn(console, "error");
+    expect((await call("scope")).content[0].text).toContain("sql");
+    const failure = await call("failure");
+    expect(failure.isError).toBe(true);
+    expect(failure.content[0].text).toBe('Tool "failure" failed.');
+    expect(log.mock.calls.flat().join(" ")).toContain("private detail");
+  });
+  it("lists names and annotations", async () => {
+    const { body } = await rpc("tools/list");
+    expect(body.result.tools.map((t: any) => t.name)).toEqual([
+      "lakebase.query",
+      "user",
+      "app",
+      "scope",
+      "failure",
+    ]);
+    expect(
+      body.result.tools.find((t: any) => t.name === "app").annotations
+        .readOnlyHint,
+    ).toBe(true);
+  });
+  it("maps parser and authentication errors", async () => {
+    const bad = await fetch(url, { method: "POST", headers, body: "{" });
+    expect(bad.status).toBe(400);
+    expect(((await bad.json()) as any).error.code).toBe(-32700);
+    const large = await fetch(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ value: "x".repeat(2000) }),
+    });
+    expect(large.status).toBe(413);
+    expect(((await large.json()) as any).error.code).toBe(-32600);
+    const auth = await fetch(url, {
+      method: "POST",
+      headers: { ...headers, "x-test-401": "1" },
+      body: "{}",
+    });
+    expect(auth.status).toBe(401);
+    expect(((await auth.json()) as any).error).toEqual({
+      code: -32000,
+      message: "Login required",
+    });
+  });
+  it("applies Origin policy and GET/DELETE return 405", async () => {
+    expect(
+      (
+        await rpc(
+          "tools/list",
+          {},
+          {
+            origin: "https://public.example",
+            "x-forwarded-host": "public.example",
+          },
+        )
+      ).response.status,
+    ).toBe(200);
+    for (const origin of [
+      undefined,
+      new URL(url).origin,
+      "https://allowed.example",
+    ])
+      expect(
+        (await rpc("tools/list", {}, origin ? { origin } : {})).response.status,
+      ).toBe(200);
+    for (const origin of ["https://foreign.example", "null", "not a url", ""])
+      expect((await rpc("tools/list", {}, { origin })).response.status).toBe(
+        403,
+      );
+    const allowed = "https://allowed.example";
+    expect(
+      (await rpc("tools/list", {}, { origin: allowed })).response.headers.get(
+        "access-control-allow-origin",
+      ),
+    ).toBe(allowed);
+    expect(
+      (
+        await rpc("tools/list", {}, { origin: new URL(url).origin })
+      ).response.headers.get("access-control-allow-origin"),
+    ).toBeNull();
+    const preflight = await fetch(url, {
+      method: "OPTIONS",
+      headers: {
+        origin: allowed,
+        "access-control-request-method": "POST",
+        "access-control-request-headers": "content-type, mcp-protocol-version",
+      },
+    });
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get("access-control-allow-origin")).toBe(allowed);
+    expect(preflight.headers.get("access-control-allow-methods")).toBe("POST");
+    expect(preflight.headers.get("access-control-allow-headers")).toBe(
+      "content-type, mcp-protocol-version",
+    );
+    const foreignPreflight = await fetch(url, {
+      method: "OPTIONS",
+      headers: {
+        origin: "https://foreign.example",
+        "access-control-request-method": "POST",
+      },
+    });
+    expect(foreignPreflight.status).toBe(403);
+    expect(
+      foreignPreflight.headers.get("access-control-allow-origin"),
+    ).toBeNull();
+    for (const method of ["GET", "DELETE"]) {
+      const res = await fetch(url, { method });
+      expect(res.status).toBe(405);
+      expect(res.headers.get("allow")).toBe("POST");
+    }
+  });
+  it("works with AppKitMcpClient 2025-03-26", async () => {
+    const client = new AppKitMcpClient(
+      "https://workspace.example",
+      async () => ({}),
+      {
+        workspaceHostname: "workspace.example",
+        trustedHosts: new Set(),
+        allowLocalhost: true,
+      },
+    );
+    await client.connect({ name: "local", url });
+    expect(client.getAllToolDefinitions().map((t) => t.name)).toContain(
+      "mcp.local.app",
+    );
+    expect(await client.callTool("mcp.local.app", {})).toBe("app");
+    await client.close();
+  });
+});
+
+describe("MCP through AppKit", () => {
+  it("preserves the configured server name and catches the server parser's 413", async () => {
+    const { createTestApp } = await import("../../../testing/create-test-app");
+    const { mcp } = await import("../mcp");
+    const app = await createTestApp({
+      plugins: [
+        mcp({
+          name: "sales",
+          tools: () => ({
+            hello: tool({
+              description: "hello",
+              schema: z.object({}),
+              runAs: "app",
+              execute: () => "world",
+            }),
+          }),
+        }),
+      ],
+    });
+    try {
+      const response = await app.post("/mcp", {
+        headers,
+        body: {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: {
+            protocolVersion: "2025-03-26",
+            capabilities: {},
+            clientInfo: { name: "test", version: "1" },
+          },
+        },
+      });
+      const raw = await response.text();
+      const data = raw.startsWith("event:")
+        ? (
+            raw.split("\n").find((line) => line.startsWith("data: ")) ?? ""
+          ).slice(6)
+        : raw;
+      expect(JSON.parse(data).result.serverInfo.name).toBe("sales");
+      const large = await app.post("/mcp", {
+        headers,
+        body: { data: "x".repeat(1_100_000) },
+      });
+      expect(large.status).toBe(413);
+      expect(((await large.json()) as any).error.code).toBe(-32600);
+    } finally {
+      await app.close();
+    }
+  });
+});

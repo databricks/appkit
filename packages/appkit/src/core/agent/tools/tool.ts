@@ -38,6 +38,10 @@ export interface ToolConfig<S extends z.ZodType> {
    * added this field.
    */
   annotations?: ToolAnnotations;
+  /** Honoured by mcp() only; agents use their own identity. */
+  runAs?: "user" | "app";
+  /** User API scopes required when served by mcp(); ignored by agents. */
+  scopes?: string[];
   /**
    * Returning a non-string value is fine: the agent runtime serializes
    * the result via `normalizeToolResult` before handing it to the LLM
@@ -74,6 +78,8 @@ export function tool<S extends z.ZodType>(config: ToolConfig<S>): FunctionTool {
     description: config.description,
     parameters,
     ...(config.annotations ? { annotations: config.annotations } : {}),
+    ...(config.runAs !== undefined ? { runAs: config.runAs } : {}),
+    ...(config.scopes !== undefined ? { scopes: config.scopes } : {}),
     execute: async (args: Record<string, unknown>) => {
       const parsed = config.schema.safeParse(args);
       if (!parsed.success) {
