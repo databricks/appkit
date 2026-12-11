@@ -242,6 +242,25 @@ export class AnalyticsPlugin extends Plugin implements ToolProvider {
   }
 
   /**
+   * Read a finished cache entry with the same key the inner `execute` /
+   * `getOrExecute` write uses.
+   *
+   * Invoke this on the request executor (`_asUserScoped(req)` for `.obo.sql`),
+   * not on the unscoped plugin: `generateKey` prefixes `getCurrentPrincipalKey()`,
+   * which is the caller only inside that executor. `cache.get` does not see
+   * in-flight deduped executions; those stay misses and still run readiness.
+   */
+  private async _readCachedExecution<T>(
+    cacheKey: (string | number | object)[] | undefined,
+    executorKey: string,
+  ): Promise<T | null> {
+    const enabled =
+      this.config.cache?.enabled ?? queryDefaults.cache?.enabled ?? false;
+    if (!enabled || !cacheKey || cacheKey.length === 0) return null;
+    return this.cache.get<T>(this.cache.generateKey(cacheKey, executorKey));
+  }
+
+  /**
    * Handle SQL query execution requests.
    * When called via asUser(req), uses the user's Databricks credentials.
    */
@@ -362,6 +381,17 @@ export class AnalyticsPlugin extends Plugin implements ToolProvider {
       async function* (
         signal,
       ): AsyncGenerator<AnalyticsStreamMessage, void, unknown> {
+        // Same cacheKey array and executorKey as the inner `execute` below.
+        // A hit returns before readiness so a STOPPED warehouse is not started.
+        const cached = await executor._readCachedExecution<AnalyticsSseMessage>(
+          cacheConfig.cacheKey,
+          executorKey,
+        );
+        if (cached !== null) {
+          yield cached as AnalyticsStreamMessage;
+          return;
+        }
+
         const workspaceClient = getWorkspaceClient();
         const warehouseId = await getWarehouseId();
 
@@ -645,12 +675,29 @@ export class AnalyticsPlugin extends Plugin implements ToolProvider {
     const autoStartWarehouse = this.config.autoStartWarehouse ?? true;
 
     const self = this;
+    const withMetadata = (
+      message: AnalyticsSseMessage,
+    ): AnalyticsStreamMessage =>
+      (metadata !== undefined
+        ? { ...message, metadata }
+        : message) as AnalyticsStreamMessage;
 
     await executor.executeStream(
       res,
       async function* (
         signal,
       ): AsyncGenerator<AnalyticsStreamMessage, void, unknown> {
+        // Same composed cache key and executorKey as the inner `execute`.
+        // A hit still stamps the current metadata, and does not start the warehouse.
+        const cached = await executor._readCachedExecution<AnalyticsSseMessage>(
+          cacheConfig.cacheKey,
+          executorKey,
+        );
+        if (cached !== null) {
+          yield withMetadata(cached);
+          return;
+        }
+
         const workspaceClient = getWorkspaceClient();
         const warehouseId = await getWarehouseId();
 
@@ -742,12 +789,7 @@ export class AnalyticsPlugin extends Plugin implements ToolProvider {
 
         // Stamp the metadata onto the (possibly cached) result message; the
         // cached message never carries it.
-        const resultMessage = sqlResult.data as AnalyticsSseMessage;
-        yield (
-          metadata !== undefined
-            ? { ...resultMessage, metadata }
-            : resultMessage
-        ) as AnalyticsStreamMessage;
+        yield withMetadata(sqlResult.data as AnalyticsSseMessage);
       },
       streamExecutionSettings,
       executorKey,
@@ -819,9 +861,10 @@ export class AnalyticsPlugin extends Plugin implements ToolProvider {
    *
    * The first chunk is pulled before headers are sent so a failure still
    * yields a clean JSON error; once bytes are in flight a mid-stream failure
-   * can only abort the socket. Warehouse readiness is awaited (no SSE
-   * progress on this path) — a no-op for a warm warehouse, a blocking wait
-   * on a cold start. Runs under the user's context for `.obo.sql` queries.
+   * can only abort the socket. Warehouse readiness is awaited only when the
+   * inline result is not already cached (no SSE progress on this path) — a
+   * no-op for a warm warehouse, a blocking wait on a cold start. Runs under
+   * the user's context for `.obo.sql` queries.
    */
   private async _handleArrowStreamQuery(
     req: express.Request,
@@ -852,13 +895,6 @@ export class AnalyticsPlugin extends Plugin implements ToolProvider {
     }, firstByteTimeoutMs);
 
     try {
-      // Run warehouse readiness in the SAME identity context as the query:
-      // for `.obo.sql`, `executor` is the `asUser(req)` proxy, so
-      // `getWorkspaceClient()` inside resolves to the user's client (matching
-      // the SSE path). Calling it bare here would auto-start the warehouse as
-      // the service principal even for OBO requests.
-      await executor._ensureArrowWarehouseReady(signal);
-
       const processedParams = await this.queryProcessor.processQueryParams(
         query,
         parameters,
@@ -877,6 +913,7 @@ export class AnalyticsPlugin extends Plugin implements ToolProvider {
           query,
           parameters,
           executorKey,
+          signal,
         ),
         this.SQLClient,
         query,
@@ -1010,27 +1047,49 @@ export class AnalyticsPlugin extends Plugin implements ToolProvider {
     query: string,
     parameters: IAnalyticsQueryRequest["parameters"],
     executorKey: string,
+    readySignal: AbortSignal,
   ): QueryExecutor {
     const hashedQuery = this.queryProcessor.hashQuery(query);
     const cache = this.cache;
     const enabled = this.config.cache?.enabled ?? queryDefaults.cache?.enabled;
     const ttl = this.config.cache?.ttl ?? queryDefaults.cache?.ttl;
+    // One readiness wait per request. Runs on `executor` so `.obo.sql` starts
+    // the warehouse as the user, matching the statement that follows.
+    let readiness: Promise<void> | undefined;
+    const ensureReady = () => {
+      readiness ??= executor._ensureArrowWarehouseReady(readySignal);
+      return readiness;
+    };
     return {
-      query: (q, params, formatParameters, signal) => {
-        if (!enabled || formatParameters.disposition !== "INLINE") {
+      query: async (q, params, formatParameters, signal) => {
+        // The getOrExecute key includes formatParameters, which this call
+        // receives. EXTERNAL_LINKS (and a disabled cache) never build that
+        // key — readiness still runs. A hit returns before readiness.
+        const key =
+          enabled && formatParameters.disposition === "INLINE"
+            ? [
+                "analytics:query:arrow",
+                JSON.stringify(formatParameters),
+                query_key,
+                JSON.stringify(parameters),
+                hashedQuery,
+                executorKey,
+              ]
+            : undefined;
+        if (key) {
+          const cached = await cache.get(cache.generateKey(key, executorKey));
+          if (cached !== null) return cached;
+        }
+
+        await ensureReady();
+
+        if (!key) {
           return executor.query(q, params, formatParameters, signal);
         }
         // The shared signal dedupes concurrent renders (e.g. React StrictMode
         // double-mount).
         return cache.getOrExecute(
-          [
-            "analytics:query:arrow",
-            JSON.stringify(formatParameters),
-            query_key,
-            JSON.stringify(parameters),
-            hashedQuery,
-            executorKey,
-          ],
+          key,
           (sharedSignal) =>
             executor.query(q, params, formatParameters, sharedSignal ?? signal),
           executorKey,
