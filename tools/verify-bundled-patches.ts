@@ -10,10 +10,11 @@
  * `bundledDependencies` entry resolves to the bundled (patched) copy and that
  * each of that copy's dependencies resolves too.
  *
- * When a sibling `../lakebase/tmp/*.tgz` exists (`pnpm pack:prerelease` builds
- * it), the scratch project overrides `@databricks/lakebase` with it instead of
- * fetching the pinned version from the registry. On failure, the package
- * manager's own output is printed.
+ * When the package pins `@databricks/lakebase` and a sibling `../lakebase/tmp`
+ * holds a pack of that version (`pnpm pack:prerelease` builds it), the scratch
+ * project overrides `@databricks/lakebase` with it instead of fetching the
+ * pinned version from the registry. On failure, the package manager's own
+ * output is printed.
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -48,14 +49,23 @@ for (const packageDir of packageDirs) {
   if (bundled.length === 0) continue;
 
   // The tarball pins the workspace's lakebase version, which the registry may
-  // not serve yet right after a lakebase release: install the local pack
-  // instead, as tools/prepare-template-artifact.ts does.
+  // not serve yet right after a lakebase release: install the local pack of
+  // that version (or its -pr. prerelease) instead, as
+  // tools/prepare-template-artifact.ts does.
+  const lakebaseVersion: string | undefined =
+    manifest.dependencies?.["@databricks/lakebase"];
+  const lakebasePrefix = `databricks-lakebase-${lakebaseVersion}`;
   const lakebaseDir = path.resolve(packageDir, "../lakebase/tmp");
-  const lakebaseTarball = fs.existsSync(lakebaseDir)
-    ? fs
-        .readdirSync(lakebaseDir)
-        .find((f) => /^databricks-lakebase-.+\.tgz$/.test(f))
-    : undefined;
+  const lakebaseTarball =
+    lakebaseVersion && fs.existsSync(lakebaseDir)
+      ? fs
+          .readdirSync(lakebaseDir)
+          .find(
+            (f) =>
+              f === `${lakebasePrefix}.tgz` ||
+              (f.startsWith(`${lakebasePrefix}-pr.`) && f.endsWith(".tgz")),
+          )
+      : undefined;
   const overrides = lakebaseTarball
     ? {
         "@databricks/lakebase": `file:${path.join(lakebaseDir, lakebaseTarball)}`,
@@ -91,11 +101,14 @@ for (const packageDir of packageDirs) {
         });
       } catch (error) {
         // The package manager's own output is the only clue to why it failed in CI.
-        const { stdout, stderr } = error as {
+        // The message's first line says why when it never started (ENOENT).
+        const { message, stdout, stderr } = error as Error & {
           stdout?: string;
           stderr?: string;
         };
-        fail(`${pm} install failed:\n${stdout ?? ""}${stderr ?? ""}`);
+        fail(
+          `${pm} install failed (${message.split("\n", 1)[0]}):\n${stdout ?? ""}${stderr ?? ""}`,
+        );
         continue;
       }
       const installedDir = fs.realpathSync(
