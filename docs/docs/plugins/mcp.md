@@ -61,6 +61,8 @@ tools use the object key. Toolkit options `only`, `except`, `prefix` and
 `rename` work as they do for agents. Toolkit entries are read-only by default:
 write, update, destructive, and tools without an `effect` are omitted unless
 named explicitly in `only`. Developer tools are included explicitly by key.
+Each tool's schema must describe an object (`z.object(...)`); any other schema
+fails startup.
 
 ## Identity and scopes
 
@@ -97,7 +99,10 @@ Legacy `readOnly` and `destructive` flags map to their corresponding hints;
 
 POST supports MCP. GET and DELETE return 405. Requests without Origin are
 accepted; requests with a valid same-origin host or a listed `allowedOrigins`
-origin are accepted. Other, malformed, or `null` origins return 403.
+origin are accepted. Other, malformed, or `null` origins return 403. A listed
+cross-origin request gets `Access-Control-Allow-Origin`, and its CORS preflight
+(`OPTIONS`) is answered. Cookies are not allowed cross-origin, so a browser
+client sends its token in a header.
 
 Tool failures return MCP `isError` content. Missing user tokens and recognizable
 missing-scope errors identify the required `user_api_scopes`; other failures

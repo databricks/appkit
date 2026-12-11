@@ -9,24 +9,38 @@ export function originGuard(allowedOrigins: string[] = []): RequestHandler {
   return (req, res, next) => {
     const origin = req.header("origin");
     if (origin === undefined) return next();
-    let valid = false;
+    let host: string | undefined;
     try {
       const parsed = new URL(origin);
-      valid =
+      if (
         (parsed.protocol === "http:" || parsed.protocol === "https:") &&
-        parsed.origin === origin &&
-        (parsed.host ===
-          (req.header("x-forwarded-host") ?? req.header("host")) ||
-          allowedOrigins.includes(origin));
+        parsed.origin === origin
+      )
+        host = parsed.host;
     } catch {
       /* invalid Origin */
     }
-    if (valid) return next();
-    res.status(403).json({
-      jsonrpc: "2.0",
-      id: null,
-      error: { code: -32600, message: "Forbidden origin" },
-    });
+    if (
+      host !== undefined &&
+      host === (req.header("x-forwarded-host") ?? req.header("host"))
+    )
+      return next();
+    if (host === undefined || !allowedOrigins.includes(origin)) {
+      res.status(403).json({
+        jsonrpc: "2.0",
+        id: null,
+        error: { code: -32600, message: "Forbidden origin" },
+      });
+      return;
+    }
+    // A listed cross-origin browser client needs CORS headers and an answered preflight.
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.vary("Origin");
+    if (req.method !== "OPTIONS") return next();
+    res.setHeader("Access-Control-Allow-Methods", "POST");
+    const requested = req.header("access-control-request-headers");
+    if (requested) res.setHeader("Access-Control-Allow-Headers", requested);
+    res.status(204).end();
   };
 }
 

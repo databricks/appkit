@@ -35,7 +35,9 @@ const knownScopes: ReadonlySet<string> = new Set(userApiScopeSchema.options);
 
 /** Scope names from a missing-scope error, limited to real scope names: the rest is exception text. */
 function missingScopes(error: unknown, declared: string[]): string[] {
-  const named = (getRequiredScopes(error) ?? "").split(/[\s,]+/);
+  const named = (getRequiredScopes(error) ?? "")
+    .split(/[\s,]+/)
+    .map((scope) => scope.replace(/[.;:]+$/, ""));
   return [
     ...new Set(
       named.filter(
@@ -172,6 +174,15 @@ export function resolveTools(
           ? pluginScopes(provider as ToolProvider)
           : [...new Set(entry.scopes ?? [])];
     const definition = toolkit ? entry.def : entry;
+    const parameters = (definition.parameters ?? {
+      type: "object",
+      properties: {},
+    }) as Record<string, unknown>;
+    // The MCP SDK rejects a non-object schema only at tools/list, which would break discovery of every tool.
+    if (parameters.type !== undefined && parameters.type !== "object")
+      throw new Error(
+        `MCP tool "${name}" needs an object input schema (got type ${JSON.stringify(parameters.type)}); wrap it in z.object({...})`,
+      );
     const annotations = toolkit
       ? (entry.annotations ?? entry.def.annotations)
       : entry.annotations;
@@ -190,10 +201,7 @@ export function resolveTools(
     tools.push({
       name,
       description: definition.description ?? name,
-      parameters: (definition.parameters ?? {
-        type: "object",
-        properties: {},
-      }) as Record<string, unknown>,
+      parameters,
       annotations: mapAnnotations(annotations),
       runAs,
       scopes,

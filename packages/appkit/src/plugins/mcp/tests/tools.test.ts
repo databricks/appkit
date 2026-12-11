@@ -244,6 +244,7 @@ describe("MCP tools", () => {
       leak: failing("required scopes: sql PRIVATE TOKEN"),
       list: failing("does not have required scopes: sql, files, hunter2"),
       unknown: failing("required scopes: secret-value"),
+      punctuated: failing("required scopes: sql. [ReqId: x]"),
     }));
     const texts = await Promise.all(
       tools.map(
@@ -256,7 +257,22 @@ describe("MCP tools", () => {
       'Tool "leak" requires user_api_scopes: sql.',
       'Tool "list" requires user_api_scopes: sql, files.',
       'Tool "unknown" failed.',
+      'Tool "punctuated" requires user_api_scopes: sql.',
     ]);
+  });
+
+  it("refuses a non-object tool schema at startup", () => {
+    const fake = createTestPluginContext({});
+    expect(() =>
+      resolveTools(fake.ctx, () => ({
+        scalar: tool({
+          description: "scalar",
+          schema: z.string(),
+          runAs: "app",
+          execute: () => "ok",
+        }),
+      })),
+    ).toThrow('MCP tool "scalar" needs an object input schema');
   });
 
   it("rejects hosted tools", () => {

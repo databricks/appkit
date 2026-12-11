@@ -207,6 +207,42 @@ describe("MCP HTTP", () => {
       expect((await rpc("tools/list", {}, { origin })).response.status).toBe(
         403,
       );
+    const allowed = "https://allowed.example";
+    expect(
+      (await rpc("tools/list", {}, { origin: allowed })).response.headers.get(
+        "access-control-allow-origin",
+      ),
+    ).toBe(allowed);
+    expect(
+      (
+        await rpc("tools/list", {}, { origin: new URL(url).origin })
+      ).response.headers.get("access-control-allow-origin"),
+    ).toBeNull();
+    const preflight = await fetch(url, {
+      method: "OPTIONS",
+      headers: {
+        origin: allowed,
+        "access-control-request-method": "POST",
+        "access-control-request-headers": "content-type, mcp-protocol-version",
+      },
+    });
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get("access-control-allow-origin")).toBe(allowed);
+    expect(preflight.headers.get("access-control-allow-methods")).toBe("POST");
+    expect(preflight.headers.get("access-control-allow-headers")).toBe(
+      "content-type, mcp-protocol-version",
+    );
+    const foreignPreflight = await fetch(url, {
+      method: "OPTIONS",
+      headers: {
+        origin: "https://foreign.example",
+        "access-control-request-method": "POST",
+      },
+    });
+    expect(foreignPreflight.status).toBe(403);
+    expect(
+      foreignPreflight.headers.get("access-control-allow-origin"),
+    ).toBeNull();
     for (const method of ["GET", "DELETE"]) {
       const res = await fetch(url, { method });
       expect(res.status).toBe(405);
