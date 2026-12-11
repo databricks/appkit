@@ -148,7 +148,7 @@ describe("MCP tools", () => {
     expect(entry.scopes).toEqual(["genie", "files", "sql"]);
   });
 
-  it("forces Lakebase to app and refuses explicit user", async () => {
+  it("requires an explicit app identity for Lakebase and refuses user", async () => {
     const warn = vi.spyOn(console, "warn");
     const fake = createTestPluginContext({
       lakebase: { query: () => getCallerContext()?.principal.userId ?? "app" },
@@ -156,8 +156,11 @@ describe("MCP tools", () => {
     const definition = fake.providers.get("lakebase")?.tools[0];
     if (!definition) throw new Error("Missing Lakebase definition");
     definition.annotations = { effect: "read" };
+    expect(() =>
+      resolveTools(fake.ctx, (plugins) => plugins.lakebase.toolkit()),
+    ).toThrow('must set runAs: "app". Lakebase tools run as the App');
     const [entry] = resolveTools(fake.ctx, (plugins) =>
-      plugins.lakebase.toolkit(),
+      plugins.lakebase.toolkit({ runAs: "app" }),
     );
     expect(entry.runAs).toBe("app");
     expect(entry.scopes).toEqual([]);
@@ -172,11 +175,6 @@ describe("MCP tools", () => {
       ),
     );
     expect(inside.content[0].text).toBe("app");
-    expect(
-      resolveTools(fake.ctx, (plugins) =>
-        plugins.lakebase.toolkit({ runAs: "app" }),
-      )[0].runAs,
-    ).toBe("app");
     expect(warn.mock.calls.flat().join(" ")).toContain(
       "no workspace test yet confirms",
     );

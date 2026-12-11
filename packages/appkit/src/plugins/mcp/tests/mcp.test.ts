@@ -62,7 +62,7 @@ describe("MCP HTTP", () => {
       context: fake.ctx,
       allowedOrigins: ["https://allowed.example"],
       tools: (plugins: any) => ({
-        ...plugins.lakebase.toolkit(),
+        ...plugins.lakebase.toolkit({ runAs: "app" }),
         user: tool({
           description: "user",
           schema: z.object({}),

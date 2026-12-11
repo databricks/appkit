@@ -110,7 +110,11 @@ function pluginScopes(provider: ToolProvider): string[] {
 function toolkitIdentity(name: string, requested?: Identity): Identity {
   // Stopgap: remove after a workspace test confirms Apps-forwarded user tokens can mint Lakebase credentials.
   if (name === "lakebase") {
-    if (requested === "user") throw new Error(lakebaseReason);
+    // Explicit, so the service principal's database rights are never served by accident.
+    if (requested !== "app")
+      throw new Error(
+        `A Lakebase toolkit in mcp() must set runAs: "app". ${lakebaseReason}`,
+      );
     return "app";
   }
   return requested ?? "user";

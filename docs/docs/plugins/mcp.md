@@ -78,7 +78,9 @@ each tool's identity and scopes and the union to declare in the App's
 `user_api_scopes`. When running in a Databricks App it also warns if the App's
 effective scopes are missing any of them. A lookup failure only warns.
 
-Lakebase toolkit tools run as the App and add no user scopes. Explicit
+Lakebase toolkit tools run as the App and add no user scopes. The toolkit must
+say so: `plugins.lakebase.toolkit({ runAs: "app" })`. Without `runAs`, startup
+fails, so the App's database rights are never served by accident. Explicit
 `runAs: "user"` is refused at startup: no workspace test has yet confirmed
 that an Apps-forwarded user token can mint a Lakebase credential, and AppKit
 does not map the postgres scope. This stopgap does not affect developer tools
