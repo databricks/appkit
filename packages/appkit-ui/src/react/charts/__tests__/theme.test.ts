@@ -1,4 +1,4 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import {
@@ -13,12 +13,20 @@ import {
 } from "../constants";
 import {
   resetThemeCache,
+  sampleRampForSeries,
+  toEChartsColor,
+  withThemeFallback,
   useAllThemeColors,
   useChartUITokens,
   useResolvedColors,
   useThemeColors,
 } from "../theme";
 import type { ChartColorPalette } from "../types";
+
+/** A categorical palette: the given colors, then the defaults for the rest. */
+function withDefaults(...head: string[]): string[] {
+  return [...head, ...FALLBACK_COLORS_CATEGORICAL.slice(head.length)];
+}
 
 // Create a mock matchMedia function that returns a proper MediaQueryList mock
 function createMockMatchMedia() {
@@ -107,7 +115,7 @@ describe("useThemeColors", () => {
 
       const { result } = renderHook(() => useThemeColors("categorical"));
 
-      expect(result.current).toEqual(mockColors);
+      expect(result.current).toEqual(withDefaults(...mockColors));
     });
 
     test("filters out empty/invalid CSS variable values", () => {
@@ -126,8 +134,11 @@ describe("useThemeColors", () => {
 
       const { result } = renderHook(() => useThemeColors("categorical"));
 
-      // Should only include non-empty values
-      expect(result.current).toEqual(["#ff0000", "#0000ff", "#00ff00"]);
+      // Unset slots take the default color for that slot.
+      const expected = withDefaults("#ff0000", "", "#0000ff", "", "#00ff00");
+      expected[1] = FALLBACK_COLORS_CATEGORICAL[1];
+      expected[3] = FALLBACK_COLORS_CATEGORICAL[3];
+      expect(result.current).toEqual(expected);
     });
 
     test("uses fallback when all CSS variables are empty", () => {
@@ -210,7 +221,7 @@ describe("useThemeColors", () => {
         { initialProps: { palette: "categorical" as ChartColorPalette } },
       );
 
-      expect(result.current).toEqual(["#cat1", "#cat2"]);
+      expect(result.current).toEqual(withDefaults("#cat1", "#cat2"));
 
       // Note: The current implementation only updates colors via effect listeners,
       // not directly on palette change. The initial state is set from getThemeColors
@@ -221,7 +232,7 @@ describe("useThemeColors", () => {
       // The colors won't change immediately since no theme event was fired.
       // The hook re-subscribes listeners but doesn't immediately fetch new colors.
       // This is a potential improvement area in the implementation.
-      expect(result.current).toEqual(["#cat1", "#cat2"]);
+      expect(result.current).toEqual(withDefaults("#cat1", "#cat2"));
     });
   });
 
@@ -333,7 +344,7 @@ describe("useThemeColors", () => {
       expect(MockMutationObserver).toHaveBeenCalledWith(expect.any(Function));
       expect(observeSpy).toHaveBeenCalledWith(document.documentElement, {
         attributes: true,
-        attributeFilter: ["class", "data-theme", "data-mode"],
+        attributeFilter: ["class", "data-theme", "data-mode", "style"],
       });
 
       unmount();
@@ -380,18 +391,18 @@ describe("useThemeColors", () => {
 
       const { result } = renderHook(() => useThemeColors("categorical"));
 
-      expect(result.current).toEqual(["#initial"]);
+      expect(result.current).toEqual(withDefaults("#initial"));
 
       // Simulate theme change
       act(() => {
         matchMediaCallback();
       });
 
-      expect(result.current).toEqual(["#updated"]);
+      expect(result.current).toEqual(withDefaults("#updated"));
     });
 
     test("updates colors when theme attributes change via MutationObserver", () => {
-      let mutationCallback: () => void = () => {};
+      let mutationCallback: (mutations: MutationRecord[]) => void = () => {};
 
       const MockMutationObserver = vi
         .fn()
@@ -419,14 +430,14 @@ describe("useThemeColors", () => {
 
       const { result } = renderHook(() => useThemeColors("categorical"));
 
-      expect(result.current).toEqual(["#light"]);
+      expect(result.current).toEqual(withDefaults("#light"));
 
       // Simulate class attribute change (e.g., adding "dark" class)
       act(() => {
-        mutationCallback();
+        mutationCallback([{ attributeName: "class" } as MutationRecord]);
       });
 
-      expect(result.current).toEqual(["#dark"]);
+      expect(result.current).toEqual(withDefaults("#dark"));
     });
   });
 
@@ -744,7 +755,7 @@ describe("useChartUITokens", () => {
     });
 
     test("updates tokens when theme attributes change via MutationObserver", () => {
-      let mutationCallback: () => void = () => {};
+      let mutationCallback: (mutations: MutationRecord[]) => void = () => {};
 
       window.MutationObserver = vi.fn().mockImplementation(function (callback) {
         mutationCallback = callback;
@@ -771,7 +782,7 @@ describe("useChartUITokens", () => {
       expect(result.current.axisLabel).toBe("rgb(10, 10, 10)");
 
       act(() => {
-        mutationCallback();
+        mutationCallback([{ attributeName: "class" } as MutationRecord]);
       });
 
       expect(result.current.axisLabel).toBe("rgb(20, 20, 20)");
@@ -874,5 +885,307 @@ describe("useResolvedColors", () => {
   test("undefined stays undefined", () => {
     const { result } = renderHook(() => useResolvedColors(undefined));
     expect(result.current).toBeUndefined();
+  });
+});
+
+describe("toEChartsColor", () => {
+  // A fake 2D context: knows a few colors, ignores the rest like a canvas.
+  const pixels: Record<string, number[]> = {
+    "#ffffff": [255, 255, 255, 255],
+    "#000000": [0, 0, 0, 255],
+    "oklch(0.6 0.2 30)": [215, 70, 55, 255],
+    "rgb(194 65 12 / 50%)": [194, 65, 12, 128],
+    rebeccapurple: [102, 51, 153, 255],
+  };
+  const originalGetContext = HTMLCanvasElement.prototype.getContext;
+  beforeEach(() => {
+    resetThemeCache();
+    let fill = "#000000";
+    let painted = [0, 0, 0, 0];
+    const context = {
+      get fillStyle() {
+        return fill;
+      },
+      set fillStyle(value: string) {
+        if (value in pixels) fill = value;
+      },
+      clearRect: () => {
+        painted = [0, 0, 0, 0];
+      },
+      fillRect: () => {
+        painted = pixels[fill];
+      },
+      getImageData: () => ({ data: painted }),
+    };
+    HTMLCanvasElement.prototype.getContext = (() =>
+      context) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+  });
+  afterEach(() => {
+    HTMLCanvasElement.prototype.getContext = originalGetContext;
+    resetThemeCache();
+  });
+
+  test("keeps colors ECharts parses", () => {
+    for (const color of [
+      "#2563eb",
+      "#abc",
+      "rgba(1, 2, 3, 0.5)",
+      "hsl(221, 83%, 53%)",
+      "tomato",
+    ]) {
+      expect(toEChartsColor(color)).toBe(color);
+    }
+  });
+
+  test("converts oklch, space-separated rgb and newer names to rgba", () => {
+    expect(toEChartsColor("oklch(0.6 0.2 30)")).toBe("rgba(215, 70, 55, 1)");
+    expect(toEChartsColor(" rgb(194 65 12 / 50%) ")).toBe(
+      "rgba(194, 65, 12, 0.502)",
+    );
+    expect(toEChartsColor("rebeccapurple")).toBe("rgba(102, 51, 153, 1)");
+  });
+
+  test("resolves light-dark() and currentColor in the page first", () => {
+    pixels["rgb(10, 20, 30)"] = [10, 20, 30, 255];
+    const spy = vi
+      .spyOn(window, "getComputedStyle")
+      .mockImplementation(
+        () => ({ color: "rgb(10, 20, 30)" }) as unknown as CSSStyleDeclaration,
+      );
+    expect(toEChartsColor("light-dark(#111111, #eeeeee)")).toBe(
+      "rgba(10, 20, 30, 1)",
+    );
+    expect(toEChartsColor("currentColor")).toBe("rgba(10, 20, 30, 1)");
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(document.documentElement.querySelector("span")).toBeNull();
+  });
+
+  test("a theme change converts context colors again", () => {
+    pixels["rgb(10, 20, 30)"] = [10, 20, 30, 255];
+    pixels["rgb(200, 210, 220)"] = [200, 210, 220, 255];
+    let computed = "rgb(10, 20, 30)";
+    vi.spyOn(window, "getComputedStyle").mockImplementation(
+      () =>
+        ({
+          color: computed,
+          getPropertyValue: () => "",
+        }) as unknown as CSSStyleDeclaration,
+    );
+    window.matchMedia = createMockMatchMedia() as typeof window.matchMedia;
+    const custom = renderHook(() => useResolvedColors(["currentColor"]));
+    expect(custom.result.current).toEqual(["rgba(10, 20, 30, 1)"]);
+    computed = "rgb(200, 210, 220)";
+    act(() => {
+      document.documentElement.classList.add("dark");
+    });
+    return waitFor(() =>
+      expect(custom.result.current).toEqual(["rgba(200, 210, 220, 1)"]),
+    ).finally(() => document.documentElement.classList.remove("dark"));
+  });
+
+  test("returns the color unchanged without a canvas", () => {
+    HTMLCanvasElement.prototype.getContext = (() =>
+      null) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+    expect(toEChartsColor("oklch(0.6 0.2 30)")).toBe("oklch(0.6 0.2 30)");
+  });
+
+  test("theme variables and custom colors are converted", () => {
+    vi.spyOn(window, "getComputedStyle").mockImplementation(
+      () =>
+        ({
+          getPropertyValue: (prop: string) =>
+            prop === "--chart-cat-1" ? "oklch(0.6 0.2 30)" : "",
+        }) as unknown as CSSStyleDeclaration,
+    );
+    window.matchMedia = createMockMatchMedia() as typeof window.matchMedia;
+    const theme = renderHook(() => useThemeColors("categorical"));
+    expect(theme.result.current).toEqual(withDefaults("rgba(215, 70, 55, 1)"));
+    const custom = renderHook(() =>
+      useResolvedColors(["var(--chart-cat-1)", "rebeccapurple", "#123456"]),
+    );
+    expect(custom.result.current).toEqual([
+      "rgba(215, 70, 55, 1)",
+      "rgba(102, 51, 153, 1)",
+      "#123456",
+    ]);
+    vi.restoreAllMocks();
+  });
+});
+
+describe("invalid and empty colors", () => {
+  const originalGetContext = HTMLCanvasElement.prototype.getContext;
+  beforeEach(() => {
+    resetThemeCache();
+    window.matchMedia = createMockMatchMedia() as typeof window.matchMedia;
+    // A canvas that knows hex colors only: anything else is invalid.
+    let fill = "#000000";
+    const context = {
+      get fillStyle() {
+        return fill;
+      },
+      set fillStyle(value: string) {
+        if (/^#[0-9a-f]{6}$/i.test(value)) fill = value;
+      },
+      clearRect: () => {},
+      fillRect: () => {},
+      getImageData: () => ({ data: [1, 2, 3, 255] }),
+    };
+    HTMLCanvasElement.prototype.getContext = (() =>
+      context) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    HTMLCanvasElement.prototype.getContext = originalGetContext;
+    vi.restoreAllMocks();
+    resetThemeCache();
+  });
+
+  test("an invalid color is undefined and warned about once", () => {
+    expect(toEChartsColor("not-a-color")).toBeUndefined();
+    expect(toEChartsColor("not-a-color")).toBeUndefined();
+    expect(toEChartsColor("")).toBeUndefined();
+    expect(console.warn).toHaveBeenCalledTimes(1);
+  });
+
+  test("an invalid theme variable takes the default color for its slot", () => {
+    vi.spyOn(window, "getComputedStyle").mockImplementation(
+      () =>
+        ({
+          getPropertyValue: (prop: string) =>
+            ({ "--chart-cat-1": "#c2410c", "--chart-cat-2": "not-a-color" })[
+              prop
+            ] ?? "",
+        }) as unknown as CSSStyleDeclaration,
+    );
+    const { result } = renderHook(() => useThemeColors("categorical"));
+    expect(result.current).toEqual(withDefaults("#c2410c"));
+  });
+
+  test("a ramp keeps only its valid stops", () => {
+    vi.spyOn(window, "getComputedStyle").mockImplementation(
+      () =>
+        ({
+          getPropertyValue: (prop: string) =>
+            ({
+              "--chart-seq-1": "#f7fbff",
+              "--chart-seq-2": "oops",
+              "--chart-seq-3": "#08306b",
+            })[prop] ?? "",
+        }) as unknown as CSSStyleDeclaration,
+    );
+    const { result } = renderHook(() => useThemeColors("sequential"));
+    expect(result.current).toEqual(["#f7fbff", "#08306b"]);
+  });
+
+  test("custom colors: unresolved var() and invalid entries are undefined", () => {
+    const { result } = renderHook(() =>
+      useResolvedColors(["var(--nope)", "nope", "#123456"]),
+    );
+    expect(result.current).toEqual([undefined, undefined, "#123456"]);
+  });
+});
+
+describe("withThemeFallback", () => {
+  const theme = ["#t1", "#t2", "#t3"];
+
+  test("no custom colors, or none valid, uses the theme", () => {
+    expect(withThemeFallback(undefined, theme, false)).toBe(theme);
+    expect(withThemeFallback([], theme, false)).toBe(theme);
+    expect(withThemeFallback([undefined], theme, true)).toBe(theme);
+  });
+
+  test("an invalid slot takes the theme color for that slot", () => {
+    expect(withThemeFallback(["#a", undefined, "#c"], theme, false)).toEqual([
+      "#a",
+      "#t2",
+      "#c",
+    ]);
+  });
+
+  test("fewer colors than the theme are padded with the theme's", () => {
+    expect(withThemeFallback(["#a"], theme, false)).toEqual([
+      "#a",
+      "#t2",
+      "#t3",
+    ]);
+    expect(withThemeFallback(["#a"], theme, true)).toEqual(["#a"]);
+  });
+
+  test("a ramp drops its invalid stops", () => {
+    expect(withThemeFallback(["#a", undefined, "#c"], theme, true)).toEqual([
+      "#a",
+      "#c",
+    ]);
+  });
+});
+
+describe("inline style theme changes", () => {
+  const originalMatchMedia = window.matchMedia;
+  beforeEach(() => {
+    resetThemeCache();
+    window.matchMedia = createMockMatchMedia() as typeof window.matchMedia;
+  });
+  afterEach(() => {
+    document.documentElement.style.removeProperty("--chart-cat-1");
+    window.matchMedia = originalMatchMedia;
+    resetThemeCache();
+  });
+
+  test("setting a chart variable on <html> recolors mounted charts", async () => {
+    document.documentElement.style.setProperty("--chart-cat-1", "#111111");
+    const { result } = renderHook(() => useThemeColors("categorical"));
+    expect(result.current[0]).toBe("#111111");
+
+    act(() => {
+      document.documentElement.style.setProperty("--chart-cat-1", "#ff0000");
+    });
+    await waitFor(() => expect(result.current[0]).toBe("#ff0000"));
+  });
+
+  test("an unrelated style change does not re-read the theme", async () => {
+    const { result } = renderHook(() => useThemeColors("categorical"));
+    const spy = vi.spyOn(window, "getComputedStyle");
+    act(() => {
+      document.documentElement.style.setProperty("--scroll-y", "120px");
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(spy).not.toHaveBeenCalled();
+    expect(result.current[0]).toBe(FALLBACK_COLORS_CATEGORICAL[0]);
+    document.documentElement.style.removeProperty("--scroll-y");
+    spy.mockRestore();
+  });
+
+  test("an unrelated style change keeps the same colors array", async () => {
+    const { result } = renderHook(() => useThemeColors("categorical"));
+    const before = result.current;
+    act(() => {
+      document.documentElement.style.setProperty("overflow", "hidden");
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(result.current).toBe(before);
+    document.documentElement.style.removeProperty("overflow");
+  });
+});
+
+describe("sampleRampForSeries", () => {
+  const ramp = ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"];
+
+  test("skips the two steps next to the background", () => {
+    expect(sampleRampForSeries(ramp, 2)).toEqual(["s3", "s8"]);
+    expect(sampleRampForSeries(ramp, 3)).toEqual(["s3", "s6", "s8"]);
+  });
+
+  test("one series takes a strong step", () => {
+    expect(sampleRampForSeries(ramp, 1)).toEqual(["s7"]);
+  });
+
+  test("7 or 8 series skip fewer steps so colors don't repeat", () => {
+    expect(sampleRampForSeries(ramp, 7)).toEqual(ramp.slice(1));
+    expect(sampleRampForSeries(ramp, 8)).toEqual(ramp);
+    expect(sampleRampForSeries(ramp, 10)).toEqual(ramp);
+  });
+
+  test("a short ramp is used as is", () => {
+    expect(sampleRampForSeries(["a", "b"], 2)).toEqual(["a", "b"]);
   });
 });

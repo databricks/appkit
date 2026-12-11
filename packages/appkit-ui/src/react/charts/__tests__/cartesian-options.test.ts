@@ -405,6 +405,28 @@ describe("value labels", () => {
     expect(label.formatter({ value: 4 })).toBe("4 pts");
   });
 
+  test("stacked bars print no label for a zero or missing segment", () => {
+    const option = cartesian({ showValues: true, stacked: true });
+    const label = option.series[0].label as Label;
+    expect(label.formatter({ value: 0 })).toBe("");
+    expect(label.formatter({ value: null })).toBe("");
+    expect(label.formatter({ value: 5 })).toBe("5");
+  });
+
+  test("without a formatter labels are grouped like the axis", () => {
+    const option = cartesian({ yFields: ["a"], showValues: true });
+    const label = option.series[0].label as Label;
+    expect(label.formatter({ value: 4.2e12 })).toBe(
+      (4.2e12).toLocaleString(undefined, { maximumFractionDigits: 2 }),
+    );
+    expect(label.formatter({ value: 0.00000012 })).not.toContain("e-");
+  });
+
+  test("unstacked bars still print 0", () => {
+    const option = cartesian({ yFields: ["a"], showValues: true });
+    expect((option.series[0].label as Label).formatter({ value: 0 })).toBe("0");
+  });
+
   test("scatter points print y", () => {
     const option = cartesian({
       chartType: "scatter",
@@ -423,6 +445,33 @@ describe("value labels", () => {
     expect(
       cartesian({ chartType: "line", showValues: true }).series[0].label,
     ).toBeUndefined();
+  });
+
+  test("stacked horizontal rows thinner than a label print no values", () => {
+    const rows = Array.from({ length: 60 }, (_, i) => `Cat ${i}`);
+    const ctx = {
+      xData: rows,
+      yDataMap: { a: rows.map(() => 1), b: rows.map(() => 2) },
+      yFields: ["a", "b"],
+      colors: ["#ff0000", "#00ff00"],
+      showLegend: false,
+      showValues: true,
+    };
+    const dense = buildHorizontalBarOption(
+      { ...ctx, chartHeight: 600 },
+      true,
+    ) as { series: { label?: Label }[] };
+    expect(dense.series[0].label).toBeUndefined();
+    const roomy = buildHorizontalBarOption(
+      { ...ctx, xData: rows.slice(0, 10), chartHeight: 600 },
+      true,
+    ) as { series: { label?: Label }[] };
+    expect(roomy.series[0].label?.position).toBe("inside");
+    const zoomable = buildHorizontalBarOption(
+      { ...ctx, chartHeight: 600, zoom: true },
+      true,
+    ) as { series: { label?: Label }[] };
+    expect(zoomable.series[0].label?.position).toBe("inside");
   });
 
   test("horizontal bars print to the right", () => {
@@ -464,6 +513,67 @@ describe("combo charts and a second y axis", () => {
       yAxisIndex: 1,
       smooth: false,
     });
+  });
+
+  test("with a right axis the x axis name sits below the axis", () => {
+    const base = {
+      xField: "quarter",
+      yFields: ["revenue", "margin_pct"],
+      yDataMap: { revenue: [100, 200, 300], margin_pct: [10, 12, 9] },
+    };
+    const combo = cartesian({
+      ...base,
+      seriesConfig: { margin_pct: { type: "line", axis: "right" } },
+    }) as unknown as { xAxis: Record<string, unknown> };
+    expect(combo.xAxis).toMatchObject({
+      name: "Quarter",
+      nameLocation: "middle",
+    });
+    const plain = cartesian(base) as unknown as {
+      xAxis: Record<string, unknown>;
+    };
+    expect(plain.xAxis.nameLocation).toBeUndefined();
+  });
+
+  test("the right-axis x name clears rotated labels and the zoom slider", () => {
+    const quarters = Array.from({ length: 30 }, (_, i) => `Q${i}`);
+    const base = {
+      xField: "quarter",
+      xData: quarters,
+      yFields: ["revenue", "margin_pct"],
+      yDataMap: {
+        revenue: quarters.map(() => 1),
+        margin_pct: quarters.map(() => 2),
+      },
+      seriesConfig: {
+        margin_pct: { type: "line" as const, axis: "right" as const },
+      },
+    };
+    type Option = {
+      xAxis: { nameGap: number };
+      grid: { bottom: number };
+    };
+    const upright = cartesian({
+      ...base,
+      chartWidth: 2000,
+    }) as unknown as Option;
+    const rotated = cartesian({
+      ...base,
+      chartWidth: 400,
+    }) as unknown as Option;
+    expect(rotated.xAxis.nameGap).toBeGreaterThan(upright.xAxis.nameGap);
+    const zoomed = cartesian({
+      ...base,
+      chartWidth: 2000,
+      zoom: true,
+    }) as unknown as Option;
+    const zoomedPlain = cartesian({
+      ...base,
+      seriesConfig: undefined,
+      chartWidth: 2000,
+      zoom: true,
+    }) as unknown as Option;
+    expect(zoomed.grid.bottom).toBeGreaterThan(zoomedPlain.grid.bottom);
   });
 
   test("without series config there is one value axis", () => {
@@ -889,6 +999,53 @@ describe("time axis tick labels", () => {
       show: true,
       hideOverlap: true,
     });
+  });
+
+  test("day ticks name the month instead of a bare day or the year", () => {
+    const day = (d: number) => new Date(2026, 0, d).getTime();
+    const option = cartesian({
+      chartType: "line",
+      isTimeSeries: true,
+      xData: [day(1), day(10)],
+      yFields: ["a"],
+      yDataMap: { a: [1, 2] },
+    }) as unknown as {
+      xAxis: { axisLabel: { formatter: (v: number) => string } };
+    };
+    const format = option.xAxis.axisLabel.formatter;
+    expect(format(day(1))).toBe("Jan 1");
+    expect(format(day(2))).toBe("Jan 2");
+    expect(format(new Date(2026, 0, 2, 14).getTime())).toBe("14:00");
+  });
+
+  test("a long span keeps month and year ticks short", () => {
+    const option = cartesian({
+      chartType: "line",
+      isTimeSeries: true,
+      xData: [new Date(2025, 0, 1).getTime(), new Date(2026, 5, 1).getTime()],
+      yFields: ["a"],
+      yDataMap: { a: [1, 2] },
+    }) as unknown as {
+      xAxis: { axisLabel: { formatter: (v: number) => string } };
+    };
+    const format = option.xAxis.axisLabel.formatter;
+    expect(format(new Date(2026, 0, 1).getTime())).toBe("2026");
+    expect(format(new Date(2026, 1, 1).getTime())).toBe("Feb");
+    expect(format(new Date(2026, 1, 15).getTime())).toBe("Feb 15");
+  });
+
+  test("a series of 200k timestamps builds without overflowing", () => {
+    const xData = Array.from({ length: 200_000 }, (_, i) => 1735689600000 + i);
+    const option = cartesian({
+      chartType: "line",
+      isTimeSeries: true,
+      xData,
+      yFields: ["a"],
+      yDataMap: { a: xData.map(() => 1) },
+    }) as unknown as {
+      xAxis: { axisLabel: { formatter: (v: number) => string } };
+    };
+    expect(typeof option.xAxis.axisLabel.formatter).toBe("function");
   });
 
   test("a category axis is not affected", () => {

@@ -1,3 +1,5 @@
+import { color as zrColor } from "echarts/core";
+
 import { FALLBACK_UI_TOKENS } from "./constants";
 import type {
   ChartReferenceLine,
@@ -11,6 +13,7 @@ import {
   createTimeSeriesData,
   escapeHtml,
   formatCompactNumber,
+  formatFullNumber,
   formatLabel,
   formatLocalDate,
   formatTimeLabel,
@@ -227,6 +230,22 @@ function rowLabelInterval(ctx: OptionBuilderContext): Record<string, unknown> {
     : { interval: Math.ceil(ROW_LABEL_PITCH / Math.max(pitch, 1)) - 1 };
 }
 
+/** Height a horizontal bar chart spends outside its rows (axis, legend, padding), in px. */
+const ROW_CHROME_HEIGHT = 56;
+
+/**
+ * Rows thinner than a label and its gap ({@link ROW_LABEL_PITCH}): stacked
+ * labels inside the bars printed over each other and over the neighbouring
+ * rows (hideOverlap did not catch them), so they are not drawn. With `zoom`
+ * the reader can zoom in to make room, so the labels stay.
+ */
+function rowsTooThinForLabels(ctx: OptionBuilderContext): boolean {
+  if (!ctx.chartHeight || ctx.xData.length === 0 || ctx.zoom) return false;
+  const rowsHeight =
+    ctx.chartHeight - ROW_CHROME_HEIGHT - (ctx.title ? TITLE_BAND : 0);
+  return rowsHeight / ctx.xData.length < ROW_LABEL_PITCH;
+}
+
 /** Width a category label along y (horizontal bars, heatmap rows) gets. */
 function categoryYLabelWidth(ctx: OptionBuilderContext): number {
   if (!ctx.chartWidth) return 100;
@@ -405,6 +424,13 @@ function radarLayout(ctx: OptionBuilderContext): Record<string, unknown> {
     return { axisName: { color: ui.axisTitle } };
   }
   const longest = Math.max(0, ...ctx.xData.map((x) => String(x).length));
+  // Characters that fit: every name when the longest fits in a quarter of the
+  // width. The cut used to take three more off for the ellipsis even then, so
+  // 24 names "Metric 1".."Metric 24" all read "Metric...".
+  const fitChars =
+    longest * RADAR_NAME_CHAR_WIDTH <= width * 0.25
+      ? longest
+      : Math.floor((width * 0.25) / RADAR_NAME_CHAR_WIDTH);
   const nameWidth = Math.round(
     Math.min(longest * RADAR_NAME_CHAR_WIDTH, width * 0.25),
   );
@@ -434,10 +460,9 @@ function radarLayout(ctx: OptionBuilderContext): Record<string, unknown> {
       // The width and overflow above are not applied to radar axis names, so
       // the names still ran past the card edges: cut them here as well.
       formatter: (name: string) =>
-        truncateLabel(
-          String(name),
-          Math.max(4, Math.floor(nameWidth / RADAR_NAME_CHAR_WIDTH) - 3),
-        ),
+        String(name).length <= fitChars
+          ? String(name)
+          : truncateLabel(String(name), Math.max(4, fitChars - 3)),
     },
   };
 }
@@ -550,6 +575,48 @@ interface PieSlice {
   value: ChartValue;
   /** x position of the slice; absent for the "Other" slice. */
   sourceIndex?: number;
+}
+
+/** Vertical pitch an outside pie label needs, in px. */
+const PIE_LABEL_PITCH = 18;
+/** Height above and below the pie that labels can't use, in px. */
+const PIE_LABEL_VERTICAL_PADDING = 40;
+
+/** Share of the total below which a slice is not labelled. */
+const PIE_MIN_LABEL_SHARE = 0.01;
+
+/**
+ * Names of the slices that get a label. Outside labels: the largest ones, as
+ * many as fit down the chart's height in the left and right columns. With 60
+ * slices every outside label was drawn and they piled into an unreadable
+ * block (hideOverlap did not catch it); the rest are named by the legend and
+ * tooltip. Inside labels sit on their own slice and are not capped. Slices
+ * under 1% of the total get no label either: next to a large slice they read
+ * "0%" and printed on top of each other.
+ */
+function labelledSlices(
+  slices: PieSlice[],
+  height: number,
+  outside: boolean,
+): Set<string> {
+  const capacity = outside
+    ? 2 *
+      Math.max(
+        1,
+        Math.floor((height - PIE_LABEL_VERTICAL_PADDING) / PIE_LABEL_PITCH),
+      )
+    : Infinity;
+  const total = slices.reduce((sum, s) => sum + sliceValue(s), 0);
+  const visible = slices.filter(
+    (s) => total === 0 || sliceValue(s) / total >= PIE_MIN_LABEL_SHARE,
+  );
+  if (visible.length <= capacity) return new Set(visible.map((s) => s.name));
+  return new Set(
+    [...visible]
+      .sort((a, b) => sliceValue(b) - sliceValue(a))
+      .slice(0, capacity)
+      .map((s) => s.name),
+  );
 }
 
 function sliceValue(slice: PieSlice): number {
@@ -809,6 +876,12 @@ export function buildPieOption(
     return `${truncateLabel(name, budget)}${stats}`;
   };
 
+  const labelled = labelledSlices(
+    pieData,
+    ctx.chartHeight ?? 300,
+    labelPosition === "outside",
+  );
+
   const centerLabel =
     extras.centerLabel ?? (ctx.v3 && chartType === "donut" ? true : undefined);
   const center = centerFit(
@@ -891,11 +964,24 @@ export function buildPieOption(
           ? [`${hole * radiusScale}%`, `${PIE_OUTER_RADIUS * radiusScale}%`]
           : `${PIE_OUTER_RADIUS * radiusScale}%`,
         center: layout.center,
-        data: pieData,
+        data:
+          showLabels && labelPosition !== "center"
+            ? pieData.map((slice) =>
+                labelled.has(slice.name)
+                  ? slice
+                  : {
+                      ...slice,
+                      label: { show: false },
+                      labelLine: { show: false },
+                    },
+              )
+            : pieData,
         ...(outsideLabels ? { labelLayout: { hideOverlap: true } } : {}),
         // Inside labels in the slice color vanished on their own slice; they
         // are white with a dark outline. "center" used to draw only the first
-        // slice's label in the middle; it now shows the hovered slice.
+        // slice's label in the middle; it now shows the hovered slice. On a
+        // pie it sits over the slices, so it is drawn like an inside label;
+        // in a donut's hole it takes the text color.
         label: {
           show: showLabels && labelPosition !== "center",
           position: labelPosition,
@@ -903,13 +989,15 @@ export function buildPieOption(
           ...(outsideLabels
             ? { alignTo: "edge", edgeDistance: 8, minMargin: 4 }
             : {}),
-          ...(labelPosition === "inside"
-            ? {
-                color: "#fff",
-                textBorderColor: "rgba(0, 0, 0, 0.45)",
-                textBorderWidth: 2,
-              }
-            : { color: "inherit", textBorderWidth: 0 }),
+          ...(labelPosition === "center" && isDonut
+            ? { color: ui.axisTitle, textBorderWidth: 0 }
+            : labelPosition === "inside" || labelPosition === "center"
+              ? {
+                  color: "#fff",
+                  textBorderColor: "rgba(0, 0, 0, 0.45)",
+                  textBorderWidth: 2,
+                }
+              : { color: "inherit", textBorderWidth: 0 }),
         },
         emphasis: {
           ...(showLabels && labelPosition === "center"
@@ -1044,9 +1132,10 @@ export function buildHorizontalBarOption(
                   : "total"
                 : undefined,
             ...(own === "area" ? { areaStyle: { opacity: 0.3 } } : {}),
-            label: ownLineLike
-              ? undefined
-              : valueLabel(ctx, key, stacked ? "inside" : "right"),
+            label:
+              ownLineLike || (stacked && rowsTooThinForLabels(ctx))
+                ? undefined
+                : valueLabel(ctx, key, stacked ? "inside" : "right"),
             ...valueLabelLayout(ctx, !ownLineLike),
             itemStyle: ownLineLike ? undefined : { borderRadius: [0, 4, 4, 0] },
             color: ctx.colors[idx % ctx.colors.length],
@@ -1091,6 +1180,44 @@ export interface HeatmapContext extends OptionBuilderContext {
 const SCALE_BAR_WIDTH = 14;
 /** Approximate width of one character of a scale label, in px. */
 const SCALE_CHAR_WIDTH = 7;
+/** ECharts' default length of a continuous color scale bar, in px. */
+const SCALE_BAR_MAX_HEIGHT = 140;
+/** Space an end label takes above or below the scale bar, in px. */
+const SCALE_END_LABEL_SPACE = 24;
+
+/**
+ * Length of the color scale bar: ECharts' 140 px, shorter when the chart is
+ * too short for the bar and its end labels (they were clipped in a 140 px
+ * card, and the bar ran the whole height).
+ */
+function scaleBarHeight(ctx: HeatmapContext): number | undefined {
+  if (!ctx.chartHeight) return undefined;
+  const top = ctx.title ? 40 : 12;
+  const room = ctx.chartHeight - top - 8 - 2 * SCALE_END_LABEL_SPACE;
+  return Math.max(20, Math.min(SCALE_BAR_MAX_HEIGHT, room));
+}
+
+/**
+ * Cell labels on a translucent ramp: ECharts picks white or black from the
+ * fill without its alpha, so labels on pale see-through cells were near white
+ * on near white. They use the theme's text color with a halo instead.
+ */
+function translucentRampLabel(
+  colors: string[],
+  ui: ChartUITokens,
+): Record<string, unknown> {
+  const translucent = colors.some((color) => {
+    const rgba = zrColor.parse(color);
+    return rgba !== undefined && rgba[3] < 1;
+  });
+  return translucent
+    ? {
+        color: ui.axisTitle,
+        textBorderColor: ui.tooltipBg,
+        textBorderWidth: 2,
+      }
+    : {};
+}
 
 /** Most cells a heatmap labels by default. */
 const HEATMAP_MAX_LABELLED_CELLS = 100;
@@ -1120,6 +1247,7 @@ export function buildHeatmapOption(
   const valueField = ctx.yFields[0];
   const formatter = ctx.valueFormatter;
   const axisFormatter = ctx.axisValueFormatter ?? formatter;
+  const barHeight = scaleBarHeight(ctx);
   const formatHeatmapValue = (value: number) =>
     formatter && valueField ? formatter(value, valueField) : String(value);
   const formatScaleValue = (value: number) =>
@@ -1183,14 +1311,15 @@ export function buildHeatmapOption(
       right: 4,
       top: "center",
       itemWidth: SCALE_BAR_WIDTH,
+      ...(barHeight ? { itemHeight: barHeight } : {}),
       textStyle: { color: ui.axisTitle },
       // `calculable: false` also removed the handle labels, so the scale had
       // no numbers: print the largest and smallest value at its ends.
       text: [formatScaleValue(ctx.max), formatScaleValue(ctx.min)],
-      formatter:
-        axisFormatter && valueField
-          ? (value: number) => axisFormatter(value, valueField)
-          : undefined,
+      // The formatter only feeds the hover indicator's label, which printed
+      // the hovered value beside the scale, on top of the end label. The
+      // tooltip already shows it; the indicator marker stays.
+      formatter: () => "",
       inRange: {
         // A visualMap gradient needs at least two stops; with a single-color
         // palette, ramp from a light grey to that color instead of passing a
@@ -1207,6 +1336,7 @@ export function buildHeatmapOption(
           show: ctx.autoShowLabels ? heatmapLabelsFit(ctx) : ctx.showLabels,
           formatter: (params: { data: [number, number, number] }) =>
             formatHeatmapValue(params.data[2]),
+          ...translucentRampLabel(ctx.colors, ui),
         },
         emphasis: {
           itemStyle: {
@@ -1269,6 +1399,10 @@ function scatterTooltip(ctx: OptionBuilderContext, xIsTime = false) {
 
 /** Room under a scatter plot's x ticks for the axis name, in px. */
 const SCATTER_X_NAME_BAND = 40;
+/** Gap between a category x axis and its name below upright labels, in px. */
+const X_NAME_GAP = 28;
+/** The same below 45 degree labels. */
+const X_NAME_GAP_ROTATED = 80;
 
 /** Largest |x| from which scatter x ticks are compacted. */
 const SCATTER_COMPACT_X_MIN = 10000;
@@ -1308,6 +1442,42 @@ function scatterPoints(
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Up to about two months of data, ticks fall on days. */
+const SHORT_TIME_SPAN_MS = 62 * DAY_MS;
+
+/**
+ * Tick labels of a time axis. ECharts' defaults print a bare day number
+ * ("2", "3") and, on Jan 1, the year, so ten days of data read
+ * "2026 2 3 4 …" with no month. Days now read "Jan 2"; on a span of up to
+ * about two months, month and year ticks do too ("Feb 1", "Jan 1"), while
+ * longer spans keep "Feb" and "2026". Times of day read "14:00".
+ */
+function timeAxisLabelFormatter(
+  xData: (string | number)[],
+): (value: number) => string {
+  // A loop, not Math.max(...times): spreading 100k+ points overflows the stack.
+  let min = Infinity;
+  let max = -Infinity;
+  for (const x of xData) {
+    const t = Number(x);
+    if (!Number.isFinite(t)) continue;
+    if (t < min) min = t;
+    if (t > max) max = t;
+  }
+  const short = max >= min && max - min <= SHORT_TIME_SPAN_MS;
+  return (value: number) => {
+    const d = new Date(value);
+    const month = d.toLocaleString("en-US", { month: "short" });
+    const monthDay = `${month} ${d.getDate()}`;
+    if (d.getHours() || d.getMinutes() || d.getSeconds()) {
+      const pad = (n: number) => String(n).padStart(2, "0");
+      return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+    if (d.getDate() !== 1 || short) return monthDay;
+    return d.getMonth() === 0 ? String(d.getFullYear()) : month;
+  };
+}
 const HOUR_MS = 60 * 60 * 1000;
 /** Widest a bar gets when the chart has a single category. */
 const SINGLE_BAR_MAX_WIDTH = 80;
@@ -1328,7 +1498,8 @@ function singleDateRange(
 
 /**
  * Series `label` that prints each mark's value, formatted like the value axis.
- * Stacked bars put it inside the segment.
+ * Stacked bars put it inside the segment, and a zero or missing segment has
+ * no label: its "0" was drawn on the category labels and above the stack.
  */
 function valueLabel(
   ctx: OptionBuilderContext,
@@ -1337,15 +1508,17 @@ function valueLabel(
 ): Record<string, unknown> | undefined {
   if (!ctx.showValues) return undefined;
   const ui = ctx.ui ?? FALLBACK_UI_TOKENS;
-  const format =
-    ctx.valueLabelFormatter ?? ctx.axisValueFormatter ?? ctx.valueFormatter;
+  const format = valueLabelFormat(ctx);
   return {
     show: true,
     position,
     color: position === "inside" ? undefined : ui.axisLabel,
     formatter: (params: { value: unknown }) => {
       const value = toMeasureValue(params.value);
-      return format && value !== "" ? format(value, field) : String(value);
+      if (position === "inside" && (value === "" || Number(value) === 0)) {
+        return "";
+      }
+      return value !== "" ? format(value, field) : String(value);
     },
   };
 }
@@ -1404,19 +1577,33 @@ function valueSplitNumber(ctx: OptionBuilderContext): Record<string, unknown> {
 const VALUE_LABEL_CHAR_WIDTH = 7;
 
 /**
+ * Formatter of `showValues` labels. Without one, numbers are grouped like the
+ * default ticks and tooltip: labels read "4200000000000" and "1.2e-7".
+ */
+function valueLabelFormat(
+  ctx: OptionBuilderContext,
+): NonNullable<OptionBuilderContext["valueFormatter"]> {
+  return (
+    ctx.valueLabelFormatter ??
+    ctx.axisValueFormatter ??
+    ctx.valueFormatter ??
+    formatFullNumber
+  );
+}
+
+/**
  * Width the widest value label of the unstacked bars needs, so the label of
  * the longest horizontal bar does not run off the canvas (`containLabel` does
  * not count series labels).
  */
 function valueLabelWidth(ctx: OptionBuilderContext): number {
   if (!ctx.showValues) return 0;
-  const format =
-    ctx.valueLabelFormatter ?? ctx.axisValueFormatter ?? ctx.valueFormatter;
+  const format = valueLabelFormat(ctx);
   let chars = 0;
   for (const field of ctx.yFields) {
     for (const value of chartValues(ctx)[field] ?? []) {
       if (value === null || value === "") continue;
-      const text = format ? format(value, field) : String(value);
+      const text = format(value, field);
       chars = Math.max(chars, text.length);
     }
   }
@@ -1724,6 +1911,10 @@ export function buildCartesianOption(
     ? []
     : ctx.yFields.filter((f) => ctx.seriesConfig?.[f]?.axis === "right");
   const leftFields = ctx.yFields.filter((f) => !rightFields.includes(f));
+  // A right value axis puts its lowest tick where the x axis name sits
+  // ("0Q"): the name goes centred below the axis instead.
+  const xNameBelowForRightAxis =
+    rightFields.length > 0 && !ctx.v3 && !!ctx.xField;
   // A scatter over dates plots them on a time axis, not as epoch numbers.
   const isTimeScatter = isScatter && isTimeSeries;
   // Bars over dates use a category axis of formatted dates: on a time axis
@@ -1793,10 +1984,11 @@ export function buildCartesianOption(
         : "10%",
       // With zoom, room for the slider (and the legend above it).
       bottom: zoom
-        ? ctx.showLegend && hasMultipleSeries
-          ? ZOOM_SLIDER_SIZE + 52
-          : ZOOM_SLIDER_SIZE + 20
-        : ctx.v3 && isScatter && ctx.xField
+        ? (ctx.showLegend && hasMultipleSeries
+            ? ZOOM_SLIDER_SIZE + 52
+            : ZOOM_SLIDER_SIZE + 20) +
+          (xNameBelowForRightAxis ? SCATTER_X_NAME_BAND : 0)
+        : (ctx.v3 && isScatter && ctx.xField) || xNameBelowForRightAxis
           ? // The x axis name sits between the ticks and the legend row.
             (ctx.showLegend && hasMultipleSeries ? LEGEND_BAND : 0) +
             SCATTER_X_NAME_BAND
@@ -1845,12 +2037,33 @@ export function buildCartesianOption(
           }
         : {}),
       ...axisName(ctx, isScatter, "x", ctx.xField),
+      ...(xNameBelowForRightAxis
+        ? {
+            nameLocation: "middle",
+            // Below the labels: 45 degree labels are about 72 px tall.
+            nameGap:
+              !isTimeAxis &&
+              !isTimeScatter &&
+              !isScatter &&
+              !isValueX &&
+              (isTimeBar
+                ? dateBarXAxisLabel(ctx, ctx.xData.length)
+                : categoryXAxisLabel(ctx, ctx.xData.length, 10)
+              ).rotate === 45
+                ? X_NAME_GAP_ROTATED
+                : X_NAME_GAP,
+          }
+        : {}),
       ...mergeAxisLabel(
         ui,
         isTimeAxis || isTimeScatter
           ? // Bold month or year labels printed over the day labels next to
             // them; ECharts drops the label that would overlap.
-            { show: true, hideOverlap: true }
+            {
+              show: true,
+              hideOverlap: true,
+              formatter: timeAxisLabelFormatter(ctx.xData),
+            }
           : isScatter || isValueX
             ? {
                 show: true,
@@ -2289,7 +2502,23 @@ function emphasizeSeries(
     const name = nameAt(datum, index);
     if (name === undefined) return datum;
     const opacity = selected.has(name) ? selectedOpacity : dimmedOpacity;
-    return withDatumOpacity(datum, opacity);
+    const dimmed = withDatumOpacity(datum, opacity);
+    // A pie label takes its slice's opacity, which left the dimmed slices'
+    // labels as grey smudges: they stay opaque, only the slice dims.
+    if (s.type !== "pie" || opacity === 1 || !isPlainObject(dimmed)) {
+      return dimmed;
+    }
+    const d = dimmed;
+    const label = isPlainObject(d.label) ? d.label : {};
+    const labelLine = isPlainObject(d.labelLine) ? d.labelLine : {};
+    const lineStyle = isPlainObject(labelLine.lineStyle)
+      ? labelLine.lineStyle
+      : {};
+    return {
+      ...d,
+      label: { ...label, opacity: 1 },
+      labelLine: { ...labelLine, lineStyle: { ...lineStyle, opacity: 1 } },
+    };
   });
 
   return { ...s, data };

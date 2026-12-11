@@ -46,6 +46,46 @@ describe("sparkline", () => {
     expect(box?.style.height).toBe("48px");
   });
 
+  test("an area that crosses zero fills down to the bottom of the tile", async () => {
+    const { container } = render(
+      <AreaChart
+        data={[
+          { day: "Mon", a: 20 },
+          { day: "Tue", a: -16 },
+        ]}
+        xKey="day"
+        yKey="a"
+        sparkline
+      />,
+    );
+    const option = (await sparkOption(container)) as unknown as {
+      series: { areaStyle?: { origin?: string } }[];
+    };
+    expect(option.series[0].areaStyle?.origin).toBe("start");
+  });
+
+  test("a stacked sparkline area keeps its stacked baseline", async () => {
+    const { container } = render(
+      <AreaChart
+        data={[
+          { day: "Mon", a: 20, b: 5 },
+          { day: "Tue", a: -16, b: 3 },
+        ]}
+        xKey="day"
+        yKey={["a", "b"]}
+        stacked
+        sparkline
+      />,
+    );
+    const option = (await sparkOption(container)) as unknown as {
+      series: { areaStyle?: { origin?: string } }[];
+    };
+    expect(option.series.map((s) => s.areaStyle?.origin)).toEqual([
+      undefined,
+      undefined,
+    ]);
+  });
+
   test("a missing day is a gap, not a drop to 0", async () => {
     const { container } = render(
       <AreaChart

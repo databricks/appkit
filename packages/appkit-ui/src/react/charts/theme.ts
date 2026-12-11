@@ -1,3 +1,4 @@
+import { color as zrColor } from "echarts/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
@@ -35,6 +36,96 @@ const PALETTE_CONFIG: Record<
 };
 
 // ============================================================================
+// Color normalization
+// ============================================================================
+
+/** 1×1 canvas used to convert colors to rgba; null where there is no canvas. */
+let colorProbe: CanvasRenderingContext2D | null | undefined;
+const normalizedColors = new Map<string, string | undefined>();
+const warnedColors = new Set<string>();
+
+function warnInvalidColor(color: string): void {
+  if (warnedColors.has(color)) return;
+  warnedColors.add(color);
+  console.warn(
+    `[appkit-ui] chart color "${color}" is not a valid CSS color; the theme's color is used instead.`,
+  );
+}
+
+/**
+ * Colors whose value depends on the element and color scheme. A detached
+ * canvas resolves them as black or the light branch, so they are first
+ * resolved on an element in the page.
+ */
+const CONTEXT_COLOR =
+  /currentcolor|light-dark\(|^(?:canvas|canvastext|linktext|visitedtext|activetext|buttonface|buttontext|buttonborder|field|fieldtext|highlight|highlighttext|selecteditem|selecteditemtext|mark|marktext|graytext|accentcolor|accentcolortext)$/i;
+
+function resolveInPage(value: string): string {
+  const element = document.createElement("span");
+  element.style.display = "none";
+  element.style.color = value;
+  document.documentElement.appendChild(element);
+  const computed = getComputedStyle(element).color;
+  element.remove();
+  return typeof computed === "string" && computed ? computed : value;
+}
+
+function getColorProbe(): CanvasRenderingContext2D | null {
+  if (colorProbe === undefined) {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1;
+    canvas.height = 1;
+    colorProbe = canvas.getContext("2d", { willReadFrequently: true }) ?? null;
+  }
+  return colorProbe;
+}
+
+/**
+ * Converts a CSS color to one ECharts can parse. The canvas draws `oklch()`,
+ * `lab()`, `color(display-p3 …)`, `color-mix()` and space-separated
+ * `rgb(1 2 3)`, but ECharts derives hover, legend-highlight and heatmap colors
+ * with zrender's parser, which only knows hex, comma `rgb()`/`hsl()` and CSS3
+ * names. On those colors the derived color was undefined: hovered bars,
+ * slices, lines and points vanished and heatmaps drew black. Colors zrender
+ * already parses pass through; the rest are painted on a 1×1 canvas and read
+ * back as `rgba()` (out-of-gamut colors are mapped to sRGB). Returns
+ * undefined for an empty or invalid color (including an unresolved `var()`),
+ * which the canvas would skip, so the mark kept the last color drawn or none.
+ * Without a canvas (SSR, jsdom) the color is returned as is.
+ */
+export function toEChartsColor(color: string): string | undefined {
+  const value = color.trim();
+  if (!value) return undefined;
+  if (zrColor.parse(value)) return value;
+  if (typeof document === "undefined") return value;
+  if (normalizedColors.has(value)) return normalizedColors.get(value);
+
+  const probe = getColorProbe();
+  if (!probe) return value;
+  const paint = CONTEXT_COLOR.test(value) ? resolveInPage(value) : value;
+  // An invalid color leaves fillStyle unchanged, whichever color it was.
+  probe.fillStyle = "#ffffff";
+  probe.fillStyle = paint;
+  const afterWhite = probe.fillStyle;
+  probe.fillStyle = "#000000";
+  probe.fillStyle = paint;
+  const invalid = afterWhite === "#ffffff" && probe.fillStyle === "#000000";
+  probe.clearRect(0, 0, 1, 1);
+  probe.fillRect(0, 0, 1, 1);
+  const pixel = probe.getImageData?.(0, 0, 1, 1)?.data;
+  const result = invalid
+    ? undefined
+    : pixel && pixel.length >= 4
+      ? `rgba(${pixel[0]}, ${pixel[1]}, ${pixel[2]}, ${Math.round((pixel[3] / 255) * 1000) / 1000})`
+      : value;
+  if (invalid) warnInvalidColor(value);
+
+  if (normalizedColors.size > 256) normalizedColors.clear();
+  normalizedColors.set(value, result);
+  return result;
+}
+
+// ============================================================================
 // Module-Level Caching
 // ============================================================================
 
@@ -51,6 +142,8 @@ let uiTokenCache: ChartUITokens | null = null;
 function clearThemeCaches(): void {
   colorCache.clear();
   uiTokenCache = null;
+  // `light-dark()` and `currentColor` convert differently after a change.
+  normalizedColors.clear();
 }
 
 /**
@@ -68,16 +161,21 @@ function getThemeColors(palette: ChartColorPalette = "categorical"): string[] {
     return cached;
   }
 
-  // Compute colors from CSS variables
+  // Compute colors from CSS variables. A categorical slot that is unset or
+  // invalid takes the default color for that slot: an invalid value used to
+  // hide its series, and a short palette repeated one color on every series.
+  // A ramp (sequential, diverging) keeps only its valid stops, in order.
   const styles = getComputedStyle(document.documentElement);
-  const colors: string[] = [];
-
-  for (const varName of config.vars) {
+  const values = config.vars.map((varName) => {
     const value = styles.getPropertyValue(varName).trim();
-    if (value) colors.push(value);
-  }
+    return value ? toEChartsColor(value) : undefined;
+  });
 
-  const result = colors.length > 0 ? colors : config.fallback;
+  let result: string[];
+  if (!values.some(Boolean)) result = config.fallback;
+  else if (palette === "categorical") {
+    result = values.map((value, i) => value ?? config.fallback[i]);
+  } else result = values.filter((value) => value !== undefined);
 
   // Cache the result
   colorCache.set(palette, result);
@@ -126,16 +224,36 @@ function handleThemeChange(): void {
   for (const notify of [...subscribers]) notify();
 }
 
+/** The `--chart-*` declarations in the root element's inline style. */
+function chartVarsInStyle(): string {
+  const style = document.documentElement.getAttribute("style") ?? "";
+  return style.match(/--chart-[\w-]+\s*:[^;]*/g)?.join(";") ?? "";
+}
+
 function ensureListening(): void {
   if (teardownListeners) return;
 
   const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
   mediaQuery.addEventListener("change", handleThemeChange);
 
-  const observer = new MutationObserver(handleThemeChange);
+  // `style`: theme and brand pickers set the chart variables with
+  // `document.documentElement.style.setProperty`, which charts missed. Other
+  // inline style writes (scroll lock, scroll position vars) are ignored.
+  let chartStyle = chartVarsInStyle();
+  const observer = new MutationObserver((mutations) => {
+    const next = chartVarsInStyle();
+    const chartVarsChanged = next !== chartStyle;
+    chartStyle = next;
+    if (
+      chartVarsChanged ||
+      mutations.some((mutation) => mutation.attributeName !== "style")
+    ) {
+      handleThemeChange();
+    }
+  });
   observer.observe(document.documentElement, {
     attributes: true,
-    attributeFilter: ["class", "data-theme", "data-mode"],
+    attributeFilter: ["class", "data-theme", "data-mode", "style"],
   });
 
   teardownListeners = () => {
@@ -152,6 +270,8 @@ function ensureListening(): void {
  */
 export function resetThemeCache(): void {
   clearThemeCaches();
+  warnedColors.clear();
+  colorProbe = undefined;
   subscribers.clear();
   teardownListeners?.();
   teardownListeners = null;
@@ -186,6 +306,16 @@ function useThemeChangeEffect(onChange: () => void): void {
 // Hooks
 // ============================================================================
 
+/** Keeps the previous array when the colors are the same, so charts don't rebuild. */
+function keepIfSame<T>(prev: T[] | undefined, next: T[] | undefined) {
+  return prev &&
+    next &&
+    prev.length === next.length &&
+    prev.every((color, i) => color === next[i])
+    ? prev
+    : next;
+}
+
 /**
  * Hook to get theme colors with automatic updates on theme change.
  * Re-resolves CSS variables when color scheme or theme attributes change.
@@ -203,7 +333,7 @@ export function useThemeColors(
 
   // Re-resolve colors when the theme changes.
   const updateColors = useCallback(() => {
-    setColors(getThemeColors(palette));
+    setColors((prev) => keepIfSame(prev, getThemeColors(palette)) ?? prev);
   }, [palette]);
 
   useThemeChangeEffect(updateColors);
@@ -223,7 +353,14 @@ export function useChartUITokens(): ChartUITokens {
 
   // Re-resolve tokens when the theme changes.
   const updateTokens = useCallback(() => {
-    setTokens(getThemeUITokens());
+    setTokens((prev) => {
+      const next = getThemeUITokens();
+      return (Object.keys(next) as (keyof ChartUITokens)[]).every(
+        (key) => prev[key] === next[key],
+      )
+        ? prev
+        : next;
+    });
   }, []);
 
   useThemeChangeEffect(updateTokens);
@@ -236,19 +373,19 @@ const CSS_VAR_PATTERN = /^var\(\s*(--[\w-]+)\s*(?:,\s*(.+?)\s*)?\)$/;
 /**
  * Resolves `var(--name)` and `var(--name, fallback)` colors against the root
  * element's computed style. ECharts draws on a canvas and can't resolve
- * `var()`, so an unresolved token draws grey. Other colors pass through.
+ * `var()`. Every color is then converted to one ECharts parses; an invalid or
+ * unresolved color becomes undefined ({@link toEChartsColor}).
  */
-function resolveColors(colors: string[]): string[] {
+function resolveColors(colors: string[]): (string | undefined)[] {
   if (typeof window === "undefined") return colors;
-  if (!colors.some((color) => CSS_VAR_PATTERN.test(color.trim()))) {
-    return colors;
-  }
-  const styles = getComputedStyle(document.documentElement);
+  const styles = colors.some((color) => CSS_VAR_PATTERN.test(color.trim()))
+    ? getComputedStyle(document.documentElement)
+    : undefined;
   return colors.map((color) => {
-    const match = CSS_VAR_PATTERN.exec(color.trim());
-    if (!match) return color;
+    const match = styles && CSS_VAR_PATTERN.exec(color.trim());
+    if (!match) return toEChartsColor(color);
     const value = styles.getPropertyValue(match[1]).trim();
-    return value || match[2] || color;
+    return toEChartsColor(value || match[2] || color);
   });
 }
 
@@ -258,7 +395,7 @@ function resolveColors(colors: string[]): string[] {
  */
 export function useResolvedColors(
   colors: string[] | undefined,
-): string[] | undefined {
+): (string | undefined)[] | undefined {
   const key = colors?.join("|");
   const [resolved, setResolved] = useState(() =>
     colors ? resolveColors(colors) : undefined,
@@ -274,13 +411,57 @@ export function useResolvedColors(
   }, [key]);
 
   const update = useCallback(() => {
-    setResolved(
-      colorsRef.current ? resolveColors(colorsRef.current) : undefined,
+    setResolved((prev) =>
+      keepIfSame(
+        prev,
+        colorsRef.current ? resolveColors(colorsRef.current) : undefined,
+      ),
     );
   }, []);
   useThemeChangeEffect(update);
 
   return resolved;
+}
+
+/**
+ * Custom colors with gaps filled from the theme. An empty `colors` array drew
+ * nothing (`colors[i % 0]`), and an invalid entry drew no series or reused the
+ * last color. Series and slices take the theme color for an invalid or
+ * missing slot; a heatmap ramp drops the invalid stops.
+ */
+export function withThemeFallback(
+  custom: (string | undefined)[] | undefined,
+  theme: string[],
+  ramp: boolean,
+): string[] {
+  if (!custom) return theme;
+  const valid = custom.filter((color) => color !== undefined);
+  if (valid.length === 0) return theme;
+  if (ramp) return valid;
+  const colors = custom.map((color, i) => color ?? theme[i % theme.length]);
+  // Fewer colors than the theme has: the rest come from the theme, so a
+  // single custom color no longer paints every series the same.
+  for (let i = colors.length; i < theme.length; i++) colors.push(theme[i]);
+  return colors;
+}
+
+/**
+ * Colors for `count` series or slices drawn from a sequential ramp. The first
+ * steps sit next to the background (near white in light mode, near black in
+ * dark mode), so series 1 used to be almost invisible: up to two are skipped
+ * (fewer when 7 or 8 series each need a color), and the series are spread over
+ * the rest of the ramp.
+ */
+export function sampleRampForSeries(ramp: string[], count: number): string[] {
+  // Skip up to two light steps, fewer when more series need their own color.
+  const skip = Math.max(0, Math.min(2, ramp.length - Math.max(count, 2)));
+  const usable = ramp.slice(skip);
+  if (count <= 1) return [usable[Math.floor((usable.length * 2) / 3)]];
+  if (count >= usable.length) return usable;
+  return Array.from(
+    { length: count },
+    (_, i) => usable[Math.round((i * (usable.length - 1)) / (count - 1))],
+  );
 }
 
 /**
