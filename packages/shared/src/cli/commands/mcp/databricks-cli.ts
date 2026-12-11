@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 /** Thrown when a `databricks api` call exits non-zero; `message` is the CLI's own output. */
 export class DatabricksApiError extends Error {}
 
-/** Runs `databricks api <method> <path> [--json body]` and returns parsed JSON (or undefined for an empty body). */
+/** Runs `databricks api <method> <path> [--json body]` and returns parsed JSON (undefined for an empty body); unparseable output rejects. */
 export function databricksApi(
   method: "get" | "post" | "patch" | "delete",
   path: string,
@@ -29,7 +29,11 @@ export function databricksApi(
       try {
         resolve(stdout.trim() ? JSON.parse(stdout) : undefined);
       } catch {
-        resolve(undefined);
+        reject(
+          new Error(
+            `Could not parse the response of \`databricks api ${method} ${path}\`.`,
+          ),
+        );
       }
     });
   });

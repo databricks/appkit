@@ -87,7 +87,15 @@ export const mcpRegisterCommand = new Command("register")
       const url = servicePath(fqn);
 
       const existing = await databricksApi("get", url, { profile }).then(
-        (svc) => svc ?? {},
+        (svc) => {
+          // Fail closed: updating without the current config would clear its selectors and rate limits.
+          if (typeof svc?.config !== "object" || svc.config === null) {
+            throw new Error(
+              `Could not read the current config of MCP Service ${fqn}; it was not changed.`,
+            );
+          }
+          return svc;
+        },
         (err) => {
           if (err instanceof DatabricksApiError && NOT_FOUND.test(err.message))
             return undefined;
@@ -99,7 +107,7 @@ export const mcpRegisterCommand = new Command("register")
         if (exists) {
           // "config" replaces the whole config and drops omitted optional fields, so
           // carry over the ones we don't manage; source_connection must not ride along.
-          const { include_tool_selectors, rate_limits } = existing.config ?? {};
+          const { include_tool_selectors, rate_limits } = existing.config;
           const merged = {
             ...config,
             ...(include_tool_selectors !== undefined && {
@@ -107,7 +115,12 @@ export const mcpRegisterCommand = new Command("register")
             }),
             ...(rate_limits !== undefined && { rate_limits }),
           };
-          await databricksApi("patch", `${url}?update_mask=config`, {
+          // The etag makes the server reject the update if the service changed since the GET.
+          const etag =
+            typeof existing.etag === "string"
+              ? `&etag=${encodeURIComponent(existing.etag)}`
+              : "";
+          await databricksApi("patch", `${url}?update_mask=config${etag}`, {
             body: { config: merged },
             profile,
           });
@@ -131,6 +144,16 @@ export const mcpRegisterCommand = new Command("register")
         `${exists ? "Updated" : "Created"} MCP Service ${fqn} -> app ${app}.`,
       );
 
+      const appPermsPath = `/api/2.0/permissions/apps/${app}`;
+      let appAcl: any[] = [];
+      if (opts.grant.length > 0) {
+        const perms = await databricksApi("get", appPermsPath, { profile });
+        // Fail closed: without the current ACL a CAN_USE patch could downgrade a manager.
+        if (!Array.isArray(perms?.access_control_list)) {
+          throw new Error(`Could not read the permissions of app ${app}.`);
+        }
+        appAcl = perms.access_control_list;
+      }
       for (const principal of opts.grant) {
         await databricksApi(
           "patch",
@@ -140,13 +163,25 @@ export const mcpRegisterCommand = new Command("register")
             profile,
           },
         );
-        await databricksApi("patch", `/api/2.0/permissions/apps/${app}`, {
+        const field = principalField(principal);
+        // A CAN_USE patch would replace a direct CAN_MANAGE, and a manager can already use the app.
+        const manages = appAcl.some(
+          (e) =>
+            String(e?.[field]).toLowerCase() === principal.toLowerCase() &&
+            e.all_permissions?.some(
+              (p: any) => p?.permission_level === "CAN_MANAGE",
+            ),
+        );
+        if (manages) {
+          console.log(
+            `Granted EXECUTE on ${fqn} to ${principal}; it already has CAN_MANAGE on app ${app}.`,
+          );
+          continue;
+        }
+        await databricksApi("patch", appPermsPath, {
           body: {
             access_control_list: [
-              {
-                [principalField(principal)]: principal,
-                permission_level: "CAN_USE",
-              },
+              { [field]: principal, permission_level: "CAN_USE" },
             ],
           },
           profile,
@@ -157,7 +192,7 @@ export const mcpRegisterCommand = new Command("register")
       }
 
       console.log(
-        `Unity Gateway URL: ${await workspaceHost(profile)}/ai-gateway/mcp-services/${fqn}`,
+        `Unity Gateway URL: ${await workspaceHost(profile)}/ai-gateway/mcp-services/${encodeFqn(fqn)}`,
       );
     } catch (err) {
       console.error(err instanceof Error ? err.message : String(err));

@@ -28,6 +28,9 @@ const ok = (out = "{}") => ({ out });
 const notFound = { err: "Error: 404 NOT_FOUND mcp service does not exist" };
 const api = (method: string) => calls.filter((c) => c[1] === method);
 const body = (c: string[]) => JSON.parse(c[c.indexOf("--json") + 1]);
+const APP_PERMS = "/api/2.0/permissions/apps/";
+const appAcl = (acl: unknown[] = []) =>
+  ok(JSON.stringify({ access_control_list: acl }));
 
 async function run(...argv: string[]) {
   // Commander keeps option values on the singleton between parses.
@@ -50,7 +53,8 @@ describe("appkit mcp", () => {
     respond = (args) => {
       if (args[0] === "auth")
         return ok('{"details":{"host":"https://ws.example.com/"}}');
-      if (args[1] === "get") return notFound;
+      if (args[1] === "get")
+        return args[2].startsWith(APP_PERMS) ? appAcl() : notFound;
       return ok();
     };
   });
@@ -80,6 +84,7 @@ describe("appkit mcp", () => {
         : args[1] === "get"
           ? ok(
               JSON.stringify({
+                etag: "e/1",
                 config: {
                   source_connection: { name: "c", options: {} },
                   include_tool_selectors: [{ name: "t" }],
@@ -91,8 +96,9 @@ describe("appkit mcp", () => {
     await run("register", FQN, "--app", "my-app");
     expect(api("post")).toHaveLength(0);
     const [patch] = api("patch");
+    // The etag from the GET guards against overwriting a concurrent change.
     expect(patch[2]).toBe(
-      `/api/2.1/unity-catalog/mcp-services/${FQN}?update_mask=config`,
+      `/api/2.1/unity-catalog/mcp-services/${FQN}?update_mask=config&etag=e%2F1`,
     );
     expect(body(patch)).toEqual({
       config: {
@@ -101,6 +107,22 @@ describe("appkit mcp", () => {
         rate_limits: [{ calls: 5 }],
       },
     });
+  });
+
+  it("does not update a service whose current config can't be read", async () => {
+    for (const out of ["{", "", "{}", '{"config":null}']) {
+      calls.length = 0;
+      respond = (args) => (args[1] === "get" ? ok(out) : ok());
+      await run("register", FQN, "--app", "my-app");
+      expect(api("patch")).toHaveLength(0);
+      expect(api("post")).toHaveLength(0);
+    }
+    expect(errLog.mock.calls[0][0]).toContain("Could not parse");
+    expect(errLog.mock.calls[1][0]).toContain(
+      `Could not read the current config of MCP Service ${FQN}`,
+    );
+    expect(errLog).toHaveBeenCalledTimes(4);
+    expect(process.exitCode).toBe(1);
   });
 
   it("rejects invalid app names (including unresolved bundle variables) without calling databricks", async () => {
@@ -158,6 +180,50 @@ describe("appkit mcp", () => {
       service_principal_name: "11111111-2222-3333-4444-555555555555",
       permission_level: "CAN_USE",
     });
+  });
+
+  it("leaves an app manager's CAN_MANAGE in place and fails closed on an unreadable app ACL", async () => {
+    const base = respond;
+    const withAppPerms = (perms: ReturnType<typeof ok>) => (args: string[]) =>
+      args[1] === "get" && args[2].startsWith(APP_PERMS) ? perms : base(args);
+    respond = withAppPerms(
+      appAcl([
+        {
+          user_name: "Boss@x.com",
+          all_permissions: [
+            { permission_level: "CAN_MANAGE", inherited: false },
+          ],
+        },
+      ]),
+    );
+    await run(
+      "register",
+      FQN,
+      "--app",
+      "my-app",
+      "--grant",
+      "boss@x.com",
+      "--grant",
+      "a@x.com",
+    );
+    const appPatches = api("patch").filter((c) => c[2].startsWith(APP_PERMS));
+    expect(appPatches).toHaveLength(1);
+    expect(body(appPatches[0]).access_control_list[0].user_name).toBe(
+      "a@x.com",
+    );
+    expect(
+      api("patch").filter((c) => c[2].includes("/mcp_service/")),
+    ).toHaveLength(2);
+    expect(errLog).not.toHaveBeenCalled();
+
+    calls.length = 0;
+    respond = withAppPerms(ok("{}"));
+    await run("register", FQN, "--app", "my-app", "--grant", "a@x.com");
+    expect(errLog.mock.calls[0][0]).toContain(
+      "Could not read the permissions of app my-app",
+    );
+    expect(api("patch")).toHaveLength(0);
+    expect(process.exitCode).toBe(1);
   });
 
   it("explains a workspace without App sources enabled", async () => {
@@ -225,10 +291,14 @@ describe("appkit mcp", () => {
   });
 
   it("fails when no app is given or found, on a bad name, and when the CLI is missing", async () => {
-    const cwd = vi.spyOn(process, "cwd").mockReturnValue(os.tmpdir());
+    const empty = fs.mkdtempSync(
+      path.join(process.env.TMPDIR ?? os.tmpdir(), "mcp-"),
+    );
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue(empty);
     await run("register", FQN);
     expect(errLog.mock.calls[0][0]).toContain("pass --app");
     cwd.mockRestore();
+    fs.rmSync(empty, { recursive: true });
 
     await run("register", "a.b", "--app", "x");
     expect(errLog.mock.calls[1][0]).toContain("Invalid MCP service name");
@@ -244,6 +314,13 @@ describe("appkit mcp", () => {
     expect(calls).toEqual([
       ["api", "delete", "/api/2.1/unity-catalog/mcp-services/a.b.c%23x"],
     ]);
+  });
+
+  it("prints a gateway URL with the name encoded, so a # cannot cut it short", async () => {
+    await run("register", "a.b.c#x", "--app", "my-app");
+    expect(log).toHaveBeenCalledWith(
+      "Unity Gateway URL: https://ws.example.com/ai-gateway/mcp-services/a.b.c%23x",
+    );
   });
 
   it("unregister deletes only the service", async () => {
