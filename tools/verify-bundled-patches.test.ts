@@ -39,12 +39,12 @@ const fakeAppkit = () =>
     "example.tgz": "",
   });
 
-/** Replaces `npm` and `pnpm` with a script that runs `body` and exits 42. */
-function fakePackageManagers(body: string) {
+/** Replaces `npm` and `pnpm` with a script that runs `body` and exits `code`. */
+function fakePackageManagers(body: string, code = 42) {
   for (const pm of ["npm", "pnpm"]) {
     writeFileSync(
       join(scratch, "bin", pm),
-      `#!${process.execPath}\n${body}\nprocess.exit(42);\n`,
+      `#!${process.execPath}\n${body}\nprocess.exitCode = ${code};\n`,
       { mode: 0o755 },
     );
   }
@@ -84,6 +84,30 @@ test.each(["stdout", "stderr"] as const)(
     expect(output).toContain(`npm ${stream} detail`);
   },
 );
+
+test("passes a successful install that prints more than 1 MiB", () => {
+  writeTmp("appkit", {
+    "package.json": JSON.stringify({
+      name: "example",
+      bundledDependencies: ["patched"],
+    }),
+    "example.tgz": "",
+    "bin/appkit.js": "",
+    "node_modules/patched/package.json": JSON.stringify({ name: "patched" }),
+  });
+  // Installs by copying the unpacked package, after verbose-sized output.
+  const unpacked = JSON.stringify(join(scratch, "appkit", "tmp"));
+  fakePackageManagers(
+    `process.stdout.write("x".repeat(2 * 1024 * 1024));\nrequire("node:fs").cpSync(${unpacked}, "node_modules/example", { recursive: true });`,
+    0,
+  );
+  const { status, output } = runVerifier();
+  expect(output).not.toContain("install failed");
+  expect(output).toContain(
+    "✓ pnpm: patched resolves to the bundled patched copy",
+  );
+  expect(status).toBe(0);
+});
 
 test("reports why a package manager could not start", () => {
   fakeAppkit();

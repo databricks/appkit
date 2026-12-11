@@ -98,6 +98,8 @@ for (const packageDir of packageDirs) {
           cwd: scratch,
           encoding: "utf-8",
           stdio: "pipe",
+          // The default 1 MiB cap would kill a successful but verbose install.
+          maxBuffer: Infinity,
         });
       } catch (error) {
         // CI's only clue: the package manager's output, and the message's first
