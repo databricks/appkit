@@ -98,8 +98,7 @@
             }
           }
         ]
-      },
-      "stability": "beta"
+      }
     },
     "aiSearch": {
       "name": "aiSearch",

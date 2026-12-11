@@ -1,4 +1,4 @@
-import { createAgent } from "@databricks/appkit/beta";
+import { createAgent } from "@databricks/appkit";
 
 // Smart-Dashboard specialist: writes Databricks SQL against
 // `samples.nyctaxi.trips`. A sub-agent of the markdown `query` dispatcher.
