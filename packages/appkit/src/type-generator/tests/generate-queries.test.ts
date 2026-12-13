@@ -155,6 +155,22 @@ describe("generateQueriesFromDescribe", () => {
     });
   });
 
+  test("missing queries folder is no queries, not an error", async () => {
+    // A metric-views/database-only project has no config/queries dir.
+    mocks.readdir.mockRejectedValue(
+      Object.assign(new Error("ENOENT: no such file or directory, scandir"), {
+        code: "ENOENT",
+      }),
+    );
+
+    const result = await describeQueries("/queries", "wh-1");
+
+    expect(result.schemas).toEqual([]);
+    // Nothing to describe, nothing to persist.
+    expect(mocks.executeStatement).not.toHaveBeenCalled();
+    expect(mocks.saveCache).not.toHaveBeenCalled();
+  });
+
   test("success path — returns query schema", async () => {
     mocks.readdir.mockResolvedValue(["users.sql"]);
     mocks.readFile.mockResolvedValue(
