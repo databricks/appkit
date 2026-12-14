@@ -12,16 +12,17 @@ tools:
   # identity, so it runs only with a signed-in caller's token.
   - plugin:files: [obo_demo.list, obo_demo.upload]
   # Object form: prefix, only, except (wins over only), rename and runAs.
-  # runAs: app asks the demo space with the App's access, so callers need
-  # none of their own; keep it to data every caller may see (here, the NYC
-  # taxi sample).
+  # runAs: user (the default) calls as the caller. runAs: app calls as the
+  # App instead: only for tools whose data every caller may see and that
+  # keep no per-caller state, so not Genie, where any caller holding a
+  # conversation ID could read or continue that conversation.
   - plugin:genie:
       prefix: taxi.
       only: [demo.sendMessage, demo.getConversation, agent.sendMessage]
       except: [agent.sendMessage]
       rename:
         demo.sendMessage: taxi.ask
-      runAs: app
+      runAs: user
 queries: [apps_list, untagged_apps]
 ---
 
@@ -35,7 +36,7 @@ view, whose buttons call the app-only `counter_increment` and `counter_reset`;
 Workspace examples: ask the demo Genie space data questions
 (`genie.demo.*`), list and upload files in the `obo_demo` volume as
 yourself (`files.obo_demo.*`; its policy refuses the App's identity), ask
-the demo space about the NYC taxi sample as the App (`taxi.*`), list
+the same demo space under the object form's names (`taxi.*`), list
 Databricks Apps with their recent spend
 (`query.apps_list`), find apps without cost tags (`query.untagged_apps`),
 check which user you are calling as (`whoami`), and rank the busiest NYC

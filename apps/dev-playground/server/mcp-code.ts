@@ -29,13 +29,13 @@ export const mcpCodeConfig: McpPluginConfig = {
       ...plugins.genie.toolkit(),
       // mcp.md: - plugin:files: [obo_demo.list, obo_demo.upload]
       ...plugins.files.toolkit({ only: ["obo_demo.list", "obo_demo.upload"] }),
-      // mcp.md: - plugin:genie: { prefix: taxi., only: [...], except: [...], rename: {...}, runAs: app }
+      // mcp.md: - plugin:genie: { prefix: taxi., only: [...], except: [...], rename: {...}, runAs: user }
       ...plugins.genie.toolkit({
         prefix: "taxi.",
         only: ["demo.sendMessage", "demo.getConversation", "agent.sendMessage"],
         except: ["agent.sendMessage"],
         rename: { "demo.sendMessage": "taxi.ask" },
-        runAs: "app",
+        runAs: "user",
       }),
       // mcp.md: queries: [apps_list, untagged_apps]
       ...plugins.analytics.queries({ only: ["apps_list", "untagged_apps"] }),
