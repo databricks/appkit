@@ -14,6 +14,7 @@ import { createRequestScope } from "../../context/request-scope";
 import { getPluginResourceTypes } from "../../context/resource-capabilities";
 import { createPluginsProxy } from "../../core/agent/plugins-map";
 import { getRequiredScopes } from "../../core/agent/scope-error";
+import { applyToolkitOptions } from "../../core/agent/toolkit-options";
 import { resolveToolkitFromProvider } from "../../core/agent/toolkit-resolver";
 import { isFunctionTool } from "../../core/agent/tools/function-tool";
 import { captureToolInputError } from "../../core/agent/tools/tool-input-error";
@@ -65,13 +66,31 @@ interface ServedTool {
   ): Promise<{ content: { type: "text"; text: string }[]; isError?: boolean }>;
 }
 
+/** A legacy flag saying "not read-only" wins over `effect`, as in the agents' approval gate. */
+function legacyNotReadOnly(annotations?: ToolAnnotations): boolean {
+  return (
+    annotations?.destructive === true ||
+    (annotations?.readOnly === false &&
+      (annotations.effect === undefined || annotations.effect === "read"))
+  );
+}
+
+/** Served by a toolkit without `only`: read-only by `effect`, with no legacy flag saying otherwise. */
+function isReadOnly(annotations?: ToolAnnotations): boolean {
+  return annotations?.effect === "read" && !legacyNotReadOnly(annotations);
+}
+
 export function mapAnnotations(annotations?: ToolAnnotations) {
   const mapped: {
     readOnlyHint?: boolean;
     destructiveHint?: boolean;
     idempotentHint?: boolean;
   } = {};
-  if (annotations?.effect) {
+  if (legacyNotReadOnly(annotations)) {
+    mapped.readOnlyHint = false;
+    // readOnly: false with destructive unset is treated as destructive, MCP's own default.
+    mapped.destructiveHint = annotations?.destructive !== false;
+  } else if (annotations?.effect) {
     mapped.readOnlyHint = annotations.effect === "read";
     if (annotations.effect !== "read")
       mapped.destructiveHint = annotations.effect === "destructive";
@@ -112,14 +131,58 @@ function checkIdentity(label: string, runAs: unknown): Identity | undefined {
   );
 }
 
-/** MCP requires an object input; a union with a non-object branch would be advertised as object-only. */
-function isObjectSchema(schema: Record<string, unknown>): boolean {
-  const branches = (schema.anyOf ?? schema.oneOf) as
-    | Record<string, unknown>[]
-    | undefined;
+type JsonSchema = Record<string, unknown>;
+
+/** Resolve a local $ref ("#", "#/$defs/...", "#/definitions/...") against the root schema. */
+function resolveLocalRef(
+  root: JsonSchema,
+  ref: string,
+): JsonSchema | undefined {
+  if (ref === "#") return root;
+  if (!ref.startsWith("#/$defs/") && !ref.startsWith("#/definitions/"))
+    return undefined;
+  let node: unknown = root;
+  for (const segment of ref.slice(2).split("/")) {
+    const key = decodeURIComponent(segment)
+      .replaceAll("~1", "/")
+      .replaceAll("~0", "~");
+    if (!node || typeof node !== "object" || !Object.hasOwn(node, key))
+      return undefined;
+    node = (node as JsonSchema)[key];
+  }
+  return node && typeof node === "object" ? (node as JsonSchema) : undefined;
+}
+
+/**
+ * MCP requires an object input: the schema, every anyOf/oneOf/allOf branch and every local $ref
+ * must resolve to an object. No type counts as an object only with properties or branches.
+ */
+function isObjectSchema(
+  schema: unknown,
+  root = schema as JsonSchema,
+  seen = new Set<string>(),
+): boolean {
+  if (!schema || typeof schema !== "object") return false;
+  const node = schema as JsonSchema;
+  const branches = ["anyOf", "oneOf", "allOf"].flatMap(
+    (key) => (node[key] ?? []) as unknown[],
+  );
+  let object: boolean;
+  if (typeof node.$ref === "string") {
+    // A ref already being checked counts as an object, so recursive schemas terminate.
+    if (!seen.has(node.$ref)) {
+      seen.add(node.$ref);
+      const target = resolveLocalRef(root, node.$ref);
+      if (!target || !isObjectSchema(target, root, seen)) return false;
+    }
+    object = node.type === undefined || node.type === "object";
+  } else
+    object =
+      node.type === undefined
+        ? branches.length > 0 || node.properties !== undefined
+        : node.type === "object";
   return (
-    (schema.type === undefined || schema.type === "object") &&
-    (branches?.every((branch) => branch.type === "object") ?? true)
+    object && branches.every((branch) => isObjectSchema(branch, root, seen))
   );
 }
 
@@ -151,15 +214,31 @@ export function resolveTools(
       toolkit: (options = {}) => {
         const { runAs, ...rest } = options;
         const identity = toolkitIdentity(name, runAs);
+        const resolved = resolveToolkitFromProvider(name, provider, rest);
+        // Without `only`, only read-only tools are served.
+        const served = (annotations?: ToolAnnotations) =>
+          rest.only !== undefined || isReadOnly(annotations);
+        // A record built as {} drops a "__proto__" key (it sets the prototype); refuse a served one instead.
+        const own = Object.hasOwn(resolved, "__proto__")
+          ? resolved.__proto__
+          : undefined;
+        const proto =
+          own && served(own.annotations ?? own.def.annotations)
+            ? own.localName
+            : provider
+                .getAgentTools()
+                .find(
+                  (def) =>
+                    applyToolkitOptions(def.name, name, rest) === "__proto__" &&
+                    served(def.annotations),
+                )?.name;
+        if (proto !== undefined)
+          throw new Error(
+            `MCP toolkit "${name}": tool "${proto}" would be named "__proto__", which can't be served; give it another name with toolkit({ rename })`,
+          );
         const entries: Record<string, ToolkitEntry> = {};
-        for (const [key, entry] of Object.entries(
-          resolveToolkitFromProvider(name, provider, rest),
-        )) {
-          if (
-            rest.only === undefined &&
-            (entry.annotations ?? entry.def.annotations)?.effect !== "read"
-          )
-            continue;
+        for (const [key, entry] of Object.entries(resolved)) {
+          if (!served(entry.annotations ?? entry.def.annotations)) continue;
           // Copy: a provider may return a cached record, and identity belongs to this call.
           const copy = { ...entry };
           identities.set(copy, identity);
@@ -192,6 +271,11 @@ export function resolveTools(
   const selected = build(
     createPluginsProxy(map, "MCP: tools(plugins)", nonProviders),
   );
+  const proto = Object.getPrototypeOf(selected);
+  if (proto !== Object.prototype && proto !== null)
+    throw new Error(
+      'MCP: tools(plugins) must return a plain object; a "__proto__" key sets its prototype instead of adding a tool',
+    );
   const tools: ServedTool[] = [];
   for (const [name, entry] of Object.entries(selected)) {
     const toolkit = isToolkitEntry(entry);
@@ -219,7 +303,7 @@ export function resolveTools(
     // The MCP SDK rejects a non-object schema only at tools/list, which would break discovery of every tool.
     if (!isObjectSchema(parameters))
       throw new Error(
-        `MCP tool "${name}" needs an object input schema (got ${JSON.stringify(parameters.type ?? "a union with a non-object branch")}); wrap it in z.object({...})`,
+        `MCP tool "${name}" needs an object input schema (got ${parameters.type !== undefined && parameters.type !== "object" ? JSON.stringify(parameters.type) : "a schema that doesn't resolve to an object"}); wrap it in z.object({...})`,
       );
     const annotations = toolkit
       ? (entry.annotations ?? entry.def.annotations)
