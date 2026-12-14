@@ -221,6 +221,9 @@ export function appKitMcpViewsPlugin(): Plugin {
       // included: thousands of them next to the dev server's own.
       const filesByView = new Map<string, Set<string>>();
       const pending = new Set<string>();
+      // Views whose last build failed, retried when a file is added: creating a
+      // missing import fires "add", which "change" never sees.
+      const failed = new Set<string>();
       let running = false;
       const rebuild = async (names: Iterable<string>) => {
         for (const name of names) pending.add(name);
@@ -233,6 +236,7 @@ export function appKitMcpViewsPlugin(): Plugin {
             try {
               const files = await buildView(viteRoot, name);
               filesByView.set(name, files);
+              failed.delete(name);
               // The dev server watches only the client folder: also watch the
               // view's own files outside it (node_modules never changes in dev).
               server.watcher.add(
@@ -243,6 +247,7 @@ export function appKitMcpViewsPlugin(): Plugin {
                 ),
               );
             } catch (error) {
+              failed.add(name);
               const files = filesByView.get(name) ?? new Set<string>();
               files.add(path.join(viteRoot, VIEWS_DIR, `${name}.tsx`));
               filesByView.set(name, files);
@@ -273,6 +278,9 @@ export function appKitMcpViewsPlugin(): Plugin {
             .filter(([, files]) => files.has(changed))
             .map(([name]) => name),
         );
+      });
+      server.watcher.on("add", () => {
+        if (failed.size > 0) void rebuild([...failed]);
       });
     },
 

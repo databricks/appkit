@@ -59,6 +59,11 @@ export default function PickupZones() {
       </p>
     );
   }
+  // No host tool result yet and nothing fetched: the first result is pending
+  // (the panel would otherwise show its empty state). An error still wins.
+  if (!error && structuredContent === undefined && fetched === undefined) {
+    return <p role="status">Loading pickup zones…</p>;
+  }
   return (
     <PickupZonesPanel
       zones={zones}

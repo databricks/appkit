@@ -1953,6 +1953,7 @@ describe("generateFromEntryPoint — anti-clobber for blocking mode", () => {
           name: "good_query",
           type: `{ name: "good_query"; parameters: Record<string, never>; result: unknown }`,
           columns: [{ name: "id", type: "BIGINT" }],
+          sqlHash: "deadbeef",
         },
         degradedQuerySchema("offline_query"),
       ],
@@ -1972,7 +1973,12 @@ describe("generateFromEntryPoint — anti-clobber for blocking mode", () => {
     );
     expect(bundle).toEqual({
       version: 1,
-      queries: { good_query: { columns: [{ name: "id", type: "BIGINT" }] } },
+      queries: {
+        good_query: {
+          columns: [{ name: "id", type: "BIGINT" }],
+          sqlHash: "deadbeef",
+        },
+      },
     });
   });
 

@@ -18,6 +18,7 @@ import { assertReadOnlySql } from "../../core/agent/tools/sql-policy";
 import { toolInputError } from "../../core/agent/tools/tool-input-error";
 import type { QueryToolsOptions } from "../../core/agent/types";
 import { createLogger } from "../../logging/logger";
+import { hashSQL } from "../../type-generator/cache";
 import { extractParameters } from "../../utils/sql-parameters";
 
 const logger = createLogger("analytics");
@@ -199,10 +200,19 @@ export function buildQueryTools(
           : description;
       shape[param] = hint ? schema.describe(hint) : schema;
     }
-    const columns =
-      metadata && Object.hasOwn(metadata, name)
-        ? metadata[name].columns
-        : undefined;
+    const entry =
+      metadata && Object.hasOwn(metadata, name) ? metadata[name] : undefined;
+    const sqlHash = hashSQL(query);
+    if (entry && entry.sqlHash !== sqlHash) {
+      // A stale schema would reject a valid new result as an isError mismatch,
+      // so the tool gets no outputSchema until type generation reruns.
+      logger.warn(
+        "Query %s's %s entry is stale (its SQL changed since type generation); no outputSchema. Rerun type generation.",
+        name,
+        QUERY_METADATA_FILE,
+      );
+    }
+    const columns = entry?.sqlHash === sqlHash ? entry.columns : undefined;
     registry[`query.${name}`] = defineTool({
       description:
         descriptions.join(" ") || `Run the "${name}" analytics query.`,
