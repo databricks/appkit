@@ -36,11 +36,11 @@
       "entries": [
         {
           "id": ".",
-          "gzip": 159977,
+          "gzip": 159975,
           "composition": {
             "initialGzip": 156796,
-            "lazyGzip": 3181,
-            "totalGzip": 159977,
+            "lazyGzip": 3179,
+            "totalGzip": 159975,
             "own": 484574,
             "nodeModules": null,
             "chunks": [
@@ -61,12 +61,12 @@
               },
               {
                 "label": "modular.js",
-                "gzip": 3685,
+                "gzip": 3686,
                 "kind": "initial"
               },
               {
                 "label": "databricks.js",
-                "gzip": 3415,
+                "gzip": 3414,
                 "kind": "initial"
               },
               {
@@ -96,12 +96,12 @@
               },
               {
                 "label": "index.js",
-                "gzip": 293,
+                "gzip": 292,
                 "kind": "lazy"
               },
               {
                 "label": "supervisor-api.js",
-                "gzip": 201,
+                "gzip": 200,
                 "kind": "lazy"
               },
               {
@@ -114,22 +114,22 @@
         },
         {
           "id": "./beta",
-          "gzip": 137309,
+          "gzip": 137307,
           "composition": {
             "initialGzip": 131338,
-            "lazyGzip": 5971,
-            "totalGzip": 137309,
+            "lazyGzip": 5969,
+            "totalGzip": 137307,
             "own": 397975,
             "nodeModules": null,
             "chunks": [
               {
                 "label": "beta.js",
-                "gzip": 103963,
+                "gzip": 103962,
                 "kind": "initial"
               },
               {
                 "label": "stream-manager.js",
-                "gzip": 6034,
+                "gzip": 6035,
                 "kind": "initial"
               },
               {
@@ -139,7 +139,7 @@
               },
               {
                 "label": "service-context.js",
-                "gzip": 4733,
+                "gzip": 4732,
                 "kind": "initial"
               },
               {
@@ -149,7 +149,7 @@
               },
               {
                 "label": "databricks.js",
-                "gzip": 3412,
+                "gzip": 3413,
                 "kind": "initial"
               },
               {
@@ -179,7 +179,7 @@
               },
               {
                 "label": "supervisor-api.js",
-                "gzip": 202,
+                "gzip": 200,
                 "kind": "lazy"
               },
               {
@@ -210,11 +210,11 @@
         },
         {
           "id": "./testing",
-          "gzip": 88120,
+          "gzip": 88118,
           "composition": {
-            "initialGzip": 48009,
-            "lazyGzip": 40111,
-            "totalGzip": 88120,
+            "initialGzip": 48008,
+            "lazyGzip": 40110,
+            "totalGzip": 88118,
             "own": 254429,
             "nodeModules": null,
             "chunks": [
@@ -225,7 +225,7 @@
               },
               {
                 "label": "index.js",
-                "gzip": 10419,
+                "gzip": 10418,
                 "kind": "initial"
               },
               {
@@ -235,7 +235,7 @@
               },
               {
                 "label": "index.js",
-                "gzip": 35762,
+                "gzip": 35761,
                 "kind": "lazy"
               },
               {
@@ -292,25 +292,25 @@
     {
       "name": "@databricks/appkit-ui",
       "tarball": {
-        "packed": 513042,
-        "unpacked": 1942749
+        "packed": 527122,
+        "unpacked": 1984756
       },
       "dist": {
         "total": {
-          "raw": 1938774,
-          "gzip": 649402
+          "raw": 1980781,
+          "gzip": 663122
         },
         "js": {
-          "raw": 558325,
-          "gzip": 187091
+          "raw": 572737,
+          "gzip": 192108
         },
         "types": {
-          "raw": 287450,
-          "gzip": 104560
+          "raw": 287901,
+          "gzip": 104755
         },
         "maps": {
-          "raw": 1076601,
-          "gzip": 354495
+          "raw": 1103745,
+          "gzip": 363003
         },
         "css": {
           "raw": 16398,
@@ -371,17 +371,17 @@
         },
         {
           "id": "./react",
-          "gzip": 68267,
+          "gzip": 70137,
           "composition": {
-            "initialGzip": 486259,
+            "initialGzip": 488220,
             "lazyGzip": 49772,
-            "totalGzip": 536031,
-            "own": 228540,
-            "nodeModules": 1473144,
+            "totalGzip": 537992,
+            "own": 233283,
+            "nodeModules": 1473182,
             "chunks": [
               {
                 "label": "index.js",
-                "gzip": 484109,
+                "gzip": 486070,
                 "kind": "initial"
               },
               {

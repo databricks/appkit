@@ -268,6 +268,15 @@ All notable changes to this project will be documented in this file.
 
 # Changelog
 
+# Changelog
+
+## [0.112.2](https://github.com/databricks/appkit/compare/v0.112.1...v0.112.2) (2026-12-14)
+
+### appkit-ui
+
+* **appkit-ui:** chart color handling (oklch and modern CSS colors) and chart edge cases ([#786](https://github.com/databricks/appkit/issues/786)) ([97bf4ad](https://github.com/databricks/appkit/commit/97bf4ad82b63d15d2a77d32d4e3892fb3cf7a93f))
+
+
 ## [0.112.1](https://github.com/databricks/appkit/compare/v0.112.0...v0.112.1) (2026-12-11)
 
 ### appkit-ui
