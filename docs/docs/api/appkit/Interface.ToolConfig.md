@@ -164,4 +164,6 @@ that renders this tool's result.
 optional visibility: "app";
 ```
 
-Honoured by mcp() only. `"app"` hides the tool from the model; only the view can call it.
+Honoured by mcp() only. `"app"` asks MCP Apps hosts to hide the tool from
+the model so views call it. This is a hint, not access control: any MCP
+client can still call the tool.

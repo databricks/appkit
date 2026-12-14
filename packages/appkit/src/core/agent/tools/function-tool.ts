@@ -33,7 +33,11 @@ export interface FunctionTool {
   text?: (result: unknown) => string;
   /** Honoured by mcp() only: name of a `client/mcp/views/<name>.tsx` MCP App. */
   view?: string;
-  /** Honoured by mcp() only: `"app"` hides the tool from the model. */
+  /**
+   * Honoured by mcp() only. `"app"` asks MCP Apps hosts to hide the tool from
+   * the model so views call it. This is a hint, not access control: any MCP
+   * client can still call the tool.
+   */
   visibility?: "app";
   /**
    * Returns any shape; downstream `normalizeToolResult` serializes to a
