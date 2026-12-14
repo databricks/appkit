@@ -177,8 +177,14 @@ async function loadToolFiles(cwd: string): Promise<[string, AgentTool][]> {
   let names: string[];
   try {
     // Regular files only: symlinks and subfolders are skipped, as for agents.
+    // A `.d.ts` beside the sources has no runtime export, so it is not a tool.
     names = (await fs.readdir(dir, { withFileTypes: true }))
-      .filter((e) => e.isFile() && extensions.includes(path.extname(e.name)))
+      .filter(
+        (e) =>
+          e.isFile() &&
+          extensions.includes(path.extname(e.name)) &&
+          !e.name.endsWith(".d.ts"),
+      )
       .map((e) => e.name)
       .sort();
   } catch (err) {

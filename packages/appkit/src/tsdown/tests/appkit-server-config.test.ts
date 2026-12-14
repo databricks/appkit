@@ -92,6 +92,7 @@ describe("appkitServerConfig", () => {
 
     it("adds the MCP tools glob only when server/mcp/tools has a .ts file", () => {
       mk("server/mcp/mcp.md");
+      mk("server/mcp/tools/whoami.d.ts");
       expect(appkitServerConfig({}, { cwd: tmp }).entry).toEqual([
         "server/server.ts",
       ]);
@@ -99,6 +100,7 @@ describe("appkitServerConfig", () => {
       expect(appkitServerConfig({}, { cwd: tmp }).entry).toEqual([
         "server/server.ts",
         "server/mcp/tools/*.ts",
+        "!server/mcp/tools/*.d.ts",
       ]);
     });
 
