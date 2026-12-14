@@ -239,7 +239,7 @@ export default tool({
 | `output` | A `z.object` published as the tool's `outputSchema`. `execute` and `text` are typed with it. A result that matches is sent as `structuredContent`. |
 | `text` | Text content for a result. Defaults to the result's JSON. |
 | `view` | Name of the view that renders the result. See [Views](#views). |
-| `visibility` | `"app"` sets `_meta.ui.visibility: ["app"]`: MCP Apps hosts hide the tool from the model, and only views call it. Without it, both can. |
+| `visibility` | `"app"` sets `_meta.ui.visibility: ["app"]`: asks MCP Apps hosts to hide the tool from the model so views call it. Without it, both can. |
 
 The text is what the model and text-only hosts read, so a text-only host
 must be able to finish the task from the text alone.
@@ -424,7 +424,11 @@ call its tools. Tunnel only an App that serves the tools you are testing, keep
 the tunnel up only while you test, and do not share the URL.
 :::
 
-Expose the App over a public HTTPS tunnel, for example with Cloudflare's
+Prefer testing against a deployed App, or protect your tunnel hostname with
+authentication, for example [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/).
+
+The simplest option is a public quick tunnel, with the risks above. Expose the
+App over HTTPS, for example with Cloudflare's
 [`cloudflared`](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/)
 binary: `cloudflared tunnel --url http://localhost:8000`. Then add
 `https://<tunnel host>/mcp` as a custom connector. See

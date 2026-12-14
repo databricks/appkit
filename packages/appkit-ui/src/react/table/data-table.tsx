@@ -78,9 +78,6 @@ import type { DataTableLabels, DataTableProps } from "./types";
  */
 export function DataTable(props: DataTableProps) {
   const {
-    parameters,
-    queryKey,
-    data: rows,
     filterColumn,
     filterPlaceholder,
     transform,
@@ -109,9 +106,9 @@ export function DataTable(props: DataTableProps) {
 
   return (
     <TableWrapper
-      queryKey={queryKey}
-      parameters={parameters}
-      data={rows}
+      {...(props.data !== undefined
+        ? { data: props.data }
+        : { queryKey: props.queryKey, parameters: props.parameters })}
       ariaLabel={ariaLabel}
       testId={testId}
       className={className}

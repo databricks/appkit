@@ -173,7 +173,10 @@ describe("MCP HTTP", () => {
       body: JSON.stringify({ value: "x".repeat(2000) }),
     });
     expect(large.status).toBe(413);
-    expect(((await large.json()) as any).error.code).toBe(-32600);
+    expect(((await large.json()) as any).error).toEqual({
+      code: -32600,
+      message: "Request too large",
+    });
     const auth = await fetch(url, {
       method: "POST",
       headers: { ...headers, "x-test-401": "1" },
@@ -184,6 +187,34 @@ describe("MCP HTTP", () => {
       code: -32000,
       message: "Login required",
     });
+  });
+  it("returns CORS headers on parser errors only for allowed origins", async () => {
+    for (const origin of [
+      "https://allowed.example",
+      "https://foreign.example",
+    ]) {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { ...headers, origin },
+        body: JSON.stringify({ value: "x".repeat(2000) }),
+      });
+      expect(response.status).toBe(413);
+      expect(((await response.json()) as any).error.message).toBe(
+        "Request too large",
+      );
+      expect(response.headers.get("access-control-allow-origin")).toBe(
+        origin === "https://allowed.example" ? origin : null,
+      );
+      expect(
+        response.headers.get("access-control-allow-credentials"),
+      ).toBeNull();
+      if (origin === "https://allowed.example") {
+        expect(response.headers.get("vary")).toContain("Origin");
+        expect(response.headers.get("access-control-expose-headers")).toBe(
+          "mcp-session-id, mcp-protocol-version",
+        );
+      }
+    }
   });
   it("applies Origin policy and GET/DELETE return 405", async () => {
     expect(

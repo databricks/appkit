@@ -128,10 +128,11 @@ export class McpPlugin extends Plugin {
     const handler = toNodeHandler(
       createMcpHandler(factory, { legacy: "stateless" }),
     );
+    const allowedOrigins = this.config.allowedOrigins ?? found?.allowedOrigins;
     this.context.addRoute(
       "all",
       "/mcp",
-      originGuard(this.config.allowedOrigins ?? found?.allowedOrigins),
+      originGuard(allowedOrigins),
       (req, res, next) => {
         Promise.resolve(
           store.run(req, () => handler(req, res, req.body)),
@@ -140,7 +141,7 @@ export class McpPlugin extends Plugin {
     );
     this.context.addMiddleware(
       "/mcp",
-      mcpErrorHandler as unknown as RequestHandler,
+      mcpErrorHandler(allowedOrigins) as unknown as RequestHandler,
     );
   }
 }
