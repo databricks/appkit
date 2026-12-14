@@ -109,6 +109,30 @@ describe("appkit mcp", () => {
     });
   });
 
+  it("keeps service_policies and every other existing config field on re-register, overriding only source_app", async () => {
+    const existingConfig = {
+      source_app: { name: "old-app", mcp_path: "/old" },
+      service_policies: [{ policy: "main.default.pii_guard" }],
+      include_tool_selectors: [{ name: "t" }],
+      rate_limits: [{ calls: 5 }],
+      some_future_field: { enabled: true },
+    };
+    respond = (args) =>
+      args[0] === "auth"
+        ? ok('{"details":{"host":"https://h"}}')
+        : args[1] === "get"
+          ? ok(JSON.stringify({ etag: "e", config: existingConfig }))
+          : ok();
+    await run("register", FQN, "--app", "my-app");
+    const [patch] = api("patch");
+    expect(body(patch)).toEqual({
+      config: {
+        ...existingConfig,
+        source_app: { name: "my-app", mcp_path: "/mcp" },
+      },
+    });
+  });
+
   it("does not update a service whose current config or etag can't be read", async () => {
     const bad = [
       "{",

@@ -117,16 +117,10 @@ export const mcpRegisterCommand = new Command("register")
       const exists = existing !== undefined;
       try {
         if (exists) {
-          // "config" replaces the whole config and drops omitted optional fields, so
-          // carry over the ones we don't manage; source_connection must not ride along.
-          const { include_tool_selectors, rate_limits } = existing.config;
-          const merged = {
-            ...config,
-            ...(include_tool_selectors !== undefined && {
-              include_tool_selectors,
-            }),
-            ...(rate_limits !== undefined && { rate_limits }),
-          };
+          // "config" replaces the whole config and drops omitted fields, so keep every existing
+          // field and override only the source; a source_connection can't sit beside source_app.
+          const { source_connection: _replaced, ...kept } = existing.config;
+          const merged = { ...kept, ...config };
           // The etag makes the server reject the update if the service changed since the GET.
           await databricksApi(
             "patch",
