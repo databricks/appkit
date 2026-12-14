@@ -10,10 +10,11 @@ export function databricksApi(
   opts: { body?: unknown; profile?: string } = {},
 ): Promise<any> {
   const args = ["api", method, path];
-  if (opts.body !== undefined) args.push("--json", JSON.stringify(opts.body));
+  // The body goes over stdin: as an argument, a large config (many tool selectors) exceeds the OS limit (E2BIG).
+  if (opts.body !== undefined) args.push("--json", "@-");
   if (opts.profile) args.push("--profile", opts.profile);
   return new Promise((resolve, reject) => {
-    execFile("databricks", args, (err, stdout, stderr) => {
+    const child = execFile("databricks", args, (err, stdout, stderr) => {
       if (err) {
         if ((err as NodeJS.ErrnoException).code === "ENOENT") {
           return reject(
@@ -36,6 +37,11 @@ export function databricksApi(
         );
       }
     });
+    // A CLI that exits before reading stdin (EPIPE) is already reported by its exit code and stderr.
+    child.stdin?.on("error", () => {});
+    child.stdin?.end(
+      opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    );
   });
 }
 
