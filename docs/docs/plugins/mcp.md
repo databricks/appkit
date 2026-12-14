@@ -343,6 +343,44 @@ AppKit dev server loads the same config, so in development a view is rebuilt
 when it or anything it imports changes. A view file added while the dev
 server runs needs a restart.
 
+### Reuse a view's UI in the app
+
+A view's default export reads `useToolResult()`, which only works inside the
+`McpViewProvider` the build wraps it in: rendered outside one, the hook
+throws. A host is not the only place that wants this UI, though. Put it in a
+plain props component under `client/src/` and keep the view a thin wrapper
+that maps `useToolResult()` onto props; an app page then feeds the same
+component from `useAnalyticsQuery` or a route.
+
+```tsx
+// client/src/components/zones/zones-panel.tsx — plain props, no MCP imports
+export function ZonesPanel({ zones, limit, onLimitChange, error }: ZonesPanelProps) {
+  if (error && zones.length === 0) return <p role="alert">{error}</p>;
+  if (zones.length === 0) return <p role="status">No zones found.</p>;
+  return <BarChart data={zones} xKey="zip" yKey="trips" />;
+}
+
+// client/mcp/views/zones.tsx — the view maps the tool result onto props
+export default function ZonesView() {
+  const { structuredContent, isError, callTool } = useToolResult<ZonesResult>();
+  if (isError) return <p role="alert">The tool call failed.</p>;
+  return <ZonesPanel zones={structuredContent?.zones ?? []} limit={10}
+    onLimitChange={(limit) => void callTool("top_zones", { limit })} />;
+}
+
+// client/src/routes/zones.route.tsx — the page feeds it from a query
+function ZonesRoute() {
+  const { data, loading, error } = useAnalyticsQuery("top_zones", {});
+  return <ZonesPanel zones={(data ?? []).map(toZone)} error={error ?? undefined}
+    pending={loading} />;
+}
+```
+
+The playground does this end to end: the panel
+(`apps/dev-playground/client/src/components/pickup-zones/pickup-zones-panel.tsx`),
+the `top_pickup_zones` view (`client/mcp/views/pickup-zones.tsx`) and the
+`/pickup-zones` page (`client/src/routes/pickup-zones.route.tsx`).
+
 ### Serving
 
 `mcp()` serves each view as the resource `ui://<server name>/<view>.html`,
@@ -397,6 +435,7 @@ renders views locally:
    | `whoami` | the default `runAs: "user"`, `scopes`, a tool with no `output` |
    | `server/mcp/mcp.md` | full frontmatter: bare, list and object `tools:` syntaxes, `queries`, `allowedOrigins` |
    | `PLAYGROUND_MCP=code pnpm dev` | the same tools with the code form: `mcp({ name, description, tools })`, `toolkit()`, `queries()` |
+   | `http://localhost:8001/pickup-zones` | the `/pickup-zones` page: the same panel the `top_pickup_zones` view renders, fed from `useAnalyticsQuery` |
 2. Clone [ext-apps](https://github.com/modelcontextprotocol/ext-apps), run
    `npm install`, then in `examples/basic-host`:
 
