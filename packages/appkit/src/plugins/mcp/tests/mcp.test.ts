@@ -340,11 +340,9 @@ describe("MCP HTTP", () => {
     expect(preflight.headers.get("access-control-allow-origin")).toBe(
       "https://allowed.example",
     );
-    expect(preflight.headers.get("access-control-allow-methods")).toBe(
-      "GET, POST, DELETE",
-    );
+    expect(preflight.headers.get("access-control-allow-methods")).toBe("POST");
     expect(preflight.headers.get("access-control-allow-headers")).toBe(
-      "content-type, mcp-session-id",
+      "content-type, accept, authorization, mcp-protocol-version, mcp-session-id, last-event-id",
     );
     expect(preflight.headers.get("access-control-max-age")).toBe("600");
     expect(

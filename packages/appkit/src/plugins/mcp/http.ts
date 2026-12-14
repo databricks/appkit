@@ -7,8 +7,8 @@ const logger = createLogger("mcp");
 
 /** Response headers the MCP SDK client reads back on a cross-origin response. */
 const EXPOSE_HEADERS = "mcp-session-id, mcp-protocol-version";
-/** Allowed on a preflight when the browser asks for none specifically. */
-const DEFAULT_ALLOW_HEADERS =
+/** What a browser MCP client sends; never echoed from the preflight, so identity headers such as x-forwarded-access-token stay out. */
+const ALLOW_HEADERS =
   "content-type, accept, authorization, mcp-protocol-version, mcp-session-id, last-event-id";
 
 function setCorsHeaders(res: Response, origin: string): void {
@@ -49,11 +49,8 @@ export function originGuard(allowedOrigins: string[] = []): RequestHandler {
     // Access-Control-Allow-Credentials — tokens never ride on these calls.
     setCorsHeaders(res, origin);
     if (req.method === "OPTIONS") {
-      res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE");
-      res.setHeader(
-        "Access-Control-Allow-Headers",
-        req.header("access-control-request-headers") ?? DEFAULT_ALLOW_HEADERS,
-      );
+      res.setHeader("Access-Control-Allow-Methods", "POST");
+      res.setHeader("Access-Control-Allow-Headers", ALLOW_HEADERS);
       res.setHeader("Access-Control-Max-Age", "600");
       res.status(204).end();
       return;
