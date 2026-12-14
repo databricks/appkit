@@ -444,8 +444,10 @@ renders views locally:
    `x-forwarded-user` with the request, as the Databricks Apps proxy does; a
    browser host such as basic-host can't send them. The dev server listens on `0.0.0.0`, and with
    dev OBO off it no longer refuses tokenless requests from other machines:
-   set `FLASK_RUN_HOST=127.0.0.1` so nothing else on your network can call
-   tools with your credentials.
+   set `FLASK_RUN_HOST=127.0.0.1` so other machines can't call tools with
+   your credentials. That does not stop a web page in your own browser from
+   reaching `localhost` (for example through DNS rebinding), so run the dev
+   server only while you test.
 
    The playground exercises the whole API surface:
 

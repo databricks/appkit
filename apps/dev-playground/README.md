@@ -45,7 +45,8 @@ user, so tools that run as the user (`whoami`, `genie.*`, `taxi.*`,
 basic-host) to call them as a user. `files.public_read.list` needs
 `DATABRICKS_VOLUME_PUBLIC_READ` set to a volume path. With dev OBO
 off, the dev server (on `0.0.0.0`) no longer refuses tokenless requests from
-other machines, so also set `FLASK_RUN_HOST=127.0.0.1`. To render the views
+other machines, so also set `FLASK_RUN_HOST=127.0.0.1`; a page in your own
+browser can still reach `localhost`, so run it only while you test. To render the views
 locally, use the MCP Apps
 [basic-host](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/basic-host)
 on `http://localhost:8080` (an allowed origin in development). The
