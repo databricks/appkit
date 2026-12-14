@@ -6,10 +6,23 @@ import { z } from "zod";
 
 import { AppKitMcpClient } from "../../../connectors/mcp/client";
 import { getCallerContext } from "../../../context/execution-context";
+import {
+  defineTool,
+  executeFromRegistry,
+} from "../../../core/agent/tools/define-tool";
 import { tool } from "../../../core/agent/tools/tool";
 import { AuthenticationError } from "../../../errors";
 import { createTestPluginContext } from "../../../testing/test-plugin-context";
 import { McpPlugin } from "../mcp";
+
+// A plugin tool registry whose schema check fails only in zod (the JSON Schema allows odd numbers).
+const reportsRegistry = {
+  count: defineTool({
+    description: "count",
+    schema: z.object({ n: z.number().refine((n) => n % 2 === 0) }),
+    execute: ({ n }) => `even ${n}`,
+  }),
+};
 
 const token = {
   "x-forwarded-access-token": "token",
@@ -30,6 +43,10 @@ describe("MCP HTTP", () => {
       {
         lakebase: {
           query: () => getCallerContext()?.principal.userId ?? "app",
+        },
+        reports: {
+          count: (args: unknown) =>
+            executeFromRegistry(reportsRegistry, "count", args),
         },
       },
       {
@@ -63,6 +80,23 @@ describe("MCP HTTP", () => {
       allowedOrigins: ["https://allowed.example"],
       tools: (plugins: any) => ({
         ...plugins.lakebase.toolkit({ runAs: "app" }),
+        ...plugins.reports.toolkit({ only: ["count"], runAs: "app" }),
+        even: tool({
+          description: "even",
+          schema: z.object({ n: z.number().refine((n) => n % 2 === 0) }),
+          runAs: "app",
+          annotations: { effect: "read" },
+          execute: ({ n }) => `even ${n}`,
+        }),
+        // Legitimate output that happens to read like a validation failure.
+        echo: tool({
+          description: "echo",
+          schema: z.object({}),
+          runAs: "app",
+          annotations: { effect: "read" },
+          execute: () =>
+            "Invalid arguments for nothing: this is the tool's real output",
+        }),
         user: tool({
           description: "user",
           schema: z.object({}),
@@ -168,10 +202,35 @@ describe("MCP HTTP", () => {
     expect(failure.content[0].text).toBe('Tool "failure" failed.');
     expect(log.mock.calls.flat().join(" ")).toContain("private detail");
   });
+  it("returns a tool's own argument rejection as isError, without guessing from text", async () => {
+    const run = async (name: string, args: object) =>
+      (await rpc("tools/call", { name, arguments: args })).body.result;
+    // tool(): the zod refinement fails after the JSON Schema check passed.
+    const developer = await run("even", { n: 3 });
+    expect(developer.isError).toBe(true);
+    expect(developer.content[0].text).toContain(
+      "Invalid arguments for tool: n",
+    );
+    expect(await run("even", { n: 4 })).toEqual({
+      content: [{ type: "text", text: "even 4" }],
+    });
+    // A plugin toolkit tool validated by executeFromRegistry.
+    const plugin = await run("reports.count", { n: 3 });
+    expect(plugin.isError).toBe(true);
+    expect(plugin.content[0].text).toContain("Invalid arguments for count: n");
+    expect((await run("reports.count", { n: 2 })).isError).toBeUndefined();
+    // Text alone never makes a result an error.
+    const echo = await run("echo", {});
+    expect(echo.isError).toBeUndefined();
+    expect(echo.content[0].text).toContain("this is the tool's real output");
+  });
   it("lists names and annotations", async () => {
     const { body } = await rpc("tools/list");
     expect(body.result.tools.map((t: any) => t.name)).toEqual([
       "lakebase.query",
+      "reports.count",
+      "even",
+      "echo",
       "user",
       "app",
       "scope",

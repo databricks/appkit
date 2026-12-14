@@ -16,7 +16,7 @@ import { createPluginsProxy } from "../../core/agent/plugins-map";
 import { getRequiredScopes } from "../../core/agent/scope-error";
 import { resolveToolkitFromProvider } from "../../core/agent/toolkit-resolver";
 import { isFunctionTool } from "../../core/agent/tools/function-tool";
-import { formatZodError, getToolSchema } from "../../core/agent/tools/tool";
+import { captureToolInputError } from "../../core/agent/tools/tool-input-error";
 import {
   isToolkitEntry,
   type AgentTools,
@@ -220,41 +220,37 @@ export function resolveTools(
       runAs,
       scopes,
       async run(req, args, signal) {
-        // tool() returns a refinement failure as text; over MCP it must be an error.
-        const parsed = toolkit
-          ? undefined
-          : getToolSchema(entry)?.safeParse(args);
-        if (parsed && !parsed.success)
-          return {
-            isError: true,
-            content: [
-              { type: "text", text: formatZodError(parsed.error, name) },
-            ],
-          };
         try {
-          let result: unknown;
-          if (toolkit) {
-            result =
-              runAs === "user"
-                ? await context.executeTool(
-                    req,
-                    entry.pluginName,
-                    entry.localName,
-                    args,
-                    signal,
-                  )
-                : await runOutsideCallerScope(() =>
-                    (provider as ToolProvider).executeAgentTool(
+          // A tool that rejects its arguments still returns text (agents show it to the model);
+          // it reports the failure explicitly, so over MCP it becomes isError.
+          const { result, inputError } = await captureToolInputError(
+            async (): Promise<unknown> => {
+              if (toolkit)
+                return runAs === "user"
+                  ? context.executeTool(
+                      req,
+                      entry.pluginName,
                       entry.localName,
                       args,
-                      AbortSignal.any([signal, AbortSignal.timeout(300_000)]),
-                    ),
-                  );
-          } else {
-            result = await (runAs === "user"
-              ? createRequestScope(req).run(() => entry.execute(args))
-              : runOutsideCallerScope(() => entry.execute(args)));
-          }
+                      signal,
+                    )
+                  : runOutsideCallerScope(() =>
+                      (provider as ToolProvider).executeAgentTool(
+                        entry.localName,
+                        args,
+                        AbortSignal.any([signal, AbortSignal.timeout(300_000)]),
+                      ),
+                    );
+              return runAs === "user"
+                ? createRequestScope(req).run(() => entry.execute(args))
+                : runOutsideCallerScope(() => entry.execute(args));
+            },
+          );
+          if (inputError !== undefined)
+            return {
+              isError: true,
+              content: [{ type: "text", text: inputError }],
+            };
           const text =
             typeof result === "string"
               ? result
