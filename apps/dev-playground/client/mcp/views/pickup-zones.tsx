@@ -74,6 +74,10 @@ export default function PickupZones() {
   if (error && zones.length === 0) {
     return <p role="alert">{error}</p>;
   }
+  // No host tool result yet and nothing fetched: the first result is pending.
+  if (structuredContent === undefined && fetched === undefined) {
+    return <p role="status">Loading pickup zones…</p>;
+  }
   if (zones.length === 0) {
     return <p role="status">No pickup zones found.</p>;
   }
