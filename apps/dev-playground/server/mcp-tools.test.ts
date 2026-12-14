@@ -14,25 +14,19 @@ import fail, { failOutput } from "./mcp/tools/fail";
 import greet, { greetOutput } from "./mcp/tools/greet";
 
 describe("greet", () => {
-  test("greets, optionally excited", async () => {
-    expect(await greet.execute({ name: "Ada" })).toEqual({
-      message: "Hello, Ada.",
-    });
-    expect(await greet.execute({ name: "Ada", excited: true })).toEqual({
-      message: "Hello, Ada!",
-    });
-  });
-
-  test("text is the message alone", async () => {
-    expect(greet.text?.(await greet.execute({ name: "Ada" }))).toBe(
-      "Hello, Ada.",
-    );
-  });
+  test.each([
+    [{ name: "Ada" }, "Hello, Ada."],
+    [{ name: "Ada", excited: true }, "Hello, Ada!"],
+  ])(
+    "%o: the result parses as output and reads as text",
+    async (args, message) => {
+      const result = await greet.execute(args);
+      expect(greetOutput.parse(result)).toEqual({ message });
+      expect(greet.text?.(greetOutput.parse(result))).toBe(message);
+    },
+  );
 
   test("declares the output shape, view and read effect", () => {
-    expect(greetOutput.parse({ message: "Hello, Ada." })).toEqual({
-      message: "Hello, Ada.",
-    });
     expect(greet.view).toBe("greeting");
     expect(greet.annotations).toEqual({ effect: "read" });
     expect(greet.outputSchema).toBeDefined();
@@ -42,27 +36,27 @@ describe("greet", () => {
 describe("counter", () => {
   test("reads, increments and resets the shared value", async () => {
     setCounter(0);
-    expect(await counter.execute({})).toEqual({ value: 0 });
-    expect(await counterIncrement.execute({})).toEqual({ value: 1 });
-    expect(await counterIncrement.execute({})).toEqual({ value: 2 });
-    // A reset is idempotent: a second call lands in the same place.
-    expect(await counterReset.execute({})).toEqual({ value: 0 });
-    expect(await counterReset.execute({})).toEqual({ value: 0 });
+    // Each step: [tool, the value it returns, its text].
+    const steps = [
+      [counter, 0, "The counter is at 0."],
+      [counterIncrement, 1, "The counter is now 1."],
+      [counterIncrement, 2, "The counter is now 2."],
+      // A reset is idempotent: a second call lands in the same place.
+      [counterReset, 0, "The counter is now 0."],
+      [counterReset, 0, "The counter is now 0."],
+    ] as const;
+    for (const [entry, value, text] of steps) {
+      const result = counterOutput.parse(await entry.execute({}));
+      expect(result).toEqual({ value });
+      expect(entry.text?.(result)).toBe(text);
+    }
     expect(peekCounter()).toBe(0);
-  });
-
-  test("text is readable", async () => {
-    setCounter(3);
-    expect(counterIncrement.text?.(await counterIncrement.execute({}))).toBe(
-      "The counter is now 4.",
-    );
   });
 
   test("the write tools are app-only, behind the counter view", () => {
     for (const entry of [counter, counterIncrement, counterReset]) {
       expect(entry.view).toBe("counter");
       expect(entry.outputSchema).toBeDefined();
-      expect(counterOutput.parse({ value: 1 })).toEqual({ value: 1 });
     }
     expect(counter.visibility).toBeUndefined();
     expect(counterIncrement.visibility).toBe("app");
@@ -89,6 +83,10 @@ describe("fail", () => {
     const result = await fail.execute({ mode: "bad_output" });
     // mcp() checks this against failOutput and answers isError.
     expect(failOutput.safeParse(result).success).toBe(false);
+    // text only runs on a valid result, which fail never returns.
+    expect(fail.text?.({ mode: "throw" })).toBe(
+      "Unexpectedly succeeded in mode throw.",
+    );
   });
 
   test("string: a string from a tool with an output schema", async () => {
@@ -99,12 +97,11 @@ describe("fail", () => {
     );
   });
 
-  test("invalid arguments come back as tool()'s error string", async () => {
-    // Not a valid mode: tool()'s schema check returns a formatted string,
-    // which mcp() sends as an isError text.
+  test("invalid arguments: execute() returns tool()'s error string", async () => {
+    // Over MCP the server rejects these against the input schema before
+    // execute() runs ("Input validation error: ..."); tool() checks again
+    // for callers of execute() itself, labelled "tool" (it has no name).
     const result = await fail.execute({ mode: "bogus" } as never);
-    // The label is the generic "tool": a file-served tool() has no name set
-    // (the file name only becomes the served tool name).
     expect(result).toContain("Invalid arguments for tool");
     expect(result).toContain("mode");
   });
