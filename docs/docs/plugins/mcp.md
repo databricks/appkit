@@ -425,7 +425,10 @@ renders views locally:
    back to the App's identity, which in local development is your own
    credentials, and `files.obo_demo.*` refuse. To call them as a user, send
    `x-forwarded-access-token` and `x-forwarded-user` with the request, as the
-   Databricks Apps proxy does.
+   Databricks Apps proxy does. The dev server listens on `0.0.0.0`, and with
+   dev OBO off it no longer refuses tokenless requests from other machines:
+   set `FLASK_RUN_HOST=127.0.0.1` so nothing else on your network can call
+   tools with your credentials.
 
    The playground exercises the whole API surface:
 
