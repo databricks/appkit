@@ -160,8 +160,10 @@ write, update, destructive, and tools without an `effect` are omitted unless
 named explicitly in `only`. Developer tools are included explicitly by key.
 Each tool's schema must describe an object (`z.object(...)`, or a union of
 objects); any other schema, including a union with a non-object branch, fails
-startup. Arguments that fail a `tool()` schema, including its refinements,
-return an MCP `isError` result and the tool does not run. Any key is a valid
+startup. Arguments that a tool rejects itself, such as a `tool()` or plugin
+tool schema refinement the JSON Schema can't express, return an MCP `isError`
+result with the validation message, and the tool does not run. The tool reports
+the rejection explicitly; ordinary text output is never treated as an error. Any key is a valid
 tool name, including ones such as `constructor`.
 
 Named analytics queries are served the same way, with `queries()`:
