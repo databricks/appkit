@@ -173,7 +173,10 @@ describe("MCP HTTP", () => {
       body: JSON.stringify({ value: "x".repeat(2000) }),
     });
     expect(large.status).toBe(413);
-    expect(((await large.json()) as any).error.code).toBe(-32600);
+    expect(((await large.json()) as any).error).toEqual({
+      code: -32600,
+      message: "Request too large",
+    });
     const auth = await fetch(url, {
       method: "POST",
       headers: { ...headers, "x-test-401": "1" },

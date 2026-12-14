@@ -84,7 +84,9 @@ export const mcpErrorHandler: ErrorRequestHandler = (
         ? error.clientMessage
         : status === 400 && code === -32700
           ? "Parse error"
-          : "Invalid request";
+          : status === 413
+            ? "Request too large"
+            : "Invalid request";
   if (status >= 500) logger.error("MCP request failed: %O", error);
   res
     .status(status)
