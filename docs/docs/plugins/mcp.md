@@ -434,13 +434,15 @@ renders views locally:
    `apps/dev-playground/.env.dist` to `apps/dev-playground/.env`; it serves
    `/mcp` on `http://localhost:8001` (`DATABRICKS_APP_PORT`). Set
    `DATABRICKS_HOST` (the app signs in at startup), `APPKIT_DEV_OBO=false`,
-   and, for `top_pickup_zones`, `DATABRICKS_WAREHOUSE_ID`. With
-   `APPKIT_DEV_OBO=false` no request is signed in as a user: tools that run
-   as the user (`whoami`, `genie.*`, `taxi.*`, `query.untagged_apps`) fall
-   back to the App's identity, which in local development is your own
-   credentials, and `files.obo_demo.*` refuse. To call them as a user, send
-   `x-forwarded-access-token` and `x-forwarded-user` with the request, as the
-   Databricks Apps proxy does. The dev server listens on `0.0.0.0`, and with
+   `DATABRICKS_WAREHOUSE_ID` for `top_pickup_zones`, and
+   `DATABRICKS_VOLUME_PUBLIC_READ` (a `/Volumes/<catalog>/<schema>/<volume>`
+   path) for `files.public_read.list`. With `APPKIT_DEV_OBO=false` no request
+   is signed in as a user: tools that run as the user (`whoami`, `genie.*`,
+   `taxi.*`, `files.public_read.*`, `query.untagged_apps`) fall back to the
+   App's identity, which in local development is your own credentials. To
+   call them as a user, send `x-forwarded-access-token` and
+   `x-forwarded-user` with the request, as the Databricks Apps proxy does; a
+   browser host such as basic-host can't send them. The dev server listens on `0.0.0.0`, and with
    dev OBO off it no longer refuses tokenless requests from other machines:
    set `FLASK_RUN_HOST=127.0.0.1` so nothing else on your network can call
    tools with your credentials.

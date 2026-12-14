@@ -8,10 +8,10 @@ allowedOrigins: [https://dev-playground.example]
 tools:
   # Bare: every tool the plugin exposes, filtered to read-only.
   - plugin:genie
-  # List sugar: only these tools. Naming a write tool (obo_demo.upload)
-  # publishes it; the obo_demo volume's policy refuses the App's own
-  # identity, so it runs only with a signed-in caller's token.
-  - plugin:files: [obo_demo.list, obo_demo.upload]
+  # List sugar: only these tools. Naming a write tool (public_read.upload)
+  # publishes it, but the volume's policy still decides: publicRead()
+  # refuses every write, whoever calls, so only the list succeeds.
+  - plugin:files: [public_read.list, public_read.upload]
   # Object form: prefix, only, except (wins over only), rename and runAs.
   # runAs: user (the default) calls as the caller. runAs: app calls as the
   # App instead: only for tools whose data every caller may see and that
@@ -35,8 +35,9 @@ view, whose buttons call the app-only `counter_increment` and `counter_reset`;
 `fail` demonstrates every error shape (`throw`, `bad_output`, `string`).
 
 Workspace examples: ask the demo Genie space data questions
-(`genie.demo.*`), list and upload files in the `obo_demo` volume as
-yourself (`files.obo_demo.*`; its policy refuses the App's identity), ask
+(`genie.demo.*`), list files in the `public_read` volume
+(`files.public_read.list`; `files.public_read.upload` is published, and the
+volume's read-only policy refuses it), ask
 the same demo space under the object form's names (`taxi.*`), list
 Databricks Apps with their recent spend
 (`query.apps_list`), find apps without cost tags (`query.untagged_apps`),
