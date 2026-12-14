@@ -32,7 +32,14 @@ function appFromBundle(cwd: string): string {
     doc = undefined;
   }
   const apps = Object.entries<any>(doc?.resources?.apps ?? {});
-  if (apps.length === 1) return apps[0][1]?.name ?? apps[0][0];
+  if (apps.length === 1) {
+    // The resource key is not the app's name, so never fall back to it.
+    const name = apps[0][1]?.name;
+    if (typeof name === "string" && name) return name;
+    throw new Error(
+      `${DATABRICKS_YML_FILE} declares app "${apps[0][0]}" without a name: pass --app <name>.`,
+    );
+  }
   throw new Error(
     apps.length === 0
       ? `No app found: pass --app <name> or run from a directory with a ${DATABRICKS_YML_FILE} that declares one.`
@@ -159,14 +166,15 @@ export const mcpRegisterCommand = new Command("register")
           },
         );
         const field = principalField(principal);
-        let manages = false;
+        let held: string[] = [];
         try {
-          // A CAN_USE patch would replace a direct CAN_MANAGE, and a manager can already use the app.
-          // shortcut: the Permissions API has no etag or conditional update, so a promotion to
-          // CAN_MANAGE between this read and the patch right after it is still overwritten;
+          // A CAN_USE patch replaces the principal's direct level (CAN_MANAGE, CAN_BUILD, ...), and
+          // CAN_USE is the lowest app level, so anyone who already holds a level is left alone.
+          // shortcut: the Permissions API has no etag or conditional update, so a level granted
+          // between this read and the patch right after it is still overwritten;
           // read just before each patch to keep that window to one call, until the API offers one.
           const perms = await databricksApi("get", appPermsPath, { profile });
-          // Fail closed: without the current ACL a CAN_USE patch could downgrade a manager.
+          // Fail closed: without the current ACL a CAN_USE patch could downgrade a higher level.
           if (!Array.isArray(perms?.access_control_list)) {
             throw new Error(`Could not read the permissions of app ${app}.`);
           }
@@ -174,7 +182,7 @@ export const mcpRegisterCommand = new Command("register")
             (e: any) =>
               String(e?.[field]).toLowerCase() === principal.toLowerCase(),
           );
-          // Fail closed: an entry without its permission levels can't rule out a CAN_MANAGE.
+          // Fail closed: an entry without its permission levels can't rule out a higher one.
           if (
             own.some(
               (e: any) =>
@@ -188,12 +196,14 @@ export const mcpRegisterCommand = new Command("register")
               `Could not read the permissions of ${principal} on app ${app}.`,
             );
           }
-          manages = own.some((e: any) =>
-            e.all_permissions.some(
-              (p: any) => p.permission_level === "CAN_MANAGE",
+          held = [
+            ...new Set<string>(
+              own.flatMap((e: any) =>
+                e.all_permissions.map((p: any) => p.permission_level),
+              ),
             ),
-          );
-          if (!manages) {
+          ];
+          if (held.length === 0) {
             await databricksApi("patch", appPermsPath, {
               body: {
                 access_control_list: [
@@ -209,8 +219,8 @@ export const mcpRegisterCommand = new Command("register")
           );
         }
         console.log(
-          manages
-            ? `Granted EXECUTE on ${fqn} to ${principal}; it already has CAN_MANAGE on app ${app}.`
+          held.length > 0
+            ? `Granted EXECUTE on ${fqn} to ${principal}; it already has ${held.join(", ")} on app ${app}, left unchanged.`
             : `Granted EXECUTE on ${fqn} and CAN_USE on app ${app} to ${principal}.`,
         );
       }

@@ -410,6 +410,71 @@ describe("appkit mcp", () => {
     expect(body(api("post")[0]).config.source_app.name).toBe("bundle-app");
   });
 
+  it("rejects a databricks.yml app without a name instead of using its resource key", async () => {
+    for (const entry of ["prod: null", "prod: {}", "prod:\n      name: ''"]) {
+      calls.length = 0;
+      errLog.mockClear();
+      const dir = fs.mkdtempSync(
+        path.join(process.env.TMPDIR ?? os.tmpdir(), "mcp-"),
+      );
+      fs.writeFileSync(
+        path.join(dir, "databricks.yml"),
+        `resources:\n  apps:\n    ${entry}\n`,
+      );
+      const cwd = vi.spyOn(process, "cwd").mockReturnValue(dir);
+      await run("register", FQN);
+      cwd.mockRestore();
+      fs.rmSync(dir, { recursive: true });
+      expect(errLog.mock.calls[0][0]).toBe(
+        'databricks.yml declares app "prod" without a name: pass --app <name>.',
+      );
+      expect(calls).toEqual([]);
+      expect(process.exitCode).toBe(1);
+    }
+  });
+
+  it("leaves any level the principal already holds on the app, such as CAN_BUILD", async () => {
+    const base = respond;
+    respond = (args) =>
+      args[1] === "get" && args[2].startsWith(APP_PERMS)
+        ? appAcl([
+            {
+              user_name: "builder@x.com",
+              all_permissions: [{ permission_level: "CAN_BUILD" }],
+            },
+            {
+              group_name: "readers",
+              all_permissions: [
+                { permission_level: "CAN_USE", inherited: true },
+              ],
+            },
+          ])
+        : base(args);
+    await run(
+      "register",
+      FQN,
+      "--app",
+      "my-app",
+      "--grant",
+      "builder@x.com",
+      "--grant",
+      "readers",
+      "--grant",
+      "new@x.com",
+    );
+    const appPatches = api("patch").filter((c) => c[2].startsWith(APP_PERMS));
+    expect(
+      appPatches.map((c) => body(c).access_control_list[0].user_name),
+    ).toEqual(["new@x.com"]);
+    expect(
+      api("patch").filter((c) => c[2].includes("/mcp_service/")),
+    ).toHaveLength(3);
+    expect(log).toHaveBeenCalledWith(
+      `Granted EXECUTE on ${FQN} to builder@x.com; it already has CAN_BUILD on app my-app, left unchanged.`,
+    );
+    expect(errLog).not.toHaveBeenCalled();
+  });
+
   it("fails when no app is given or found, on a bad name, and when the CLI is missing", async () => {
     const empty = fs.mkdtempSync(
       path.join(process.env.TMPDIR ?? os.tmpdir(), "mcp-"),
