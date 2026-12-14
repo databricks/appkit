@@ -124,15 +124,16 @@ function checkIdentity(label: string, runAs: unknown): Identity | undefined {
   );
 }
 
-/** MCP requires an object input; a union with a non-object branch would be advertised as object-only. */
+/** MCP requires an object input: every anyOf/oneOf/allOf branch must resolve to an object; no type counts only with properties. */
 function isObjectSchema(schema: Record<string, unknown>): boolean {
-  const combined = ["anyOf", "oneOf", "allOf"].flatMap(
+  const branches = ["anyOf", "oneOf", "allOf"].flatMap(
     (key) => (schema[key] ?? []) as Record<string, unknown>[],
   );
-  return (
-    (schema.type === undefined || schema.type === "object") &&
-    combined.every((branch) => branch.type === "object")
-  );
+  const object =
+    schema.type === undefined
+      ? branches.length > 0 || schema.properties !== undefined
+      : schema.type === "object";
+  return object && branches.every(isObjectSchema);
 }
 
 function toolkitIdentity(name: string, value?: unknown): Identity {
@@ -235,7 +236,7 @@ export function resolveTools(
     // The MCP SDK rejects a non-object schema only at tools/list, which would break discovery of every tool.
     if (!isObjectSchema(parameters))
       throw new Error(
-        `MCP tool "${name}" needs an object input schema (got ${JSON.stringify(parameters.type ?? "a union with a non-object branch")}); wrap it in z.object({...})`,
+        `MCP tool "${name}" needs an object input schema (got ${parameters.type !== undefined && parameters.type !== "object" ? JSON.stringify(parameters.type) : "a schema that doesn't resolve to an object"}); wrap it in z.object({...})`,
       );
     const annotations = toolkit
       ? (entry.annotations ?? entry.def.annotations)

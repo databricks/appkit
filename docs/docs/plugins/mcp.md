@@ -62,9 +62,11 @@ tools use the object key. Toolkit options `only`, `except`, `prefix` and
 write, update, destructive, and tools without an `effect` are omitted unless
 named explicitly in `only`. So is a `read` tool whose legacy flags say
 `destructive: true` or `readOnly: false`. Developer tools are included explicitly by key.
-Each tool's schema must describe an object (`z.object(...)`, or a union or
-`allOf` of objects); any other schema, including a union or `allOf` with a
-non-object branch, fails startup. Arguments that a tool rejects itself, such as a `tool()` or plugin
+Each tool's schema must describe an object: `z.object(...)`, or a union or
+`allOf`, nested or not, whose every branch resolves to an object. A schema with
+no `type` counts as an object only if it has `properties`. Anything else,
+including `z.any()` or a branch that isn't an object, fails startup with the
+tool's name. Arguments that a tool rejects itself, such as a `tool()` or plugin
 tool schema refinement the JSON Schema can't express, return an MCP `isError`
 result with the validation message, and the tool does not run. The tool reports
 the rejection explicitly; ordinary text output is never treated as an error. Any key is a valid
@@ -115,8 +117,10 @@ explicit `destructive: false` gives `destructiveHint: false`), and a legacy
 ## HTTP behavior and errors
 
 POST supports MCP. GET and DELETE return 405. Requests without Origin are
-accepted; requests with a valid same-origin host or a listed `allowedOrigins`
-origin are accepted. Other, malformed, or `null` origins return 403. A listed
+accepted; same-origin requests (scheme, host and port all match the request,
+read from `x-forwarded-proto` and `x-forwarded-host` when a proxy sets them)
+and listed `allowedOrigins` origins are accepted. A listed origin that differs
+only in scheme is cross-origin, so it gets the CORS headers below. Other, malformed, or `null` origins return 403. A listed
 cross-origin request gets `Access-Control-Allow-Origin`, and its CORS preflight
 (`OPTIONS`) is answered, including on JSON-RPC errors raised before MCP runs.
 The preflight allows `content-type`, `accept`, `authorization`,

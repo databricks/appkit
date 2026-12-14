@@ -290,6 +290,7 @@ describe("MCP HTTP", () => {
           {
             origin: "https://public.example",
             "x-forwarded-host": "public.example",
+            "x-forwarded-proto": "https",
           },
         )
       ).response.status,
@@ -334,6 +335,35 @@ describe("MCP HTTP", () => {
     expect(allowHeaders).toContain("mcp-protocol-version");
     // Identity headers are never allowed, whatever the preflight asks for.
     expect(allowHeaders).not.toContain("x-forwarded");
+    // Same host as the request but another scheme: cross-origin, so a listed one gets CORS.
+    const otherScheme = {
+      origin: allowed,
+      "x-forwarded-host": "allowed.example",
+      "x-forwarded-proto": "http",
+    };
+    expect(
+      (await rpc("tools/list", {}, otherScheme)).response.headers.get(
+        "access-control-allow-origin",
+      ),
+    ).toBe(allowed);
+    const otherSchemePreflight = await fetch(url, {
+      method: "OPTIONS",
+      headers: { ...otherScheme, "access-control-request-method": "POST" },
+    });
+    expect(otherSchemePreflight.status).toBe(204);
+    expect(
+      otherSchemePreflight.headers.get("access-control-allow-origin"),
+    ).toBe(allowed);
+    // Truly same origin (scheme included) needs no CORS headers.
+    expect(
+      (
+        await rpc(
+          "tools/list",
+          {},
+          { ...otherScheme, "x-forwarded-proto": "https" },
+        )
+      ).response.headers.get("access-control-allow-origin"),
+    ).toBeNull();
     const foreignPreflight = await fetch(url, {
       method: "OPTIONS",
       headers: {

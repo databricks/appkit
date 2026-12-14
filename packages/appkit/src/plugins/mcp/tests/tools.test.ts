@@ -218,6 +218,63 @@ describe("MCP tools", () => {
     ).toEqual(["read"]);
   });
 
+  it("accepts nested unions of objects and type-less schemas with properties only", () => {
+    const fake = createTestPluginContext({
+      sample: { nested: "", props: "", bare: "", deep: "" },
+    });
+    const defs = fake.providers.get("sample")?.tools ?? [];
+    const object = (key: string) => ({
+      type: "object",
+      properties: { [key]: { type: "string" } },
+    });
+    const schemas = [
+      { anyOf: [{ oneOf: [object("a"), object("b")] }, object("c")] },
+      { properties: { a: { type: "string" } } },
+      {},
+      { anyOf: [{ allOf: [object("a"), { type: "string" }] }, object("c")] },
+    ];
+    defs.forEach((def, i) => {
+      def.annotations = { effect: "read" };
+      def.parameters = schemas[i] as never;
+    });
+    const serve = (only: string) => () =>
+      resolveTools(fake.ctx, (plugins) =>
+        plugins.sample.toolkit({ only: [only] }),
+      );
+    expect(serve("nested")()[0].name).toBe("sample.nested");
+    expect(serve("props")()[0].name).toBe("sample.props");
+    expect(serve("bare")).toThrow(
+      'MCP tool "sample.bare" needs an object input schema',
+    );
+    expect(serve("deep")).toThrow(
+      'MCP tool "sample.deep" needs an object input schema',
+    );
+    // A tool() built from a nested zod union of objects is served; z.any() is not.
+    expect(
+      resolveTools(fake.ctx, () => ({
+        either: tool({
+          description: "either",
+          schema: z.union([
+            z.union([z.object({ a: z.string() }), z.object({ b: z.string() })]),
+            z.object({ c: z.string() }),
+          ]),
+          runAs: "app",
+          execute: () => "ok",
+        }),
+      }))[0].name,
+    ).toBe("either");
+    expect(() =>
+      resolveTools(fake.ctx, () => ({
+        anything: tool({
+          description: "anything",
+          schema: z.any(),
+          runAs: "app",
+          execute: () => "ok",
+        }),
+      })),
+    ).toThrow('MCP tool "anything" needs an object input schema');
+  });
+
   it("accepts an allOf of objects and refuses any other allOf at startup", () => {
     const fake = createTestPluginContext({ sample: { both: "", mixed: "" } });
     const [both, mixed] = fake.providers.get("sample")?.tools ?? [];
