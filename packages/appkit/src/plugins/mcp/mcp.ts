@@ -52,6 +52,7 @@ export class McpPlugin extends Plugin {
       this.config.description ??
       found?.description ??
       process.env.DATABRICKS_APP_NAME;
+    const allowedOrigins = this.config.allowedOrigins ?? found?.allowedOrigins;
     const tools = resolveTools(this.context, build);
     await checkScopes(tools);
     const store = new AsyncLocalStorage<Request>();
@@ -64,6 +65,10 @@ export class McpPlugin extends Plugin {
         { name, version: packageJson.version, description },
         { instructions: found?.instructions },
       );
+      // shortcut: the SDK keeps tools in a plain {} (private field, pinned 2.4.0), so names such as
+      // "constructor" collide with Object.prototype; a prototype-free registry serves them. Revisit on SDK upgrade.
+      (server as unknown as { _registeredTools: object })._registeredTools =
+        Object.create(null);
       for (const { tool, schema } of descriptors)
         server.registerTool(
           tool.name,
@@ -88,7 +93,7 @@ export class McpPlugin extends Plugin {
     this.context.addRoute(
       "all",
       "/mcp",
-      originGuard(this.config.allowedOrigins ?? found?.allowedOrigins),
+      originGuard(allowedOrigins),
       (req, res, next) => {
         Promise.resolve(
           store.run(req, () => handler(req, res, req.body)),
@@ -97,7 +102,7 @@ export class McpPlugin extends Plugin {
     );
     this.context.addMiddleware(
       "/mcp",
-      mcpErrorHandler as unknown as RequestHandler,
+      mcpErrorHandler(allowedOrigins) as unknown as RequestHandler,
     );
   }
 }

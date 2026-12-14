@@ -159,15 +159,18 @@ describe("loadMcpDir", () => {
     );
   });
 
-  it.each(["__proto__", "constructor"])(
-    "rejects a tool file named %s instead of dropping it",
-    async (name) => {
-      write(`dist/mcp/tools/${name}.mjs`, toolFile(name));
-      fs.mkdirSync(path.join(cwd, "server/mcp"), { recursive: true });
-      const found = await loadMcpDir(cwd);
-      expect(() => found?.tools({} as Plugins)).toThrow(
-        `MCP tool name "${name}" is reserved`,
-      );
-    },
-  );
+  it("rejects a tool file named __proto__ instead of dropping it, and keeps constructor", async () => {
+    write("dist/mcp/tools/__proto__.mjs", toolFile("__proto__"));
+    fs.mkdirSync(path.join(cwd, "server/mcp"), { recursive: true });
+    const found = await loadMcpDir(cwd);
+    expect(() => found?.tools({} as Plugins)).toThrow(
+      'MCP tool name "__proto__" is reserved',
+    );
+    fs.rmSync(path.join(cwd, "dist/mcp/tools/__proto__.mjs"));
+    write("dist/mcp/tools/constructor.mjs", toolFile("constructor"));
+    const kept = await loadMcpDir(cwd);
+    expect(Object.keys(kept?.tools({} as Plugins) ?? {})).toEqual([
+      "constructor",
+    ]);
+  });
 });

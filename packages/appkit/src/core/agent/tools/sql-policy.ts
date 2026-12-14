@@ -11,16 +11,18 @@
  * - `pgsql-parser` (libpg_query) is a native binding and fails to install
  *   cleanly on every Databricks App runtime we care about.
  *
- * We don't need to fully parse SQL — we only need to decide whether every
- * statement in the batch starts with a read-only keyword. A small tokenizer
- * that correctly strips strings, identifiers, and comments is enough and
- * costs no extra dependencies.
+ * A small tokenizer strips strings, identifiers, and comments to check each
+ * statement's leading keyword and reject top-level write keywords in WITH
+ * statements, without adding a parser dependency.
  *
  * What this classifier guarantees (when it returns `readOnly: true`):
  *
  * - Every semicolon-separated statement outside a string, identifier, or
  *   comment begins with `SELECT`, `WITH`, `SHOW`, `EXPLAIN`, `DESCRIBE`, or
  *   `DESC`.
+ * - A `WITH` statement has a top-level `SELECT` and no top-level keyword from
+ *   the write/command deny list, outside strings, quoted identifiers and comments.
+ * - `WITH a AS (SELECT 1) INSERT INTO t SELECT * FROM a` is rejected.
  * - `SELECT 1; DROP TABLE x` is rejected (stacked write detected).
  * - `SELECT 'value; DROP TABLE x'` passes (literal inside a string).
  * - `-- DROP TABLE x\nSELECT 1` passes (comment stripped).
@@ -28,6 +30,8 @@
  *
  * What this classifier does NOT guarantee:
  *
+ * - This is not a full SQL parser; commands outside the deny list and other
+ *   SQL syntax may have side effects. Use database permissions as a boundary.
  * - A `SELECT` statement may still have side effects via function calls
  *   (`SELECT pg_advisory_lock(...)`, `SELECT lo_import('/etc/passwd')`, CTEs
  *   with DML in Postgres 9.1+). Callers that need stronger guarantees should
@@ -46,6 +50,38 @@ const READ_ONLY_KEYWORDS = new Set([
   "EXPLAIN",
   "DESCRIBE",
   "DESC",
+]);
+
+// shortcut: command keywords are dialect-specific, upgrade to a parser with full dialect coverage when available.
+const WRITE_KEYWORDS = new Set([
+  "INSERT",
+  "UPDATE",
+  "DELETE",
+  "MERGE",
+  "CREATE",
+  "DROP",
+  "ALTER",
+  "TRUNCATE",
+  "REPLACE",
+  "COPY",
+  "GRANT",
+  "REVOKE",
+  "CALL",
+  "REFRESH",
+  "VACUUM",
+  "OPTIMIZE",
+  "RESTORE",
+  "EXECUTE",
+  "INTO",
+  "LOAD",
+  "UNLOAD",
+  "EXPORT",
+  "IMPORT",
+  "REPAIR",
+  "SET",
+  "USE",
+  "CACHE",
+  "UNCACHE",
 ]);
 
 type SqlReadOnlyResult =
@@ -87,6 +123,39 @@ export function classifyReadOnly(sql: string): SqlReadOnlyResult {
         readOnly: false,
         reason: `statement starts with '${firstWord}'; only SELECT, WITH, SHOW, EXPLAIN, DESCRIBE, DESC are allowed in read-only mode`,
       };
+    }
+    if (firstWord.toUpperCase() === "WITH") {
+      let depth = 0;
+      let hasSelect = false;
+      // Skip function calls (`replace(...)`) and qualified names (`t.set`): a write keyword is neither.
+      for (const [token] of stmt.matchAll(
+        /(?<![\w$]|\.\s*)[A-Za-z_][A-Za-z0-9_$]*(?![\w$]|\s*\()|[()]/g,
+      )) {
+        if (token === "(") depth++;
+        else if (token === ")") {
+          if (--depth < 0)
+            return {
+              readOnly: false,
+              reason: "unbalanced parentheses in WITH statement",
+            };
+        } else if (depth === 0) {
+          const keyword = token.toUpperCase();
+          if (WRITE_KEYWORDS.has(keyword)) {
+            return {
+              readOnly: false,
+              reason: `WITH statement contains top-level '${keyword}'`,
+            };
+          }
+          if (keyword === "SELECT") hasSelect = true;
+        }
+      }
+      if (depth !== 0 || !hasSelect) {
+        return {
+          readOnly: false,
+          reason:
+            "WITH statement must have balanced parentheses and a top-level SELECT",
+        };
+      }
     }
   }
 

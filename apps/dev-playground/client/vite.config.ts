@@ -30,9 +30,9 @@ export default defineConfig({
   resolve: {
     dedupe: ["react", "react-dom", "recharts"],
     alias: {
-      "@": path.resolve(__dirname, "./src"),
+      "@": path.resolve(import.meta.dirname, "./src"),
       "@databricks/appkit-ui": path.resolve(
-        __dirname,
+        import.meta.dirname,
         "../../../packages/appkit-ui/dist",
       ),
     },

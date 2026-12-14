@@ -1,5 +1,13 @@
 import pg from "pg";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  test,
+  vi,
+  type Mock,
+} from "vitest";
 
 import { createLakebasePool } from "../pool";
 import type { LakebasePoolConfig, Logger } from "../types";
@@ -81,7 +89,9 @@ describe("connection lifetime", () => {
 });
 
 describe("connection lifetime warnings", () => {
-  function makeLogger(): Logger & { warn: ReturnType<typeof vi.fn> } {
+  function makeLogger(): Logger & {
+    warn: Mock<(message: string, ...args: unknown[]) => void>;
+  } {
     return { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
   }
 

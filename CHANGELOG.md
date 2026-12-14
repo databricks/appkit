@@ -240,6 +240,120 @@ All notable changes to this project will be documented in this file.
 
 # Changelog
 
+# Changelog
+
+# Changelog
+
+# Changelog
+
+# Changelog
+
+# Changelog
+
+# Changelog
+
+# Changelog
+
+# Changelog
+
+# Changelog
+
+# Changelog
+
+# Changelog
+
+# Changelog
+
+## [0.111.1](https://github.com/databricks/appkit/compare/v0.111.0...v0.111.1) (2026-12-10)
+
+### deps
+
+* **deps:** move to Vite 8 and drop the rolldown-vite alias ([#777](https://github.com/databricks/appkit/issues/777)) ([381e8a0](https://github.com/databricks/appkit/commit/381e8a00b5888f6bb4b70a820c2ef1f31e525ffe))
+
+
+## [0.111.0](https://github.com/databricks/appkit/compare/v0.110.0...v0.111.0) (2026-12-10)
+
+### appkit
+
+* **appkit:** add appkit db init, clean and seed ([#762](https://github.com/databricks/appkit/issues/762)) ([d2a858d](https://github.com/databricks/appkit/commit/d2a858d8075853dd0d33756931abb2ffbbc9489b))
+* **appkit:** add appkit db verify and appkit db check ([#763](https://github.com/databricks/appkit/issues/763)) ([e551a7d](https://github.com/databricks/appkit/commit/e551a7d5a073e66522f01dd4c5354973cb8d7a0c))
+* **appkit:** render the database development flow in the app template ([#675](https://github.com/databricks/appkit/issues/675)) ([a347511](https://github.com/databricks/appkit/commit/a347511f784b7d41b0f5699bea212536cc69296a))
+
+
+## [0.110.0](https://github.com/databricks/appkit/compare/v0.109.0...v0.110.0) (2026-12-10)
+
+### appkit
+
+* **appkit:** add appkit db introspect for apps with existing tables ([#761](https://github.com/databricks/appkit/issues/761)) ([be0c4db](https://github.com/databricks/appkit/commit/be0c4dbae4733192075f43a26d6051d142c89e56))
+
+
+## [0.109.0](https://github.com/databricks/appkit/compare/v0.108.0...v0.109.0) (2026-12-10)
+
+### appkit
+
+* **appkit:** add appkit db migrate for the database development flow ([#666](https://github.com/databricks/appkit/issues/666)) ([eb54ac4](https://github.com/databricks/appkit/commit/eb54ac44816a063f9819420d06209d2f31655e51))
+
+
+## [0.108.0](https://github.com/databricks/appkit/compare/v0.107.5...v0.108.0) (2026-12-09)
+
+### appkit
+
+* **appkit:** apply committed database migrations on deploy start, in schema app by default ([#654](https://github.com/databricks/appkit/issues/654)) ([c7cf736](https://github.com/databricks/appkit/commit/c7cf736ad964735b10bf41fc2f3519afc995eebf))
+
+
+## [0.107.5](https://github.com/databricks/appkit/compare/v0.107.4...v0.107.5) (2026-12-09)
+
+### appkit
+
+* **appkit:** restore dev sp fallback for proxied requests without a token ([#781](https://github.com/databricks/appkit/issues/781)) ([5c08bc3](https://github.com/databricks/appkit/commit/5c08bc310d02cc51f017f9ebebcb9dd239145206))
+
+
+## [0.107.4](https://github.com/databricks/appkit/compare/v0.107.3...v0.107.4) (2026-12-09)
+
+### deps
+
+* **deps:** move to standard vite 7.3.8 and clear security advisories ([#776](https://github.com/databricks/appkit/issues/776)) ([e494772](https://github.com/databricks/appkit/commit/e49477240a3b8c2e46b52b0b83e81d625e8d60ee))
+
+
+## [0.107.3](https://github.com/databricks/appkit/compare/v0.107.2...v0.107.3) (2026-12-08)
+
+### appkit
+
+* **appkit:** skip dev sp fallback when a proxy forwarded a user ([#775](https://github.com/databricks/appkit/issues/775)) ([0ca42fe](https://github.com/databricks/appkit/commit/0ca42fee3920728f564a851f16025c7edf1d0169))
+
+
+## [0.107.2](https://github.com/databricks/appkit/compare/v0.107.1...v0.107.2) (2026-12-07)
+
+### appkit-ui
+
+* **appkit-ui:** chart and DataTable correctness, layout and API fixes ([#754](https://github.com/databricks/appkit/issues/754)) ([d369c4a](https://github.com/databricks/appkit/commit/d369c4a2902ff4348db829bf05f9f7d9a0f0988b))
+
+
+## [0.107.1](https://github.com/databricks/appkit/compare/v0.107.0...v0.107.1) (2026-12-04)
+
+### appkit
+
+* **appkit:** stream a multi-chunk arrow result as one ipc stream ([#768](https://github.com/databricks/appkit/issues/768)) ([d63858f](https://github.com/databricks/appkit/commit/d63858ff82ac94f550c54b21c50a32dd7f7302b6))
+
+
+## [0.107.0](https://github.com/databricks/appkit/compare/v0.106.1...v0.107.0) (2026-12-04)
+
+### appkit-ui
+
+* **appkit-ui:** add KpiCard component ([#759](https://github.com/databricks/appkit/issues/759)) ([9088ad8](https://github.com/databricks/appkit/commit/9088ad8fff0371aa69383119bf4e7f04fe485f88))
+
+
+## [0.106.1](https://github.com/databricks/appkit/compare/v0.106.0...v0.106.1) (2026-12-04)
+
+### appkit
+
+* **appkit:** regenerate query types when a query file is added or deleted ([#765](https://github.com/databricks/appkit/issues/765)) ([7503207](https://github.com/databricks/appkit/commit/750320794a57a1b96e99add275cda32b1be018f1))
+
+### appkit-ui
+
+* **appkit-ui:** cover number-like string categories by chart type ([#766](https://github.com/databricks/appkit/issues/766)) ([6acf71f](https://github.com/databricks/appkit/commit/6acf71f4d18650e0fc48bf08957cd60c1496f258))
+
+
 ## [0.106.0](https://github.com/databricks/appkit/compare/v0.105.0...v0.106.0) (2026-11-26)
 
 ### appkit

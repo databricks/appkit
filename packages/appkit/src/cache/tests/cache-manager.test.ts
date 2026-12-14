@@ -17,7 +17,11 @@ vi.mock("@/connectors/lakebase", () => ({
 
 // Mock PersistentStorage
 vi.mock("../storage/persistent", () => ({
-  PersistentStorage: vi.fn().mockImplementation((_config: any, pool: any) => {
+  // Function impl: vitest 4 requires it for mocks called with `new`.
+  PersistentStorage: vi.fn().mockImplementation(function (
+    _config: any,
+    pool: any,
+  ) {
     const cache = new Map<string, { value: unknown; expiry: number }>();
     return {
       initialize: vi.fn().mockResolvedValue(undefined),

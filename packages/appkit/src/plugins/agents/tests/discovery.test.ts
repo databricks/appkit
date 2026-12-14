@@ -40,9 +40,9 @@ type ExportsApi = {
 };
 
 // Discovery scans `<cwd>/server/agents`, so each test runs in a fresh temp cwd.
-// Code fixtures are symlinked in (not copied) so their `.ts` files resolve their
-// relative imports from the committed location; markdown-only cases pass no
-// fixture (an absent server/agents = empty discovery).
+// Code fixtures are copied in and import the core through the `@/` alias (set
+// in vitest.config.ts), so they resolve from any directory; markdown-only cases
+// pass no fixture (an absent server/agents = empty discovery).
 describe("AgentsPlugin agent discovery", () => {
   let restoreCwd: (() => void) | undefined;
 
@@ -55,11 +55,12 @@ describe("AgentsPlugin agent discovery", () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "agents-discovery-"));
     if (fixture) {
       fs.mkdirSync(path.join(tmp, "server"));
-      fs.symlinkSync(
-        fixtureDir(fixture),
-        path.join(tmp, "server", "agents"),
-        "dir",
-      );
+      // Copy (not symlink): vitest 4's module runner keeps the symlinked
+      // path as the importer, so relative imports into the monorepo no
+      // longer resolve — fixtures import the shared core via the "@/" alias.
+      fs.cpSync(fixtureDir(fixture), path.join(tmp, "server", "agents"), {
+        recursive: true,
+      });
     }
     const prior = process.cwd();
     process.chdir(tmp);

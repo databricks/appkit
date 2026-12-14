@@ -9,6 +9,7 @@ import {
   buildPieOption,
   buildRadarOption,
   type HeatmapContext,
+  mergeChartOptions,
   type OptionBuilderContext,
 } from "../options";
 
@@ -193,8 +194,7 @@ describe("buildCartesianOption", () => {
       expect(opt.title?.text).toBe("My Chart");
     });
 
-    test("does not apply stacking to bar charts", () => {
-      // Stacking only works for area charts, not bar charts
+    test("stacks vertical bar charts when stacked", () => {
       const ctx = createBaseContext({
         yFields: ["a", "b"],
         yDataMap: { a: [1, 2], b: [3, 4] },
@@ -211,8 +211,8 @@ describe("buildCartesianOption", () => {
         }),
       );
 
-      expect(opt.series[0].stack).toBeUndefined();
-      expect(opt.series[1].stack).toBeUndefined();
+      expect(opt.series[0].stack).toBe("total");
+      expect(opt.series[1].stack).toBe("total");
     });
   });
 
@@ -611,10 +611,12 @@ describe("buildPieOption", () => {
 
     expect(opt.series[0].type).toBe("pie");
     expect(opt.series[0].data).toHaveLength(3);
-    // Pie data format is { name, value } without itemStyle colors
+    // Pie data format is { name, value } without itemStyle colors, plus the
+    // x position a click resolves to.
     expect(opt.series[0].data[0]).toEqual({
       name: "A",
       value: 10,
+      sourceIndex: 0,
     });
   });
 
@@ -634,21 +636,24 @@ describe("buildPieOption", () => {
     expect(opt.series[0].radius).toEqual(["50%", "70%"]);
   });
 
-  test("keeps tiny pie and donut slices pointer-selectable", () => {
+  test("draws tiny slices at their true size and leaves zero slices out", () => {
     const ctx = createBaseContext({
-      yDataMap: { value: [99.6, 0.4] },
-      xData: ["Large", "Tiny"],
+      yDataMap: { value: [99.6, 0.4, 0] },
+      xData: ["Large", "Tiny", "Zero"],
     });
     const opt = asOption(buildPieOption(ctx, "donut", 50, true, "outside"));
 
-    expect(opt.series[0].minAngle).toBe(3);
+    expect(opt.series[0].minAngle).toBeUndefined();
+    expect(opt.series[0].data).toHaveLength(2);
   });
 
   test("uses default inner radius for donut type", () => {
     const ctx = createBaseContext();
-    const opt = asOption(buildPieOption(ctx, "donut", 0, true, "inside"));
+    const opt = asOption(
+      buildPieOption(ctx, "donut", undefined, true, "inside"),
+    );
 
-    // Donut type with 0 innerRadius uses 40% default
+    // Donut type without innerRadius uses 40% default
     expect(opt.series[0].radius).toEqual(["40%", "70%"]);
   });
 
@@ -714,8 +719,18 @@ describe("buildRadarOption", () => {
     });
     const opt = asOption(buildRadarOption(ctx, true));
 
-    // Max should be 50 * 1.2 = 60
-    expect(opt.radar?.indicator[0].max).toBe(60);
+    // One scale: the largest value rounded up to a nice number.
+    expect(opt.radar?.indicator.map((i) => i.max)).toEqual([50, 50, 50]);
+  });
+
+  test("gives each spoke its own rim when metric scales differ", () => {
+    const ctx = createBaseContext({
+      xData: ["revenue", "nps", "uptime"],
+      yDataMap: { value: [5400, 72, 0.99] },
+    });
+    const opt = asOption(buildRadarOption(ctx, true));
+
+    expect(opt.radar?.indicator.map((i) => i.max)).toEqual([6000, 80, 1]);
   });
 
   test("shows area fill when showArea=true", () => {
@@ -1351,5 +1366,418 @@ describe("applySelectionEmphasis", () => {
       expect(data[1].itemStyle?.opacity).toBe(1); // __empty__ selected
       expect(data[2].itemStyle?.opacity).toBe(0.3); // __none__ dimmed
     });
+  });
+});
+
+describe("xType value axis", () => {
+  test("isValueX puts x on a value axis with [x, y] pairs", () => {
+    const opt = buildCartesianOption({
+      xData: [1, 2],
+      yDataMap: { y: [3, 4] },
+      yFields: ["y"],
+      colors: ["#000"],
+      showLegend: false,
+      chartType: "line",
+      isTimeSeries: false,
+      isValueX: true,
+      stacked: false,
+      smooth: false,
+      showSymbol: false,
+      symbolSize: 4,
+    }) as {
+      xAxis: { type: string; data?: unknown };
+      series: { data: unknown }[];
+    };
+    expect(opt.xAxis.type).toBe("value");
+    expect(opt.xAxis.data).toBeUndefined();
+    expect(opt.series[0].data).toEqual([
+      [1, 3],
+      [2, 4],
+    ]);
+  });
+});
+
+describe("connectNulls", () => {
+  const base = {
+    xData: ["a", "b", "c"],
+    yDataMap: { y: [1, 0, 3] },
+    yDataMapWithNulls: { y: [1, null, 3] },
+    yFields: ["y"],
+    colors: ["#000"],
+    showLegend: false,
+    chartType: "line" as const,
+    isTimeSeries: false,
+    stacked: false,
+    smooth: false,
+    showSymbol: false,
+    symbolSize: 4,
+  };
+  type Opt = { series: { data: unknown[]; connectNulls?: boolean }[] };
+
+  test("null stays in the series data and leaves a gap by default", () => {
+    const opt = buildCartesianOption(base) as Opt;
+    expect(opt.series[0].data).toEqual([1, null, 3]);
+    expect(opt.series[0].connectNulls).toBeUndefined();
+  });
+
+  test("connectNulls draws across the gap", () => {
+    const opt = buildCartesianOption({ ...base, connectNulls: true }) as Opt;
+    expect(opt.series[0].connectNulls).toBe(true);
+  });
+});
+
+describe("scatter missing values", () => {
+  test("a point is dropped when either value is missing or not a number", () => {
+    const opt = buildCartesianOption({
+      xData: [1, "", 3, 4, 5, "6"],
+      yDataMap: { y: [10, 20, 0, "", "abc", "60"] },
+      yDataMapWithNulls: { y: [10, 20, null, "", "abc", "60"] },
+      yFields: ["y"],
+      colors: ["#000"],
+      showLegend: false,
+      chartType: "scatter",
+      isTimeSeries: false,
+      stacked: false,
+      smooth: false,
+      showSymbol: false,
+      symbolSize: 8,
+    }) as { series: { data: unknown[] }[] };
+    expect(opt.series[0].data).toEqual([
+      [1, 10],
+      [6, 60],
+    ]);
+  });
+});
+
+describe("mergeChartOptions", () => {
+  const built = {
+    xAxis: { type: "category", data: ["a", "b"], axisLabel: { color: "#111" } },
+    yAxis: { type: "value" },
+    series: [
+      { type: "bar", data: [1, 2], name: "Revenue" },
+      { type: "bar", data: [3, 4], name: "Cost" },
+    ],
+    grid: { left: "10%" },
+  };
+
+  test("legacy options replace built series rather than merging", () => {
+    const custom = [{ type: "line", data: [7] }];
+    const out = mergeChartOptions(built, { series: custom });
+    expect(out.series).toBe(custom);
+  });
+
+  test("an axisLabel tweak keeps the category axis and its data", () => {
+    const out = mergeChartOptions(
+      built,
+      {
+        xAxis: { axisLabel: { rotate: 45 } },
+      },
+      true,
+    ) as typeof built & { xAxis: { axisLabel: { rotate: number } } };
+    expect(out.xAxis.type).toBe("category");
+    expect(out.xAxis.data).toEqual(["a", "b"]);
+    expect(out.xAxis.axisLabel).toEqual({ color: "#111", rotate: 45 });
+  });
+
+  test("a series entry merges into the first series and keeps the rest", () => {
+    const out = mergeChartOptions(
+      built,
+      {
+        series: [{ markLine: { data: [{ yAxis: 2 }] } }],
+      },
+      true,
+    ) as { series: Record<string, unknown>[] };
+    expect(out.series).toHaveLength(2);
+    expect(out.series[0].data).toEqual([1, 2]);
+    expect(out.series[0].markLine).toEqual({ data: [{ yAxis: 2 }] });
+    expect(out.series[1].data).toEqual([3, 4]);
+  });
+
+  test("a series object applies to every series", () => {
+    const out = mergeChartOptions(
+      built,
+      {
+        series: { barMaxWidth: 20 },
+      },
+      true,
+    ) as { series: Record<string, unknown>[] };
+    expect(out.series.map((x) => x.barMaxWidth)).toEqual([20, 20]);
+    expect(out.series[1].name).toBe("Cost");
+  });
+
+  test("an axis array patches the built axis by index", () => {
+    const out = mergeChartOptions(
+      built,
+      {
+        yAxis: [{ min: 0 }],
+      },
+      true,
+    ) as { yAxis: Record<string, unknown> };
+    expect(out.yAxis).toEqual({ type: "value", min: 0 });
+  });
+
+  test("a function receives the built option", () => {
+    const out = mergeChartOptions(built, (b) => ({ ...b, animation: false }));
+    expect(out.animation).toBe(false);
+    expect(out.series).toBe(built.series);
+  });
+
+  test("no options returns the built option", () => {
+    expect(mergeChartOptions(built, undefined)).toBe(built);
+  });
+});
+
+describe("pie title", () => {
+  const pie = (overrides: Partial<OptionBuilderContext> = {}) =>
+    buildPieOption(
+      {
+        xData: ["A", "B", "C"],
+        yDataMap: { v: [3, 2, 1] },
+        yFields: ["v"],
+        colors: ["#f00", "#0f0", "#00f"],
+        showLegend: true,
+        v3: true,
+        chartWidth: 400,
+        chartHeight: 300,
+        ...overrides,
+      },
+      "pie",
+      0,
+      false,
+      "outside",
+    ) as unknown as {
+      series: { center: [string, number | string]; radius: string }[];
+    };
+
+  test("the pie is centred under the title, not at 44%", () => {
+    const { center } = pie({ title: "Revenue share" }).series[0];
+    // 300 px - 40 title - 32 legend = 228; centre 40 + 114.
+    expect(center[1]).toBe(154);
+  });
+
+  test("a short chart shrinks the pie to fit under the title", () => {
+    const tall = pie({ title: "T", chartHeight: 300 }).series[0].radius;
+    const short = pie({ title: "T", chartHeight: 220 }).series[0].radius;
+    expect(parseFloat(short)).toBeLessThan(parseFloat(tall));
+  });
+
+  test("without a title the layout is unchanged", () => {
+    expect(pie().series[0].center).toEqual(["50%", "44%"]);
+    expect(pie().series[0].radius).toBe("70%");
+  });
+});
+
+describe("pie legend keeps the share", () => {
+  const legend = (chartWidth: number) => {
+    const option = buildPieOption(
+      {
+        xData: ["Professional Services and Consulting Partners", "Retail"],
+        yDataMap: { v: [18200, 800] },
+        yFields: ["v"],
+        colors: ["#f00", "#0f0"],
+        showLegend: true,
+        v3: true,
+        chartWidth,
+        chartHeight: 260,
+        valueFormatter: (v) => String(v),
+      },
+      "pie",
+      0,
+      false,
+      "outside",
+    ) as unknown as { legend: { formatter: (name: string) => string } };
+    return option.legend.formatter(
+      "Professional Services and Consulting Partners",
+    );
+  };
+
+  test("a long name is cut and the value and share stay", () => {
+    const text = legend(400);
+    expect(text).toMatch(/\.\.\.  18200  95\.8%$/);
+    expect(text.length).toBeLessThan(55);
+  });
+
+  test("a short name is untouched", () => {
+    const option = buildPieOption(
+      {
+        xData: ["Retail", "Other"],
+        yDataMap: { v: [1, 1] },
+        yFields: ["v"],
+        colors: ["#f00", "#0f0"],
+        showLegend: true,
+        v3: true,
+        chartWidth: 900,
+        chartHeight: 400,
+      },
+      "pie",
+      0,
+      false,
+      "outside",
+    ) as unknown as { legend: { formatter: (name: string) => string } };
+    expect(option.legend.formatter("Retail")).toMatch(/^Retail {2}/);
+  });
+});
+
+describe("pie slice labels", () => {
+  const pie = (v3: boolean, position = "outside") =>
+    buildPieOption(
+      {
+        xData: ["A", "B"],
+        yDataMap: { v: [3, 2] },
+        yFields: ["v"],
+        colors: ["#f00", "#0f0"],
+        showLegend: false,
+        v3,
+        chartWidth: 400,
+        chartHeight: 320,
+      },
+      "pie",
+      0,
+      true,
+      position,
+    ) as unknown as {
+      series: {
+        radius: string;
+        label: Record<string, unknown>;
+        labelLayout?: unknown;
+      }[];
+    };
+
+  test("v3 outside labels align to the card edges and shrink the pie", () => {
+    const series = pie(true).series[0];
+    expect(series.label).toMatchObject({ alignTo: "edge", edgeDistance: 8 });
+    expect(series.labelLayout).toEqual({ hideOverlap: true });
+    expect(parseFloat(series.radius)).toBeCloseTo(59.5);
+  });
+
+  test("without v3 and for inside labels nothing changes", () => {
+    expect(pie(false).series[0].label.alignTo).toBeUndefined();
+    expect(pie(true, "inside").series[0].label.alignTo).toBeUndefined();
+    expect(pie(true, "inside").series[0].radius).toBe("70%");
+  });
+});
+
+describe("donut centre text", () => {
+  const titleText = (centerLabel: string) => {
+    const option = buildPieOption(
+      {
+        xData: ["A", "B"],
+        yDataMap: { v: [3, 2] },
+        yFields: ["v"],
+        colors: ["#f00", "#0f0"],
+        showLegend: false,
+        chartWidth: 400,
+        chartHeight: 280,
+      },
+      "donut",
+      undefined,
+      false,
+      "outside",
+      { centerLabel },
+    ) as unknown as {
+      title: { text: string; textStyle: Record<string, unknown> }[];
+    };
+    return option.title[0].text;
+  };
+  const lineHeight = () =>
+    (
+      buildPieOption(
+        {
+          xData: ["A", "B"],
+          yDataMap: { v: [3, 2] },
+          yFields: ["v"],
+          colors: ["#f00", "#0f0"],
+          showLegend: false,
+          chartWidth: 400,
+          chartHeight: 280,
+        },
+        "donut",
+        undefined,
+        false,
+        "outside",
+        { centerLabel: "Total revenue across all product lines" },
+      ) as unknown as { title: { textStyle: { lineHeight?: number } }[] }
+    ).title[0].textStyle.lineHeight;
+
+  test("a long text wraps inside the hole and is cut past it", () => {
+    // Box 78 px: 11 characters a line at 11 px, 5 lines of 14 px.
+    const lines = titleText("Total revenue across all product lines").split(
+      "\n",
+    );
+    expect(lines.length).toBeGreaterThan(1);
+    expect(lines.every((l) => l.length <= 11)).toBe(true);
+    expect(lines[0]).toBe("Total");
+    const cut = titleText("word ".repeat(60).trim());
+    expect(cut.endsWith("...")).toBe(true);
+    expect(cut.split("\n")).toHaveLength(5);
+  });
+
+  test("a word longer than a line is cut to the line with one ellipsis", () => {
+    // Box 78 px: 11 characters a line.
+    const [line] = titleText("supercalifragilisticexpialidocious").split("\n");
+    expect(line).toBe("supercal...");
+  });
+
+  test("the last line keeps one ellipsis when the text is cut", () => {
+    const cut = titleText("word ".repeat(60).trim()).split("\n");
+    expect(cut).toHaveLength(5);
+    expect(cut[4]).toBe("word wor...");
+  });
+
+  test("wrapped lines get a line height", () => {
+    expect(lineHeight()).toBe(14);
+  });
+
+  test("a short text keeps its one line", () => {
+    expect(titleText("Total")).toBe("Total");
+  });
+});
+
+describe("radar metric names", () => {
+  test("long names are cut to the name width in the formatter", () => {
+    const name = "Net revenue retention across all enterprise accounts";
+    const option = buildRadarOption({
+      xData: [name, "Short"],
+      yDataMap: { a: [1, 2] },
+      yFields: ["a"],
+      colors: ["#f00"],
+      showLegend: false,
+      chartWidth: 400,
+      chartHeight: 320,
+    }) as unknown as {
+      radar: { axisName: { formatter: (n: string) => string; width: number } };
+    };
+    const { formatter, width } = option.radar.axisName;
+    expect(width).toBe(100);
+    // 100 px / 6.5 = 15 characters, three of them for the ellipsis: 12 kept.
+    expect(formatter(name)).toBe("Net revenue ...");
+    expect(formatter("Short")).toBe("Short");
+  });
+});
+
+describe("radar ring values", () => {
+  const radar = (chartWidth: number, chartHeight: number) =>
+    (
+      buildRadarOption({
+        xData: ["Alpha", "Beta", "Gamma"],
+        yDataMap: { a: [90, 50, 70] },
+        yFields: ["a"],
+        colors: ["#f00"],
+        showLegend: false,
+        chartWidth,
+        chartHeight,
+      }) as unknown as { radar: { splitNumber: number; nameGap: number } }
+    ).radar;
+
+  test("a small radar draws fewer rings", () => {
+    expect(radar(400, 200).splitNumber).toBeLessThan(5);
+  });
+
+  test("a large radar keeps five rings", () => {
+    expect(radar(600, 500).splitNumber).toBe(5);
+  });
+
+  test("metric names sit further out than the top ring value", () => {
+    expect(radar(400, 300).nameGap).toBe(20);
   });
 });

@@ -532,7 +532,7 @@ function useLakebaseReadiness() {
 ```tsx
 import { useAnalyticsQuery } from "@databricks/appkit-ui/react";
 import { sql } from "@databricks/appkit-ui/js";
-import { Skeleton } from "@databricks/appkit-ui";
+import { Skeleton } from "@databricks/appkit-ui/react";
 
 function SpendTable() {
   const { data, loading, error } = useAnalyticsQuery("spend_summary", {

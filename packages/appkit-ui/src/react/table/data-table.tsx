@@ -26,10 +26,24 @@ import {
   TableRow,
 } from "../ui/table";
 import { TableWrapper } from "./table-wrapper";
-import type { DataTableLabels, DataTableProps } from "./types";
+import type {
+  DataTableInputProps,
+  DataTableLabels,
+  DataTableProps,
+  TableDataSource,
+} from "./types";
 
 /**
  * Production-ready data table with automatic data fetching and state management
+ *
+ * **Use when:** readers need the exact records (detail rows, a top N with a link column).
+ *
+ * **Not when:** one number (a KPI tile) or a trend (a chart). On a dashboard, pick at most 8 columns with `columns`.
+ *
+ * **Rows:** detail rows with aliased snake_case columns; pass `queryKey` or `data`.
+ *
+ * **Gotchas:** formats come from the values, so cast in SQL what should read as a number, and use `columns` for
+ * labels, money and percent formats, widths and link cells.
  *
  * Features:
  *  - Automatic column generation from data structure
@@ -40,15 +54,15 @@ import type { DataTableLabels, DataTableProps } from "./types";
  *  - Responsive design
  *  - Supports opinionated mode (auto columns) and full-control mode (`children(table)`)
  *
- * In opinionated mode the columns are the keys of the first row that match `/^[a-zA-Z_][a-zA-Z0-9_]*$/` (other
- * keys are dropped), headed by the key in Title Case. Every cell whose value parses as a number, numeric strings
- * included, is right-aligned and formatted: a key containing `cost`, `price`, `spend`, `revenue` or `usd` shows as
- * USD, and any other value of 1000 or more is abbreviated (10021 shows as 10K). For ids, zip codes or years, render
- * a `Table` from `useAnalyticsQuery` rows instead.
+ * In opinionated mode the columns are `columns` when given, otherwise every key of the first row, headed by the key
+ * in Title Case (a key such as `count(1)` is shown as written). Cells are formatted by the column's type, inferred from all
+ * of its values and never from its name: numbers (and numeric text such as DECIMAL strings) are right-aligned at full
+ * precision, with separators above four digits; text with a leading zero ("02134") stays text; booleans show as
+ * true/false; timestamps as `YYYY-MM-DD HH:MM:SS`; objects as JSON; null and empty values as a dash.
  *
  * @param props - Props for the DataTable component
  * @param props.queryKey - The query key to fetch the data
- * @param props.parameters - The parameters to pass to the query. Required - use `{}` if none.
+ * @param props.parameters - The parameters to pass to the query (optional)
  * @param props.filterColumn - The column to filter by
  * @param props.filterPlaceholder - The placeholder for the filter input
  * @param props.children - Optional children for full control mode
@@ -63,6 +77,9 @@ import type { DataTableLabels, DataTableProps } from "./types";
  *  filterPlaceholder="Filter by email..."
  * />
  * @example
+ * // Data mode: rows you already have (stub rows, Lakebase rows, or a result shared with a chart)
+ * <DataTable data={rows} />
+ * @example
  * // full control mode
  * <DataTable queryKey="users-list" parameters={{ status: "active" }}>
  *   {(table) => (
@@ -75,10 +92,10 @@ import type { DataTableLabels, DataTableProps } from "./types";
  *   )}
  * </DataTable>
  */
-export function DataTable(props: DataTableProps) {
+export function DataTable(props: DataTableInputProps): React.JSX.Element;
+export function DataTable(props: DataTableProps): React.JSX.Element;
+export function DataTable(props: DataTableInputProps) {
   const {
-    parameters,
-    queryKey,
     filterColumn,
     filterPlaceholder,
     transform,
@@ -88,6 +105,12 @@ export function DataTable(props: DataTableProps) {
     className,
     enableRowSelection,
     onRowSelectionChange,
+    onSelectionChange,
+    onRowClick,
+    columns,
+    defaultSort,
+    toolbar = true,
+    maxHeight,
     children,
     pageSize = 10,
     pageSizeOptions = [10, 25, 50, 100],
@@ -107,14 +130,16 @@ export function DataTable(props: DataTableProps) {
 
   return (
     <TableWrapper
-      queryKey={queryKey}
-      parameters={parameters}
+      {...dataSource(props)}
       ariaLabel={ariaLabel}
       testId={testId}
       className={className}
       transformer={transform}
+      columns={columns}
+      defaultSort={defaultSort}
       enableRowSelection={enableRowSelection}
       onRowSelectionChange={onRowSelectionChange}
+      onSelectionChange={onSelectionChange}
       pageSize={pageSize}
     >
       {(table) => {
@@ -122,16 +147,21 @@ export function DataTable(props: DataTableProps) {
           return children(table);
         }
 
-        const data = table.options.data;
-
-        const defaultFilterColumn =
-          filterColumn ||
-          (data && data.length > 0
-            ? Object.keys(data[0] as Record<string, any>).find(
-                (key) =>
-                  typeof (data[0] as Record<string, any>)[key] === "string",
-              )
-            : null);
+        const showSearch =
+          toolbar !== false && (toolbar === true || toolbar.search !== false);
+        const showColumnsMenu =
+          toolbar !== false && (toolbar === true || toolbar.columns !== false);
+        // With `filterColumn`, the input filters that column; otherwise it searches every column.
+        const filterTarget = filterColumn
+          ? table.getColumn(filterColumn)
+          : undefined;
+        const searchValue = filterTarget
+          ? ((filterTarget.getFilterValue() as string) ?? "")
+          : ((table.getState().globalFilter as string) ?? "");
+        const setSearchValue = (value: string) =>
+          filterTarget
+            ? filterTarget.setFilterValue(value)
+            : table.setGlobalFilter(value);
 
         const totalRows = table.getFilteredRowModel().rows.length;
         const currentPage = table.getState().pagination.pageIndex + 1;
@@ -142,67 +172,80 @@ export function DataTable(props: DataTableProps) {
 
         return (
           <div className="w-full">
-            <div className="flex items-center py-4 gap-2">
-              {defaultFilterColumn && (
-                <Input
-                  placeholder={
-                    filterPlaceholder ||
-                    `Filter by ${formatFieldLabel(defaultFilterColumn)}...`
-                  }
-                  value={
-                    (table
-                      .getColumn(defaultFilterColumn)
-                      ?.getFilterValue() as string) ?? ""
-                  }
-                  onChange={(event) =>
-                    table
-                      .getColumn(defaultFilterColumn)
-                      ?.setFilterValue(event.target.value)
-                  }
-                  className="max-w-sm"
-                />
-              )}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="outline" className="ml-auto">
-                    {finalLabels.columnsButton}{" "}
-                    <ChevronDown className="ml-2 h-4 w-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  {table
-                    .getAllColumns()
-                    .filter((column) => column.getCanHide())
-                    .map((column) => {
-                      return (
-                        <DropdownMenuCheckboxItem
-                          key={column.id}
-                          className="capitalize"
-                          checked={column.getIsVisible()}
-                          onCheckedChange={(value) =>
-                            column.toggleVisibility(!!value)
-                          }
-                        >
-                          {formatFieldLabel(column.id)}
-                        </DropdownMenuCheckboxItem>
-                      );
-                    })}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
+            {(showSearch || showColumnsMenu) && (
+              <div className="flex items-center py-4 gap-2">
+                {showSearch && (
+                  <Input
+                    placeholder={
+                      filterPlaceholder ||
+                      (filterColumn
+                        ? `Filter by ${formatFieldLabel(filterColumn)}...`
+                        : "Search...")
+                    }
+                    aria-label={filterPlaceholder || "Search rows"}
+                    value={searchValue}
+                    onChange={(event) => setSearchValue(event.target.value)}
+                    className="max-w-sm"
+                  />
+                )}
+                {showColumnsMenu && (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="outline" className="ml-auto">
+                        {finalLabels.columnsButton}{" "}
+                        <ChevronDown className="ml-2 h-4 w-4" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      {table
+                        .getAllColumns()
+                        .filter((column) => column.getCanHide())
+                        .map((column) => {
+                          return (
+                            <DropdownMenuCheckboxItem
+                              key={column.id}
+                              checked={column.getIsVisible()}
+                              onCheckedChange={(value) =>
+                                column.toggleVisibility(!!value)
+                              }
+                            >
+                              {(column.columnDef.meta as { label?: string })
+                                ?.label ?? formatFieldLabel(column.id)}
+                            </DropdownMenuCheckboxItem>
+                          );
+                        })}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
+              </div>
+            )}
             <div className="overflow-hidden rounded-md border border-border">
-              <div className="max-h-[600px] overflow-y-auto">
+              <div
+                className="overflow-y-auto"
+                style={{ maxHeight: maxHeight ?? 600 }}
+              >
                 <Table>
                   <TableHeader className="sticky top-0 bg-background z-10">
                     {table.getHeaderGroups().map((headerGroup) => (
                       <TableRow key={headerGroup.id}>
                         {headerGroup.headers.map((header) => {
                           const isSelectColumn = header.column.id === "select";
+                          const sorted = header.column.getIsSorted();
                           return (
                             <TableHead
                               key={header.id}
+                              aria-sort={
+                                !header.column.getCanSort()
+                                  ? undefined
+                                  : sorted === "asc"
+                                    ? "ascending"
+                                    : sorted === "desc"
+                                      ? "descending"
+                                      : "none"
+                              }
                               style={{
-                                width: header.getSize(),
+                                // Only an explicit width is fixed; other columns size to their content.
+                                width: explicitWidth(header.column),
                                 position: "relative",
                               }}
                               className={
@@ -227,6 +270,24 @@ export function DataTable(props: DataTableProps) {
                         <TableRow
                           key={row.id}
                           data-state={row.getIsSelected() && "selected"}
+                          {...(onRowClick
+                            ? {
+                                tabIndex: 0,
+                                className: "cursor-pointer",
+                                onClick: (event: React.MouseEvent) => {
+                                  if (isControlTarget(event.target)) return;
+                                  onRowClick(row.original);
+                                },
+                                onKeyDown: (event: React.KeyboardEvent) => {
+                                  if (
+                                    event.key === "Enter" &&
+                                    event.target === event.currentTarget
+                                  ) {
+                                    onRowClick(row.original);
+                                  }
+                                },
+                              }
+                            : {})}
                         >
                           {row.getVisibleCells().map((cell) => {
                             const isSelectColumn = cell.column.id === "select";
@@ -234,7 +295,7 @@ export function DataTable(props: DataTableProps) {
                               <TableCell
                                 key={cell.id}
                                 style={{
-                                  width: cell.column.getSize(),
+                                  width: explicitWidth(cell.column),
                                 }}
                                 className={
                                   isSelectColumn ? "w-[40px] p-0" : undefined
@@ -320,5 +381,27 @@ export function DataTable(props: DataTableProps) {
         );
       }}
     </TableWrapper>
+  );
+}
+
+function dataSource(props: DataTableInputProps): TableDataSource {
+  if (props.queryKey !== undefined) {
+    return { queryKey: props.queryKey, parameters: props.parameters };
+  }
+  return { data: props.data, loading: props.loading, error: props.error };
+}
+
+function explicitWidth(column: {
+  columnDef: { meta?: unknown };
+}): number | undefined {
+  // TanStack fills `size` with 150 for every column, so read the width the caller set.
+  return (column.columnDef.meta as { width?: number } | undefined)?.width;
+}
+
+/** A click on a checkbox, button or link inside the row is not a row click. */
+function isControlTarget(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    target.closest('button, a, input, [role="checkbox"]') !== null
   );
 }

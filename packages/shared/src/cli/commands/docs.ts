@@ -352,6 +352,62 @@ function firstProseLine(entry: ApiEntry): string {
   return "";
 }
 
+interface Topic {
+  title: string;
+  hint: string;
+  members: (index: Map<string, ApiEntry>) => string[];
+  /** A short name ("bar") to its page name ("BarChart"); unknown words pass through. */
+  resolve: (word: string, members: string[]) => string;
+}
+
+const isDataComponent = (entry: ApiEntry) =>
+  entry.kind === "component" &&
+  /[\\/]api[\\/]appkit-ui[\\/]data[\\/]/.test(entry.file);
+
+const chartsTopic: Topic = {
+  title: "Charts",
+  hint: "bar line",
+  members: (index) =>
+    [...index]
+      .filter(([name, entry]) => isDataComponent(entry) && /Chart$/.test(name))
+      .map(([name]) => name),
+  resolve: (word, members) =>
+    members.find(
+      (name) =>
+        name.toLowerCase() === word.toLowerCase() ||
+        name.toLowerCase() === `${word.toLowerCase()}chart`,
+    ) ?? word,
+};
+
+const tablesTopic: Topic = {
+  title: "Tables",
+  hint: "DataTable",
+  members: (index) =>
+    [...index]
+      .filter(([name, entry]) => isDataComponent(entry) && /Table$/.test(name))
+      .map(([name]) => name),
+  resolve: (word, members) =>
+    members.find((name) => name.toLowerCase() === word.toLowerCase()) ?? word,
+};
+
+const TOPICS: Record<string, Topic> = {
+  chart: chartsTopic,
+  charts: chartsTopic,
+  table: tablesTopic,
+  tables: tablesTopic,
+};
+
+/**
+ * The component a docs path points at (`./docs/api/appkit-ui/data/BarChart.md` is BarChart), so reading a
+ * component page by path prints the same condensed text as reading it by name. Null for other pages.
+ */
+export function componentForPath(docPath: string): string | null {
+  const match = docPath.match(
+    /(?:^|\/)api\/appkit-ui\/[^/]+\/([A-Za-z]\w*)\.md$/,
+  );
+  return match ? match[1] : null;
+}
+
 /** Names close to an unknown one: those sharing a word with it (DateRangePicker: date, range, picker). */
 function similarNames(index: Map<string, ApiEntry>, name: string): string[] {
   const words = name
@@ -385,9 +441,36 @@ export function lookUp(
   queries: string[],
   sections: Section[],
 ): { text: string; found: boolean } | null {
-  const names = queries.flatMap((q) => q.split(/[\s,]+/)).filter(Boolean);
+  let names = queries.flatMap((q) => q.split(/[\s,]+/)).filter(Boolean);
   if (!names.length) return null;
   const index = apiIndex(packageRoot);
+
+  // Topics: `appkit docs charts` lists the chart pages; `appkit docs charts bar line` reads those charts.
+  // An exact API name wins: `appkit docs Table` is the Table page, not the Tables topic.
+  const topic = index.has(names[0])
+    ? undefined
+    : TOPICS[names[0].toLowerCase()];
+  if (topic) {
+    const members = topic.members(index);
+    const picked = names.slice(1);
+    if (!picked.length) {
+      const list = members.map((name) => {
+        const summary = firstProseLine(index.get(name) as ApiEntry);
+        return `- ${name}${summary ? ` — ${summary}` : ""}`;
+      });
+      return {
+        text: [
+          `=== ${topic.title}`,
+          ...list,
+          "",
+          `Read one or more with \`appkit docs ${names[0].toLowerCase()} ${topic.hint}\` or \`appkit docs ${members[0] ?? ""}\`.`,
+        ].join("\n"),
+        found: members.length > 0,
+      };
+    }
+    names = picked.map((word) => topic.resolve(word, members));
+  }
+
   const single = queries.length === 1;
   const allNames = names.every((name) => index.has(name));
   if (single && !allNames && findSections(sections, queries[0]).length) {
@@ -419,11 +502,21 @@ export function lookUp(
   return { text: entries.join("\n\n"), found };
 }
 
-function runDocs(queries: string[], options: { full?: boolean }) {
+function runDocs(
+  queries: string[],
+  options: { full?: boolean; raw?: boolean },
+) {
   const packageRoot = findPackageRoot();
   const [query] = queries;
 
   if (query && isFilePath(query)) {
+    // A component page by path reads like the same page by name (a third of the bytes); --raw prints the file.
+    const component = options.raw ? null : componentForPath(query);
+    const answer = component ? lookUp(packageRoot, [component], []) : null;
+    if (answer?.found) {
+      console.log(answer.text);
+      return;
+    }
     readDocFile(packageRoot, query);
     return;
   }
@@ -463,9 +556,10 @@ export const docsCommand = new Command("docs")
   .description("Display embedded documentation")
   .argument(
     "[query...]",
-    "Section name (e.g. 'plugins'), path to a doc file (e.g. './docs.md'), or API names (e.g. BarChart DataTable sql)",
+    "Section name (e.g. 'plugins'), path to a doc file (e.g. './docs.md'), API names (e.g. BarChart DataTable sql), or a topic (charts, tables)",
   )
   .option("--full", "Show complete index including all API reference entries")
+  .option("--raw", "With a doc file path, print the file as it is")
   .addHelpText(
     "after",
     `
@@ -475,6 +569,8 @@ Examples:
   $ appkit docs "appkit-ui API reference"
   $ appkit docs ./docs/plugins/analytics.md
   $ appkit docs BarChart DataTable Select useAnalyticsQuery sql
+  $ appkit docs charts
+  $ appkit docs charts bar line
   $ appkit docs --full`,
   )
   .action(runDocs);

@@ -1,7 +1,7 @@
 {
   "name": "@databricks/appkit-ui",
   "type": "module",
-  "version": "0.106.0",
+  "version": "0.111.1",
   "license": "Apache-2.0",
   "sideEffects": [
     "**/*.css"
@@ -90,7 +90,7 @@
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "cmdk": "1.1.1",
-    "dompurify": "3.4.17",
+    "dompurify": "3.5.0",
     "echarts": "6.1.0",
     "echarts-for-react": "3.0.5",
     "embla-carousel-react": "8.6.0",

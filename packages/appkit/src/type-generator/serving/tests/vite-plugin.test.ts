@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-const mockGenerateServingTypes = vi.fn<any>(async () => {});
-const mockFindServerFile = vi.fn<any>((): string | null => null);
-const mockExtractServingEndpoints = vi.fn<any>(
-  (): Record<string, { env: string }> | null => null,
+const mockGenerateServingTypes = vi.fn(async (..._args: unknown[]) => {});
+const mockFindServerFile = vi.fn((..._args: unknown[]): string | null => null);
+const mockExtractServingEndpoints = vi.fn(
+  (..._args: unknown[]): Record<string, { env: string }> | null => null,
 );
 
 vi.mock("../generator", () => ({

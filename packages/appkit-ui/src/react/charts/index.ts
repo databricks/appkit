@@ -33,6 +33,7 @@ export { ChartWrapper, type ChartWrapperProps } from "./wrapper";
 
 export {
   type NormalizedHeatmapData,
+  type NormalizeOptions,
   normalizeChartData,
   normalizeHeatmapData,
 } from "./normalize";
@@ -109,9 +110,14 @@ export type {
   ChartColorPalette,
   ChartData,
   ChartDataInput,
+  ChartDefaults,
+  ChartReferenceLine,
+  ChartSeriesConfig,
   ChartRow,
+  ChartTransformer,
   ChartType,
   ChartUITokens,
+  ChartValue,
   ChartValueFormatter,
   // Data formats
   DataFormat,
@@ -119,6 +125,7 @@ export type {
   DonutChartProps,
   HeatmapChartProps,
   HeatmapChartSpecificProps,
+  LegacyChartTransformer,
   LineChartProps,
   LineChartSpecificProps,
   NormalizedChartData,
@@ -132,6 +139,7 @@ export type {
   ScatterChartProps,
   ScatterChartSpecificProps,
   UnifiedChartProps,
+  XAxisType,
 } from "./types";
 
 // Type guards

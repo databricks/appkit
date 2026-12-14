@@ -106,8 +106,8 @@ export async function loadMcpDir(
       const out: AgentTools = {};
       const add = (entries: [string, AgentTool][]) => {
         for (const [key, entry] of entries) {
-          // `out.__proto__ = …` would drop the tool, and the MCP SDK's plain-object registry rejects inherited keys.
-          if (key in Object.prototype)
+          // `out.__proto__ = …` would set the record's prototype and drop the tool.
+          if (key === "__proto__")
             throw new Error(
               `MCP tool name "${key}" is reserved: rename it in ${dir}.`,
             );

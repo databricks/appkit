@@ -35,6 +35,10 @@ describe("classifyReadOnly: plain reads are admitted", () => {
     "SELECT COUNT(*) FROM main.sales.orders",
     "WITH a AS (SELECT 1) SELECT * FROM a",
     "WITH RECURSIVE t AS (SELECT 1) SELECT * FROM t",
+    "WITH a AS (SELECT 'insert' AS msg) SELECT * FROM a",
+    'WITH a AS (SELECT 1) SELECT "delete", `update` FROM a /* INSERT */',
+    "WITH a AS (SELECT (1)), b AS (SELECT 2) SELECT * FROM a, b",
+    "WITH a AS (SELECT 'x' AS s) SELECT replace (a.s, 'x', 'y'), a.set FROM a",
     "SHOW TABLES",
     "SHOW TABLES IN main.sales",
     "DESCRIBE EXTENDED main.sales.orders",
@@ -62,6 +66,36 @@ describe("classifyReadOnly: writes are rejected", () => {
     ["MERGE INTO t USING s", "MERGE"],
     ["REFRESH TABLE t", "REFRESH"],
     ["VACUUM t", "VACUUM"],
+    [
+      "WITH s AS (SELECT 1 AS a) INSERT INTO cat.sch.t SELECT a FROM s",
+      "INSERT",
+    ],
+    [
+      "WITH s AS (SELECT 1) MERGE INTO t USING s ON true WHEN MATCHED THEN DELETE",
+      "MERGE",
+    ],
+    ["WITH s AS (SELECT 1) DELETE FROM t", "DELETE"],
+    ["WITH s AS (SELECT 1) UPDATE t SET a = 1", "UPDATE"],
+    ["WITH s AS (SELECT 1) INSERT INTO t(a) SELECT * FROM s", "INSERT"],
+    [
+      "with s as (select 1) /* comment */ insert into t select * from s",
+      "INSERT",
+    ],
+    ["WITH s AS (SELECT 1) SELECT * INTO t FROM s", "INTO"],
+    ["WITH s AS (SELECT 1) OPTIMIZE t", "OPTIMIZE"],
+    ...[
+      "CREATE",
+      "DROP",
+      "ALTER",
+      "TRUNCATE",
+      "REPLACE",
+      "COPY",
+      "GRANT",
+      "REVOKE",
+      "CALL",
+      "REFRESH",
+      "VACUUM",
+    ].map((keyword) => [`WITH s AS (SELECT 1) ${keyword} t`, keyword]),
   ])("rejects %s", (sql, keyword) => {
     const result = rejected(sql);
     expect(result.reason).toContain(keyword);
@@ -198,6 +232,12 @@ describe("classifyReadOnly: evasion-resistance", () => {
     // An unclosed single quote eats the rest of the input — classifier
     // sees the whole thing as one stripped, empty-ish statement and rejects.
     rejected("SELECT 'unterminated ; DROP TABLE x");
+  });
+
+  test("rejects WITH statements with unbalanced parentheses or no top-level SELECT", () => {
+    rejected("WITH s AS (SELECT 1)) INSERT INTO t SELECT * FROM s");
+    rejected("WITH s AS (SELECT 1) UNKNOWN t");
+    rejected("WITH s AS (SELECT 1) SELECT (1");
   });
 
   test("dollar-quoted literal with malicious tag is handled", () => {

@@ -70,8 +70,9 @@ function canonicalHost(host: string): string | undefined {
 
 /**
  * Pick the boundary from deployment configuration. `host` is the workspace
- * the service principal is configured for, never a request header. Local
- * development needs the explicit credentials the local OBO middleware uses.
+ * the service principal is configured for, never a request header. Builder
+ * preview uses Apps token verification even though its server runs in dev mode.
+ * Direct local development needs the local OBO middleware's explicit credentials.
  * Every other deployment fails closed.
  */
 export function selectActorBoundary(
@@ -80,6 +81,9 @@ export function selectActorBoundary(
 ): ActorBoundary {
   const workspace = host ? canonicalHost(host) : undefined;
   if (!workspace) return { kind: "unsupported" };
+  if (env.DATABRICKS_APP_NAME && env.DATABRICKS_APPS_AGENTIC_MODE === "true") {
+    return { kind: "apps", host: workspace };
+  }
   if (env.NODE_ENV === "development") {
     const explicit =
       env.DATABRICKS_TOKEN?.trim() || env.DATABRICKS_CONFIG_PROFILE?.trim();

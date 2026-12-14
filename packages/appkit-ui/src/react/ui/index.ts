@@ -26,6 +26,7 @@ export * from "./input-group";
 export * from "./input-otp";
 export * from "./item";
 export * from "./kbd";
+export * from "./kpi-card";
 export * from "./label";
 export * from "./menubar";
 export * from "./navigation-menu";
