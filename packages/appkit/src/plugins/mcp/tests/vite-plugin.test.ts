@@ -20,11 +20,14 @@ import {
   warnIfOversized,
 } from "../vite-plugin";
 
-const mocks = vi.hoisted(() => ({ build: vi.fn() }));
-vi.mock("vite", () => ({
-  build: mocks.build,
+const mocks = vi.hoisted(() => ({
+  build: vi.fn(),
   loadConfigFromFile: vi.fn().mockResolvedValue(null),
-  mergeConfig: (_base: unknown, config: unknown) => config,
+}));
+vi.mock("vite", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("vite")>()),
+  build: mocks.build,
+  loadConfigFromFile: mocks.loadConfigFromFile,
 }));
 vi.mock("vite-plugin-singlefile", () => ({ viteSingleFile: () => ({}) }));
 
@@ -144,7 +147,63 @@ describe("removeStaleViews", () => {
   });
 });
 
+describe("view builds", () => {
+  it("disables watch from the app config for nested builds", async () => {
+    const root = makeTempDir("watch");
+    mkdirSync(join(root, "mcp/views"), { recursive: true });
+    writeFileSync(join(root, "mcp/views/a.tsx"), "");
+    mocks.loadConfigFromFile.mockResolvedValueOnce({
+      config: { build: { watch: {} } },
+    });
+    mocks.build.mockReset().mockResolvedValue(undefined);
+    const plugin = appKitMcpViewsPlugin();
+    (plugin.configResolved as (config: ResolvedConfig) => void)({
+      root,
+      command: "build",
+      plugins: [],
+    } as unknown as ResolvedConfig);
+    await (plugin.closeBundle as () => Promise<void>)();
+    expect(mocks.build).toHaveBeenCalledOnce();
+    expect(mocks.build.mock.calls[0][0].build.watch).toBeNull();
+  });
+});
+
 describe("development rebuilds", () => {
+  it("rebuilds an edit made during the initial build", async () => {
+    const root = makeTempDir("initial-edit");
+    mkdirSync(join(root, "mcp/views"), { recursive: true });
+    const view = join(root, "mcp/views/a.tsx");
+    writeFileSync(view, "");
+    let release: () => void = () => {};
+    const firstBuild = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    mocks.build
+      .mockReset()
+      .mockReturnValueOnce(firstBuild)
+      .mockResolvedValue(undefined);
+    let onChange: (file: string) => void = () => {};
+    const plugin = appKitMcpViewsPlugin();
+    (plugin.configResolved as (config: ResolvedConfig) => void)({
+      root,
+      command: "serve",
+      plugins: [],
+    } as unknown as ResolvedConfig);
+    (plugin.configureServer as (server: ViteDevServer) => void)({
+      watcher: {
+        on: (_event: string, handler: typeof onChange) => {
+          onChange = handler;
+        },
+        add: vi.fn(),
+      },
+      config: { logger: { warn: vi.fn() } },
+    } as unknown as ViteDevServer);
+    await vi.waitFor(() => expect(mocks.build).toHaveBeenCalledTimes(1));
+    onChange(view);
+    release();
+    await vi.waitFor(() => expect(mocks.build).toHaveBeenCalledTimes(2));
+  });
+
   it("continues after a view fails and retries it when its source changes", async () => {
     const root = makeTempDir("rebuild");
     mkdirSync(join(root, "mcp/views"), { recursive: true });

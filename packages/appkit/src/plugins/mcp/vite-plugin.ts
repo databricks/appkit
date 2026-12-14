@@ -106,7 +106,9 @@ function publish(
   const finalHtml = path.join(appRoot, OUT_DIR, `${name}.html`);
   // A failed copy fails the build: mcp() would otherwise serve an old view.
   fs.mkdirSync(path.dirname(finalHtml), { recursive: true });
-  fs.copyFileSync(builtHtml, finalHtml);
+  const tempHtml = `${finalHtml}.${process.pid}.tmp`;
+  fs.copyFileSync(builtHtml, tempHtml);
+  fs.renameSync(tempHtml, finalHtml);
   if (logger) warnIfOversized(logger, finalHtml);
 }
 
@@ -185,6 +187,7 @@ async function buildView(viteRoot: string, name: string): Promise<Set<string>> {
   // The app's inputs are replaced: this view's entry is the only page built.
   config.build.rollupOptions ??= {};
   config.build.rollupOptions.input = { [name]: entryHtml };
+  config.build.watch = null;
 
   await build({ ...config, configFile: false });
   return files;
@@ -257,6 +260,11 @@ export function appKitMcpViewsPlugin(): Plugin {
       // list is read once here.
       const views = listViews(viteRoot);
       removeStaleViews(path.dirname(viteRoot), views);
+      for (const name of views)
+        filesByView.set(
+          name,
+          new Set([path.join(viteRoot, VIEWS_DIR, `${name}.tsx`)]),
+        );
       void rebuild(views);
       server.watcher.on("change", (file) => {
         const changed = path.resolve(file);
