@@ -24,9 +24,11 @@ export const mcpCodeConfig: McpPluginConfig = {
       fail,
       top_pickup_zones: topPickupZones,
       whoami,
-      // Bare toolkit: read-only tools, default genie. prefix.
-      ...plugins.genie.toolkit(),
-      // Object form: prefix, and naming the write tool explicitly publishes it.
+      // only: the demo space's tools, under the default "genie." prefix.
+      ...plugins.genie.toolkit({
+        only: ["demo.sendMessage", "demo.getConversation"],
+      }),
+      // prefix, and naming the write tool in only publishes it.
       ...plugins.files.toolkit({
         prefix: "v.",
         only: ["files.list", "files.upload"],
