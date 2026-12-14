@@ -12,7 +12,7 @@ const logger = createLogger("mcp");
 
 // What a browser MCP client sends; identity headers such as x-forwarded-access-token are never allowed.
 const allowedHeaders =
-  "content-type, accept, authorization, mcp-protocol-version, mcp-session-id, last-event-id";
+  "content-type, accept, authorization, mcp-protocol-version, mcp-session-id, mcp-method, mcp-name, last-event-id";
 
 /** Let a listed cross-origin browser client read the response. */
 function allowListedOrigin(
@@ -26,27 +26,35 @@ function allowListedOrigin(
   res.vary("Origin");
 }
 
+/** The origin the browser saw for this request: scheme and host from the proxy headers when present. */
+function requestOrigin(req: Request): string | undefined {
+  const proto =
+    req.header("x-forwarded-proto")?.split(",")[0].trim() ?? req.protocol;
+  const host =
+    req.header("x-forwarded-host")?.split(",")[0].trim() ?? req.header("host");
+  try {
+    return new URL(`${proto}://${host}`).origin;
+  } catch {
+    return undefined;
+  }
+}
+
 export function originGuard(allowedOrigins: string[] = []): RequestHandler {
   return (req, res, next) => {
     const origin = req.header("origin");
     if (origin === undefined) return next();
-    let host: string | undefined;
+    let valid = false;
     try {
       const parsed = new URL(origin);
-      if (
+      valid =
         (parsed.protocol === "http:" || parsed.protocol === "https:") &&
-        parsed.origin === origin
-      )
-        host = parsed.host;
+        parsed.origin === origin;
     } catch {
       /* invalid Origin */
     }
-    if (
-      host !== undefined &&
-      host === (req.header("x-forwarded-host") ?? req.header("host"))
-    )
-      return next();
-    if (host === undefined || !allowedOrigins.includes(origin)) {
+    // Same origin means scheme, host and port; a different scheme is cross-origin and needs CORS.
+    if (valid && origin === requestOrigin(req)) return next();
+    if (!valid || !allowedOrigins.includes(origin)) {
       res.status(403).json({
         jsonrpc: "2.0",
         id: null,

@@ -158,14 +158,23 @@ entries retain their names (for example `genie.sales.sendMessage`); developer
 tools use the object key. Toolkit options `only`, `except`, `prefix` and
 `rename` work as they do for agents. Toolkit entries are read-only by default:
 write, update, destructive, and tools without an `effect` are omitted unless
-named explicitly in `only`. Developer tools are included explicitly by key.
-Each tool's schema must describe an object (`z.object(...)`, or a union of
-objects); any other schema, including a union with a non-object branch, fails
-startup. Arguments that a tool rejects itself, such as a `tool()` or plugin
+named explicitly in `only`. So is a `read` tool whose legacy flags say
+`destructive: true` or `readOnly: false`. Developer tools are included explicitly by key.
+Each tool's schema must describe an object: `z.object(...)`, or a union or
+`allOf`, nested or not, whose every branch resolves to an object. Local `$ref`s
+(`#`, `#/$defs/...`, `#/definitions/...`) are followed, so recursive `z.lazy`
+schemas and sub-schemas registered with `.meta({ id })` work. A schema with no
+`type` counts as an object only if it has `properties` or branches. Anything
+else, including `z.any()`, a branch that isn't an object or a `$ref` that can't
+be resolved, fails startup with the tool's name. Arguments that a tool rejects itself, such as a `tool()` or plugin
 tool schema refinement the JSON Schema can't express, return an MCP `isError`
 result with the validation message, and the tool does not run. The tool reports
 the rejection explicitly; ordinary text output is never treated as an error. Any key is a valid
-tool name, including ones such as `constructor`.
+tool name, including ones such as `constructor`, except `__proto__`: a toolkit
+tool that would be served under that name fails startup (rename it with
+`toolkit({ rename })`), while one the toolkit leaves out doesn't. A
+`tools(plugins)` result whose prototype a `__proto__:` key replaced fails
+startup too.
 
 Named analytics queries are served the same way, with `queries()`:
 
@@ -209,17 +218,24 @@ that query Lakebase themselves.
 | `destructive` | `false` | `true` |
 
 Legacy `readOnly` and `destructive` flags map to their corresponding hints;
-`idempotent` maps to `idempotentHint`.
+`idempotent` maps to `idempotentHint`. The more cautious reading always wins: a
+legacy `destructive: true`, or `readOnly: false` on a `read` tool, gives
+`readOnlyHint: false` and `destructiveHint: true` (`readOnly: false` with an
+explicit `destructive: false` gives `destructiveHint: false`), and a legacy
+`readOnly: true` never softens a `destructive` effect.
 
 ## HTTP behavior and errors
 
 POST supports MCP. GET and DELETE return 405. Requests without Origin are
-accepted; requests with a valid same-origin host or a listed `allowedOrigins`
-origin are accepted. Other, malformed, or `null` origins return 403. A listed
+accepted; same-origin requests (scheme, host and port all match the request,
+read from `x-forwarded-proto` and `x-forwarded-host` when a proxy sets them)
+and listed `allowedOrigins` origins are accepted. A listed origin that differs
+only in scheme is cross-origin, so it gets the CORS headers below. Other, malformed, or `null` origins return 403. A listed
 cross-origin request gets `Access-Control-Allow-Origin`, and its CORS preflight
 (`OPTIONS`) is answered, including on JSON-RPC errors raised before MCP runs.
 The preflight allows `content-type`, `accept`, `authorization`,
-`mcp-protocol-version`, `mcp-session-id` and `last-event-id`, never the
+`mcp-protocol-version`, `mcp-session-id`, `mcp-method`, `mcp-name` and
+`last-event-id`, never the
 `x-forwarded-*` identity headers. Cookies are not allowed cross-origin, so a
 browser client sends its token in a header.
 
