@@ -147,6 +147,23 @@ test.each([
   expect(output).toContain(expected);
 });
 
+test(
+  "stops a hanging install and reports its output",
+  { timeout: 30_000 },
+  () => {
+    fakeAppkit();
+    fakePackageManagers(
+      "process.stdout.write('npm output before the hang');\nsetTimeout(() => {}, 10_000);",
+    );
+    const { status, output } = runVerifier({
+      VERIFY_INSTALL_TIMEOUT_MS: "1000",
+    });
+    expect(status).toBe(1);
+    expect(output).toContain("npm install failed (spawnSync npm ETIMEDOUT)");
+    expect(output).toContain("npm output before the hang");
+  },
+);
+
 test("reports why a package manager could not start", () => {
   fakeAppkit();
   const { status, output } = runVerifier({ PATH: join(scratch, "bin") });

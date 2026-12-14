@@ -5,6 +5,8 @@
  * Usage (after `pnpm tarball` / `pnpm tarball:prerelease`):
  *   tsx tools/verify-bundled-patches.ts packages/appkit [packages/appkit-ui ...]
  *
+ * Each install is stopped after VERIFY_INSTALL_TIMEOUT_MS (default 10 min).
+ *
  * For each package it installs `<dir>/tmp/*.tgz` into a scratch project and,
  * from the installed package's real directory, asserts every
  * `bundledDependencies` entry resolves to the bundled (patched) copy and that
@@ -29,6 +31,11 @@ if (packageDirs.length === 0) {
   console.error("usage: verify-bundled-patches.ts <package-dir> [...]");
   process.exit(2);
 }
+
+// Generous (an install in CI took 3.5 min): a hang then fails with its output
+// so far instead of being cut off by the job's own timeout.
+const installTimeoutMs =
+  Number(process.env.VERIFY_INSTALL_TIMEOUT_MS) || 10 * 60_000;
 
 let failures = 0;
 const fail = (message: string) => {
@@ -110,6 +117,7 @@ for (const packageDir of packageDirs) {
           stdio: "pipe",
           // The default 1 MiB cap would kill a successful but verbose install.
           maxBuffer: Infinity,
+          timeout: installTimeoutMs,
         });
       } catch (error) {
         // CI's only clue: the package manager's output, and the message's first
