@@ -83,7 +83,7 @@ describe("pickup-zones page", () => {
     }));
     const { Route } = await import("../../routes/pickup-zones.route");
     const Component = Route.options.component;
-    expect(typeof Component).toBe("function");
+    if (!Component) throw new Error("the /pickup-zones route has no component");
     render(<Component />);
 
     const panel = screen.getByRole("region", { name: "Top pickup zones" });
