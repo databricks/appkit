@@ -1,17 +1,6 @@
 import type { RowSelectionState, Table } from "@tanstack/react-table";
 
-/**
- * Props for the TableWrapper component
- * @template TRaw - The raw data type returned by the analytics query
- * @template TProcessed - The processed data type after transformation
- */
-export interface TableWrapperProps<TRaw = any, TProcessed = any> {
-  /** The query key to fetch the data. Required unless `data` is set. */
-  queryKey?: string;
-  /** The parameters to pass to the query. Used only when `data` is not set. */
-  parameters?: Record<string, any>;
-  /** Rows to render directly. When set, no query runs. */
-  data?: TRaw[];
+interface TableWrapperBaseProps<TRaw, TProcessed> {
   /**
    * Optional function to transform raw data before creating table.
    * A new function reference re-runs it and resets the table to the first page,
@@ -35,14 +24,32 @@ export interface TableWrapperProps<TRaw = any, TProcessed = any> {
   pageSize?: number;
 }
 
-/** Props for the DataTable component */
-export interface DataTableProps {
-  /** The query key to fetch the data. Required unless `data` is set. */
-  queryKey?: string;
-  /** The parameters to pass to the query. Used only when `data` is not set. */
-  parameters?: Record<string, any>;
-  /** Rows to render directly, for example in an MCP view that cannot fetch. When set, no query runs. */
-  data?: any[];
+/**
+ * Props for the TableWrapper component
+ * @template TRaw - The raw data type returned by the analytics query
+ * @template TProcessed - The processed data type after transformation
+ */
+export type TableWrapperProps<
+  TRaw = any,
+  TProcessed = any,
+> = TableWrapperBaseProps<TRaw, TProcessed> &
+  (
+    | {
+        /** The query key to fetch the data. Required unless `data` is set. */
+        queryKey: string;
+        /** The parameters to pass to the query. Used only when `data` is not set. */
+        parameters: Record<string, any>;
+        data?: never;
+      }
+    | {
+        /** Rows to render directly. When set, no query runs. */
+        data: TRaw[];
+        queryKey?: never;
+        parameters?: never;
+      }
+  );
+
+interface DataTableBaseProps {
   /** The column to filter by */
   filterColumn?: string;
   /** Optional placeholder for the filter input */
@@ -73,6 +80,24 @@ export interface DataTableProps {
   /** Options for the page size selector */
   pageSizeOptions?: number[];
 }
+
+/** Props for the DataTable component */
+export type DataTableProps = DataTableBaseProps &
+  (
+    | {
+        /** The query key to fetch the data. Required unless `data` is set. */
+        queryKey: string;
+        /** The parameters to pass to the query. Used only when `data` is not set. */
+        parameters: Record<string, any>;
+        data?: never;
+      }
+    | {
+        /** Rows to render directly, for example in an MCP view that cannot fetch. When set, no query runs. */
+        data: any[];
+        queryKey?: never;
+        parameters?: never;
+      }
+  );
 
 /** Labels for the DataTable component */
 export interface DataTableLabels {

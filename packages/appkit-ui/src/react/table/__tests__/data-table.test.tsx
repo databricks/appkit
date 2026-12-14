@@ -31,3 +31,21 @@ describe("DataTable with data", () => {
     expect(mockUseAnalyticsQuery).not.toHaveBeenCalled();
   });
 });
+
+test("requires exactly one data source", () => {
+  const validQuery = <DataTable queryKey="q" parameters={{}} />;
+  const validData = <DataTable data={[]} />;
+  // @ts-expect-error A data source is required.
+  const missing = <DataTable />;
+  // @ts-expect-error Query parameters are required with a query key.
+  const missingParameters = <DataTable queryKey="q" />;
+  // @ts-expect-error Query and direct data cannot be combined.
+  const mixed = <DataTable queryKey="q" parameters={{}} data={[]} />;
+  expect([
+    validQuery,
+    validData,
+    missing,
+    missingParameters,
+    mixed,
+  ]).toHaveLength(5);
+});

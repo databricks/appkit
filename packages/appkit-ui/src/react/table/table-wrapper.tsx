@@ -203,12 +203,11 @@ function TableView<TRaw, TProcessed>(props: TableViewProps<TRaw, TProcessed>) {
 
 /** Fetches the rows for `queryKey` and renders them with `TableView`. */
 function QueryTableWrapper<TRaw, TProcessed>(
-  props: TableWrapperProps<TRaw, TProcessed>,
+  props: Extract<TableWrapperProps<TRaw, TProcessed>, { queryKey: string }>,
 ) {
   const { queryKey, parameters, ...rest } = props;
-  // An empty key makes useAnalyticsQuery throw its own "queryKey must be non-empty" error.
   const { data, loading, error } = useAnalyticsQuery<TRaw[]>(
-    queryKey ?? "",
+    queryKey,
     parameters,
   );
 
@@ -228,8 +227,8 @@ function QueryTableWrapper<TRaw, TProcessed>(
  * @template TProcessed - The processed data type after transformation
  *
  * @param props - Props for the TableWrapper component
- * @param props.queryKey - The query key to fetch the data; ignored when `data` is set
- * @param props.parameters - The parameters to pass to the query; ignored when `data` is set
+ * @param props.queryKey - The query key to fetch the data; required without `data`
+ * @param props.parameters - The parameters to pass to the query; required with `queryKey`
  * @param props.data - Rows to render instead of fetching them
  * @param props.transformer - Optional function to transform raw data before creating table
  * @param props.children - Render function that receives the TanStack Table instance
@@ -242,7 +241,7 @@ function QueryTableWrapper<TRaw, TProcessed>(
 export function TableWrapper<TRaw = any, TProcessed = any>(
   props: TableWrapperProps<TRaw, TProcessed>,
 ) {
-  if (props.data) {
+  if (props.data !== undefined) {
     return (
       <TableView {...props} data={props.data} loading={false} error={null} />
     );
