@@ -13,7 +13,7 @@ import {
   createTimeSeriesData,
   escapeHtml,
   formatCompactNumber,
-  formatFullNumber,
+  formatExactNumber,
   formatLabel,
   formatLocalDate,
   formatTimeLabel,
@@ -548,7 +548,7 @@ export function buildRadarOption(
 // ============================================================================
 
 /** With `defaults="v3"`: most slices a pie draws before the tail becomes "Other". */
-const PIE_MAX_SLICES = 5;
+export const PIE_MAX_SLICES = 5;
 
 /** Outer radius of a pie, in percent of the chart's half-size. */
 const PIE_OUTER_RADIUS = 70;
@@ -1450,8 +1450,10 @@ const SHORT_TIME_SPAN_MS = 62 * DAY_MS;
  * Tick labels of a time axis. ECharts' defaults print a bare day number
  * ("2", "3") and, on Jan 1, the year, so ten days of data read
  * "2026 2 3 4 …" with no month. Days now read "Jan 2"; on a span of up to
- * about two months, month and year ticks do too ("Feb 1", "Jan 1"), while
- * longer spans keep "Feb" and "2026". Times of day read "14:00".
+ * about two months, month ticks do too ("Feb 1"), while
+ * longer spans keep "Feb" and "2026". Times of day read "14:00", and "14:00:05"
+ * when the second is not zero, so ticks seconds apart stay distinct. On a short
+ * span, January 1 keeps its year ("Jan 1, 2026").
  */
 function timeAxisLabelFormatter(
   xData: (string | number)[],
@@ -1472,10 +1474,16 @@ function timeAxisLabelFormatter(
     const monthDay = `${month} ${d.getDate()}`;
     if (d.getHours() || d.getMinutes() || d.getSeconds()) {
       const pad = (n: number) => String(n).padStart(2, "0");
-      return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      return d.getSeconds() ? `${time}:${pad(d.getSeconds())}` : time;
     }
+    const newYear = d.getDate() === 1 && d.getMonth() === 0;
+    if (newYear)
+      return short
+        ? `${monthDay}, ${d.getFullYear()}`
+        : String(d.getFullYear());
     if (d.getDate() !== 1 || short) return monthDay;
-    return d.getMonth() === 0 ? String(d.getFullYear()) : month;
+    return month;
   };
 }
 const HOUR_MS = 60 * 60 * 1000;
@@ -1577,8 +1585,9 @@ function valueSplitNumber(ctx: OptionBuilderContext): Record<string, unknown> {
 const VALUE_LABEL_CHAR_WIDTH = 7;
 
 /**
- * Formatter of `showValues` labels. Without one, numbers are grouped like the
- * default ticks and tooltip: labels read "4200000000000" and "1.2e-7".
+ * Formatter of `showValues` labels. Without one, numbers are grouped but not
+ * rounded: labels read "4,200,000,000,000" and "0.00000012", and 1.2345 stays
+ * 1.2345.
  */
 function valueLabelFormat(
   ctx: OptionBuilderContext,
@@ -1587,7 +1596,7 @@ function valueLabelFormat(
     ctx.valueLabelFormatter ??
     ctx.axisValueFormatter ??
     ctx.valueFormatter ??
-    formatFullNumber
+    formatExactNumber
   );
 }
 

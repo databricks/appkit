@@ -1142,6 +1142,17 @@ describe("inline style theme changes", () => {
     await waitFor(() => expect(result.current[0]).toBe("#ff0000"));
   });
 
+  test("setting color-scheme on <html> recolors mounted charts", async () => {
+    renderHook(() => useThemeColors("categorical"));
+    const spy = vi.spyOn(window, "getComputedStyle");
+    act(() => {
+      document.documentElement.style.colorScheme = "dark";
+    });
+    await waitFor(() => expect(spy).toHaveBeenCalled());
+    document.documentElement.style.removeProperty("color-scheme");
+    spy.mockRestore();
+  });
+
   test("an unrelated style change does not re-read the theme", async () => {
     const { result } = renderHook(() => useThemeColors("categorical"));
     const spy = vi.spyOn(window, "getComputedStyle");

@@ -51,6 +51,7 @@ import {
   identifyChartComponents,
   mergeChartOptions,
   type OptionBuilderContext,
+  PIE_MAX_SLICES,
 } from "./options";
 import {
   useChartUITokens,
@@ -757,12 +758,20 @@ export function BaseChart({
     }
   }, [chartError, chartType]);
 
+  // Slices that are drawn: zero, null and missing values have none.
+  const pieSliceCount =
+    "yDataMap" in normalized && normalized.yFields[0]
+      ? (normalized.yDataMap[normalized.yFields[0]] ?? []).filter(
+          (v) => v !== null && Number(v) > 0,
+        ).length
+      : normalized.xData.length;
+
   // The palette has 8 colors: past 8 series or slices, colors repeat.
   const colorCount =
     chartType === "pie" || chartType === "donut"
       ? v3
         ? 0
-        : normalized.xData.length
+        : pieSliceCount
       : chartType === "heatmap"
         ? 0
         : normalized.yFields.length;
@@ -771,7 +780,11 @@ export function BaseChart({
     resolvedPalette === "sequential" &&
     chartType !== "heatmap" &&
     !resolvedCustomColors?.some((color) => color !== undefined);
-  const rampCount = colorCount || normalized.xData.length;
+  const rampCount =
+    colorCount ||
+    (chartType === "pie" || chartType === "donut"
+      ? Math.min(pieSliceCount, PIE_MAX_SLICES)
+      : normalized.xData.length);
   const colors = useMemo(
     () =>
       sampleRamp

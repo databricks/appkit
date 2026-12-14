@@ -224,10 +224,15 @@ function handleThemeChange(): void {
   for (const notify of [...subscribers]) notify();
 }
 
-/** The `--chart-*` declarations in the root element's inline style. */
+/**
+ * The `--chart-*` and `color-scheme` declarations in the root element's inline
+ * style. `color-scheme` picks the side of every `light-dark()` chart color.
+ */
 function chartVarsInStyle(): string {
   const style = document.documentElement.getAttribute("style") ?? "";
-  return style.match(/--chart-[\w-]+\s*:[^;]*/g)?.join(";") ?? "";
+  return (
+    style.match(/(?:--chart-[\w-]+|color-scheme)\s*:[^;]*/g)?.join(";") ?? ""
+  );
 }
 
 function ensureListening(): void {
@@ -236,8 +241,8 @@ function ensureListening(): void {
   const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
   mediaQuery.addEventListener("change", handleThemeChange);
 
-  // `style`: theme and brand pickers set the chart variables with
-  // `document.documentElement.style.setProperty`, which charts missed. Other
+  // `style`: theme and brand pickers set the chart variables and `color-scheme`
+  // with `document.documentElement.style`, which charts missed. Other
   // inline style writes (scroll lock, scroll position vars) are ignored.
   let chartStyle = chartVarsInStyle();
   const observer = new MutationObserver((mutations) => {

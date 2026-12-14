@@ -6,6 +6,7 @@ import { AreaChart } from "../area";
 import { BarChart } from "../bar";
 import { FALLBACK_COLORS_SEQUENTIAL } from "../constants";
 import { LineChart } from "../line";
+import { PieChart } from "../pie";
 import { RadarChart } from "../radar";
 import { chartOption, installEChartsEnv } from "./helpers/echarts-env";
 
@@ -379,6 +380,24 @@ describe("many series", () => {
       warn.mock.calls.some(([m]) => String(m).includes("colors repeat")),
     ).toBe(true);
     warn.mockRestore();
+  });
+});
+
+describe('colorPalette="sequential" on pies', () => {
+  test("sampling counts the drawn slices, not the input rows", async () => {
+    const rows = Array.from({ length: 10 }, (_, i) => ({
+      c: `s${i}`,
+      v: i < 2 ? 5 : 0,
+    }));
+    const { container } = render(
+      <PieChart data={rows} xKey="c" yKey="v" colorPalette="sequential" />,
+    );
+    await waitFor(() => expect(chartOption(container)).toBeDefined());
+    const option = chartOption<{ color: string[] }>(container);
+    expect(option?.color).toEqual([
+      FALLBACK_COLORS_SEQUENTIAL[2],
+      FALLBACK_COLORS_SEQUENTIAL[7],
+    ]);
   });
 });
 

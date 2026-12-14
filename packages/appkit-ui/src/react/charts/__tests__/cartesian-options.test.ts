@@ -394,6 +394,19 @@ describe("value labels", () => {
     expect(label.formatter({ value: 3 })).toBe("3");
   });
 
+  test("value labels group digits without rounding the measure", () => {
+    const option = cartesian({
+      yFields: ["a"],
+      yDataMap: { a: [1.2345, 4200000000000] },
+      showValues: true,
+    });
+    const label = option.series[0].label as Label;
+    expect(label.formatter({ value: 1.2345 })).toBe("1.2345");
+    expect(label.formatter({ value: 4200000000000 })).toBe(
+      (4200000000000).toLocaleString(),
+    );
+  });
+
   test("stacked bars print inside, formatted like the axis", () => {
     const option = cartesian({
       showValues: true,
@@ -1013,9 +1026,28 @@ describe("time axis tick labels", () => {
       xAxis: { axisLabel: { formatter: (v: number) => string } };
     };
     const format = option.xAxis.axisLabel.formatter;
-    expect(format(day(1))).toBe("Jan 1");
+    expect(format(day(1))).toBe("Jan 1, 2026");
     expect(format(day(2))).toBe("Jan 2");
     expect(format(new Date(2026, 0, 2, 14).getTime())).toBe("14:00");
+  });
+
+  test("ticks seconds apart keep their seconds", () => {
+    const option = cartesian({
+      chartType: "line",
+      isTimeSeries: true,
+      xData: [
+        new Date(2026, 0, 2, 12, 0, 1).getTime(),
+        new Date(2026, 0, 2, 12, 0, 9).getTime(),
+      ],
+      yFields: ["a"],
+      yDataMap: { a: [1, 2] },
+    }) as unknown as {
+      xAxis: { axisLabel: { formatter: (v: number) => string } };
+    };
+    const format = option.xAxis.axisLabel.formatter;
+    expect(format(new Date(2026, 0, 2, 12, 0, 1).getTime())).toBe("12:00:01");
+    expect(format(new Date(2026, 0, 2, 12, 0, 9).getTime())).toBe("12:00:09");
+    expect(format(new Date(2026, 0, 2, 12, 0, 0).getTime())).toBe("12:00");
   });
 
   test("a long span keeps month and year ticks short", () => {
