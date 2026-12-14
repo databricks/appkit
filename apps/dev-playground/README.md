@@ -37,8 +37,11 @@ The app signs in to `DATABRICKS_HOST` at startup. After that, `greet`,
 `counter`, `counter_increment` / `counter_reset` (app-only, called by the
 `counter` view) and `fail` make no Databricks calls; `top_pickup_zones`
 also needs a `DATABRICKS_WAREHOUSE_ID`.
-Set `APPKIT_DEV_OBO=false` in `.env` to keep tool calls on the App's
-identity. To render the views locally, use the MCP Apps
+Set `APPKIT_DEV_OBO=false` in `.env`: no request is then signed in as a
+user, so tools that run as the user (`whoami`, `genie.*`, `taxi.*`,
+`query.untagged_apps`) fall back to the App's identity (locally, your own
+credentials) and `files.obo_demo.*` refuse. Send `x-forwarded-access-token`
+and `x-forwarded-user` with a request to call them as a user. To render the views locally, use the MCP Apps
 [basic-host](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/basic-host)
 on `http://localhost:8080` (an allowed origin in development).
 

@@ -377,9 +377,14 @@ renders views locally:
 1. Run the playground with `pnpm dev` in the AppKit repository. Copy
    `apps/dev-playground/.env.dist` to `apps/dev-playground/.env`; it serves
    `/mcp` on `http://localhost:8001` (`DATABRICKS_APP_PORT`). Set
-   `DATABRICKS_HOST` (the app signs in at startup), `APPKIT_DEV_OBO=false`
-   so tool calls keep the App's identity instead of emulating a signed-in
-   user, and, for `top_pickup_zones`, `DATABRICKS_WAREHOUSE_ID`.
+   `DATABRICKS_HOST` (the app signs in at startup), `APPKIT_DEV_OBO=false`,
+   and, for `top_pickup_zones`, `DATABRICKS_WAREHOUSE_ID`. With
+   `APPKIT_DEV_OBO=false` no request is signed in as a user: tools that run
+   as the user (`whoami`, `genie.*`, `taxi.*`, `query.untagged_apps`) fall
+   back to the App's identity, which in local development is your own
+   credentials, and `files.obo_demo.*` refuse. To call them as a user, send
+   `x-forwarded-access-token` and `x-forwarded-user` with the request, as the
+   Databricks Apps proxy does.
 
    The playground exercises the whole API surface:
 
@@ -387,7 +392,7 @@ renders views locally:
    |---|---|
    | `greet` | `schema` with required and optional described fields, `output` + `text`, the tiny `greeting` view |
    | `counter` / `counter_increment` / `counter_reset` | one view shared by three tools; `visibility: "app"` write tools the view calls with `callTool`; write / destructive / idempotent annotations |
-   | `fail` | every error shape: `throw`, `bad_output`, `string`, and tool()'s invalid-args error; renders the `counter` view so its `isError` branch is visible |
+   | `fail` | every error shape: `throw`, `bad_output`, `string`, and an invalid-arguments call, which the MCP server rejects against the input schema before `execute` runs; renders the `counter` view so its `isError` branch is visible |
    | `top_pickup_zones` | a SQL tool with `runAs: "app"`, `output`/`text`, a chart-and-table view |
    | `whoami` | the default `runAs: "user"`, `scopes`, a tool with no `output` |
    | `server/mcp/mcp.md` | full frontmatter: bare, list and object `tools:` syntaxes, `queries`, `allowedOrigins` |
