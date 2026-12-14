@@ -126,12 +126,12 @@ function checkIdentity(label: string, runAs: unknown): Identity | undefined {
 
 /** MCP requires an object input; a union with a non-object branch would be advertised as object-only. */
 function isObjectSchema(schema: Record<string, unknown>): boolean {
-  const branches = (schema.anyOf ?? schema.oneOf) as
-    | Record<string, unknown>[]
-    | undefined;
+  const combined = ["anyOf", "oneOf", "allOf"].flatMap(
+    (key) => (schema[key] ?? []) as Record<string, unknown>[],
+  );
   return (
     (schema.type === undefined || schema.type === "object") &&
-    (branches?.every((branch) => branch.type === "object") ?? true)
+    combined.every((branch) => branch.type === "object")
   );
 }
 
@@ -164,26 +164,30 @@ export function resolveTools(
         const { runAs, ...rest } = options;
         const identity = toolkitIdentity(name, runAs);
         const resolved = resolveToolkitFromProvider(name, provider, rest);
-        // A record built as {} drops a "__proto__" key (it sets the prototype); refuse it instead.
-        const proto = Object.hasOwn(resolved, "__proto__")
-          ? resolved.__proto__.localName
-          : provider
-              .getAgentTools()
-              .find(
-                (def) =>
-                  applyToolkitOptions(def.name, name, rest) === "__proto__",
-              )?.name;
+        // Without `only`, only read-only tools are served.
+        const served = (annotations?: ToolAnnotations) =>
+          rest.only !== undefined || isReadOnly(annotations);
+        // A record built as {} drops a "__proto__" key (it sets the prototype); refuse a served one instead.
+        const own = Object.hasOwn(resolved, "__proto__")
+          ? resolved.__proto__
+          : undefined;
+        const proto =
+          own && served(own.annotations ?? own.def.annotations)
+            ? own.localName
+            : provider
+                .getAgentTools()
+                .find(
+                  (def) =>
+                    applyToolkitOptions(def.name, name, rest) === "__proto__" &&
+                    served(def.annotations),
+                )?.name;
         if (proto !== undefined)
           throw new Error(
             `MCP toolkit "${name}": tool "${proto}" would be named "__proto__", which can't be served; give it another name with toolkit({ rename })`,
           );
         const entries: Record<string, ToolkitEntry> = {};
         for (const [key, entry] of Object.entries(resolved)) {
-          if (
-            rest.only === undefined &&
-            !isReadOnly(entry.annotations ?? entry.def.annotations)
-          )
-            continue;
+          if (!served(entry.annotations ?? entry.def.annotations)) continue;
           // Copy: a provider may return a cached record, and identity belongs to this call.
           const copy = { ...entry };
           identities.set(copy, identity);

@@ -162,6 +162,96 @@ describe("MCP tools", () => {
     ).toBe("sample.__proto__");
   });
 
+  it('starts when a toolkit only contains an unserved "__proto__" tool', () => {
+    const fake = createTestPluginContext({
+      sample: { read: "", ["__proto__"]: "" },
+    });
+    const [read, proto] = fake.providers.get("sample")?.tools ?? [];
+    read.annotations = { effect: "read" };
+    proto.annotations = { effect: "write" };
+    // Not read-only, so a toolkit without `only` would not serve it.
+    expect(
+      resolveTools(fake.ctx, (plugins) =>
+        plugins.sample.toolkit({ prefix: "" }),
+      ).map((t) => t.name),
+    ).toEqual(["read"]);
+    // `only` leaves it out.
+    expect(
+      resolveTools(fake.ctx, (plugins) =>
+        plugins.sample.toolkit({ prefix: "", only: ["read"] }),
+      ).map((t) => t.name),
+    ).toEqual(["read"]);
+    // Selecting it still fails with its name.
+    expect(() =>
+      resolveTools(fake.ctx, (plugins) =>
+        plugins.sample.toolkit({ prefix: "", only: ["__proto__"] }),
+      ),
+    ).toThrow('tool "__proto__" would be named "__proto__"');
+    // The same for a provider's own record that holds an unserved "__proto__" entry.
+    Object.assign(fake.ctx.getToolProviders()[0].provider, {
+      toolkit: () =>
+        Object.defineProperty(
+          {
+            read: {
+              __toolkitRef: true,
+              pluginName: "sample",
+              localName: "read",
+              def: read,
+            },
+          },
+          "__proto__",
+          {
+            value: {
+              __toolkitRef: true,
+              pluginName: "sample",
+              localName: "__proto__",
+              def: proto,
+            },
+            enumerable: true,
+          },
+        ),
+    });
+    expect(
+      resolveTools(fake.ctx, (plugins) => plugins.sample.toolkit()).map(
+        (t) => t.name,
+      ),
+    ).toEqual(["read"]);
+  });
+
+  it("accepts an allOf of objects and refuses any other allOf at startup", () => {
+    const fake = createTestPluginContext({ sample: { both: "", mixed: "" } });
+    const [both, mixed] = fake.providers.get("sample")?.tools ?? [];
+    const object = (key: string) => ({
+      type: "object",
+      properties: { [key]: { type: "string" } },
+    });
+    both.annotations = { effect: "read" };
+    both.parameters = { allOf: [object("a"), object("b")] } as never;
+    mixed.annotations = { effect: "read" };
+    mixed.parameters = { allOf: [object("a"), { type: "string" }] } as never;
+    expect(
+      resolveTools(fake.ctx, (plugins) =>
+        plugins.sample.toolkit({ only: ["both"] }),
+      ).map((t) => t.name),
+    ).toEqual(["sample.both"]);
+    expect(() =>
+      resolveTools(fake.ctx, (plugins) =>
+        plugins.sample.toolkit({ only: ["mixed"] }),
+      ),
+    ).toThrow('MCP tool "sample.mixed" needs an object input schema');
+    // A tool() whose zod intersection can't merge into one object emits allOf too.
+    expect(() =>
+      resolveTools(fake.ctx, () => ({
+        joined: tool({
+          description: "joined",
+          schema: z.intersection(z.object({ a: z.string() }), z.string()),
+          runAs: "app",
+          execute: () => "ok",
+        }),
+      })),
+    ).toThrow('MCP tool "joined" needs an object input schema');
+  });
+
   it("refuses a tools(plugins) result whose prototype was replaced", () => {
     const fake = createTestPluginContext({});
     const hello = tool({
