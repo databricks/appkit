@@ -100,17 +100,17 @@ export default defineConfig({
         // The client's own node_modules does not link the workspace UI
         // package (its vite config aliases it), so mirror that alias here
         // for client component tests, plus the client's `@/` alias. React is
-        // pinned to the workspace copy: the client ships its own npm react,
-        // and two instances break hooks.
+        // pinned to the copy appkit-ui resolves: the client ships its own npm
+        // react, and two instances break hooks.
         resolve: {
           alias: {
             react: path.resolve(
               __dirname,
-              "./node_modules/.pnpm/react@19.2.0/node_modules/react",
+              "./packages/appkit-ui/node_modules/react",
             ),
             "react-dom": path.resolve(
               __dirname,
-              "./node_modules/.pnpm/react-dom@19.2.0_react@19.2.0/node_modules/react-dom",
+              "./packages/appkit-ui/node_modules/react-dom",
             ),
             "@databricks/appkit-ui": path.resolve(
               __dirname,
