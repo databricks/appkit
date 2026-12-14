@@ -4,7 +4,8 @@ import { z } from "zod";
 import { counterOutput, peekCounter, setCounter } from "./counter";
 
 // Served by mcp() as "counter_increment" (the file name). visibility: "app"
-// hides it from the model in MCP Apps hosts; the counter view's button calls it.
+// hides it from the model in MCP Apps hosts (it does not stop other MCP
+// clients from calling it); the counter view's button calls it.
 export default tool({
   description: "Adds one to the playground's shared counter.",
   schema: z.object({}),

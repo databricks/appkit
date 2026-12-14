@@ -9,7 +9,7 @@ interface Counter {
  * MCP App view shared by `counter`, `counter_increment` and
  * `counter_reset`. Shows every `useToolResult` field — structuredContent,
  * args, isError, callTool, theme — and calls the two visibility: "app"
- * tools the model cannot call.
+ * tools the host does not offer to the model.
  */
 export default function CounterView() {
   const { structuredContent, args, isError, callTool, theme } =
@@ -48,29 +48,33 @@ export default function CounterView() {
         theme: {theme ?? "(none reported)"} · args:{" "}
         {args ? JSON.stringify(args) : "(none)"}
       </p>
-      {isError && (
-        <p role="alert">The tool call failed. Ask the host to retry it.</p>
-      )}
       {error && <p role="alert">{error}</p>}
-      <p className="font-mono text-4xl">{value ?? "—"}</p>
-      <div className="flex gap-2">
-        <button
-          type="button"
-          disabled={pending}
-          className="rounded border border-border px-3 py-1 text-sm hover:bg-muted disabled:opacity-50"
-          onClick={() => void call("counter_increment")}
-        >
-          +1
-        </button>
-        <button
-          type="button"
-          disabled={pending}
-          className="rounded border border-border px-3 py-1 text-sm hover:bg-muted disabled:opacity-50"
-          onClick={() => void call("counter_reset")}
-        >
-          Reset
-        </button>
-      </div>
+      {/* A failed result (e.g. from `fail`) gets no counter controls. */}
+      {isError ? (
+        <p role="alert">The tool call failed. Ask the host to retry it.</p>
+      ) : (
+        <>
+          <p className="font-mono text-4xl">{value ?? "—"}</p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={pending}
+              className="rounded border border-border px-3 py-1 text-sm hover:bg-muted disabled:opacity-50"
+              onClick={() => void call("counter_increment")}
+            >
+              +1
+            </button>
+            <button
+              type="button"
+              disabled={pending}
+              className="rounded border border-border px-3 py-1 text-sm hover:bg-muted disabled:opacity-50"
+              onClick={() => void call("counter_reset")}
+            >
+              Reset
+            </button>
+          </div>
+        </>
+      )}
     </div>
   );
 }

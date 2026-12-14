@@ -19,8 +19,9 @@ export function setCounter(next: number): number {
 }
 
 // The model's entry point: read the counter. The write tools
-// (counter_increment, counter_reset) are visibility: "app", so only the
-// counter view calls them; all three share this view.
+// (counter_increment, counter_reset) are visibility: "app", so hosts offer
+// them to the counter view, not the model; all three share this view.
+// visibility is not access control: any MCP client can still call them.
 export default tool({
   description: "Reads the playground's shared counter.",
   schema: z.object({}),
