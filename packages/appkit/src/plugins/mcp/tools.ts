@@ -14,6 +14,7 @@ import { createRequestScope } from "../../context/request-scope";
 import { getPluginResourceTypes } from "../../context/resource-capabilities";
 import { createPluginsProxy } from "../../core/agent/plugins-map";
 import { getRequiredScopes } from "../../core/agent/scope-error";
+import { applyToolkitOptions } from "../../core/agent/toolkit-options";
 import { resolveToolkitFromProvider } from "../../core/agent/toolkit-resolver";
 import { isFunctionTool } from "../../core/agent/tools/function-tool";
 import { captureToolInputError } from "../../core/agent/tools/tool-input-error";
@@ -64,13 +65,31 @@ interface ServedTool {
   ): Promise<{ content: { type: "text"; text: string }[]; isError?: boolean }>;
 }
 
+/** A legacy flag saying "not read-only" wins over `effect`, as in the agents' approval gate. */
+function legacyNotReadOnly(annotations?: ToolAnnotations): boolean {
+  return (
+    annotations?.destructive === true ||
+    (annotations?.readOnly === false &&
+      (annotations.effect === undefined || annotations.effect === "read"))
+  );
+}
+
+/** Served by a toolkit without `only`: read-only by `effect`, with no legacy flag saying otherwise. */
+function isReadOnly(annotations?: ToolAnnotations): boolean {
+  return annotations?.effect === "read" && !legacyNotReadOnly(annotations);
+}
+
 export function mapAnnotations(annotations?: ToolAnnotations) {
   const mapped: {
     readOnlyHint?: boolean;
     destructiveHint?: boolean;
     idempotentHint?: boolean;
   } = {};
-  if (annotations?.effect) {
+  if (legacyNotReadOnly(annotations)) {
+    mapped.readOnlyHint = false;
+    // readOnly: false with destructive unset is treated as destructive, MCP's own default.
+    mapped.destructiveHint = annotations?.destructive !== false;
+  } else if (annotations?.effect) {
     mapped.readOnlyHint = annotations.effect === "read";
     if (annotations.effect !== "read")
       mapped.destructiveHint = annotations.effect === "destructive";
@@ -144,13 +163,25 @@ export function resolveTools(
       toolkit: (options = {}) => {
         const { runAs, ...rest } = options;
         const identity = toolkitIdentity(name, runAs);
+        const resolved = resolveToolkitFromProvider(name, provider, rest);
+        // A record built as {} drops a "__proto__" key (it sets the prototype); refuse it instead.
+        const proto = Object.hasOwn(resolved, "__proto__")
+          ? resolved.__proto__.localName
+          : provider
+              .getAgentTools()
+              .find(
+                (def) =>
+                  applyToolkitOptions(def.name, name, rest) === "__proto__",
+              )?.name;
+        if (proto !== undefined)
+          throw new Error(
+            `MCP toolkit "${name}": tool "${proto}" would be named "__proto__", which can't be served; give it another name with toolkit({ rename })`,
+          );
         const entries: Record<string, ToolkitEntry> = {};
-        for (const [key, entry] of Object.entries(
-          resolveToolkitFromProvider(name, provider, rest),
-        )) {
+        for (const [key, entry] of Object.entries(resolved)) {
           if (
             rest.only === undefined &&
-            (entry.annotations ?? entry.def.annotations)?.effect !== "read"
+            !isReadOnly(entry.annotations ?? entry.def.annotations)
           )
             continue;
           // Copy: a provider may return a cached record, and identity belongs to this call.
@@ -168,6 +199,11 @@ export function resolveTools(
   const selected = build(
     createPluginsProxy(map, "MCP: tools(plugins)", nonProviders),
   );
+  const proto = Object.getPrototypeOf(selected);
+  if (proto !== Object.prototype && proto !== null)
+    throw new Error(
+      'MCP: tools(plugins) must return a plain object; a "__proto__" key sets its prototype instead of adding a tool',
+    );
   const tools: ServedTool[] = [];
   for (const [name, entry] of Object.entries(selected)) {
     const toolkit = isToolkitEntry(entry);

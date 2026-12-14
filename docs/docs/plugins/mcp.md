@@ -60,14 +60,17 @@ entries retain their names (for example `genie.sales.sendMessage`); developer
 tools use the object key. Toolkit options `only`, `except`, `prefix` and
 `rename` work as they do for agents. Toolkit entries are read-only by default:
 write, update, destructive, and tools without an `effect` are omitted unless
-named explicitly in `only`. Developer tools are included explicitly by key.
+named explicitly in `only`. So is a `read` tool whose legacy flags say
+`destructive: true` or `readOnly: false`. Developer tools are included explicitly by key.
 Each tool's schema must describe an object (`z.object(...)`, or a union of
 objects); any other schema, including a union with a non-object branch, fails
 startup. Arguments that a tool rejects itself, such as a `tool()` or plugin
 tool schema refinement the JSON Schema can't express, return an MCP `isError`
 result with the validation message, and the tool does not run. The tool reports
 the rejection explicitly; ordinary text output is never treated as an error. Any key is a valid
-tool name, including ones such as `constructor`.
+tool name, including ones such as `constructor`, except `__proto__`: a toolkit
+tool that would get that name fails startup (rename it with `toolkit({ rename })`),
+and so does a `tools(plugins)` result whose prototype a `__proto__:` key replaced.
 
 ## Identity and scopes
 
@@ -101,7 +104,11 @@ that query Lakebase themselves.
 | `destructive` | `false` | `true` |
 
 Legacy `readOnly` and `destructive` flags map to their corresponding hints;
-`idempotent` maps to `idempotentHint`.
+`idempotent` maps to `idempotentHint`. The more cautious reading always wins: a
+legacy `destructive: true`, or `readOnly: false` on a `read` tool, gives
+`readOnlyHint: false` and `destructiveHint: true` (`readOnly: false` with an
+explicit `destructive: false` gives `destructiveHint: false`), and a legacy
+`readOnly: true` never softens a `destructive` effect.
 
 ## HTTP behavior and errors
 

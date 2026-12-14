@@ -72,6 +72,109 @@ describe("MCP tools", () => {
     expect(mapAnnotations()).toEqual({});
   });
 
+  it("lets a legacy not-read-only flag win over effect", () => {
+    // Never advertised read-only, whatever effect says.
+    expect(mapAnnotations({ effect: "read", destructive: true })).toEqual({
+      readOnlyHint: false,
+      destructiveHint: true,
+    });
+    expect(mapAnnotations({ effect: "write", destructive: true })).toEqual({
+      readOnlyHint: false,
+      destructiveHint: true,
+    });
+    expect(mapAnnotations({ effect: "read", readOnly: false })).toEqual({
+      readOnlyHint: false,
+      destructiveHint: true,
+    });
+    expect(mapAnnotations({ readOnly: false })).toEqual({
+      readOnlyHint: false,
+      destructiveHint: true,
+    });
+    // An explicit non-destructive legacy write stays non-destructive.
+    expect(mapAnnotations({ readOnly: false, destructive: false })).toEqual({
+      readOnlyHint: false,
+      destructiveHint: false,
+    });
+    // A destructive effect is not softened by a legacy read-only flag.
+    expect(mapAnnotations({ effect: "destructive", readOnly: true })).toEqual({
+      readOnlyHint: false,
+      destructiveHint: true,
+    });
+  });
+
+  it("leaves out a read-effect tool flagged destructive or not read-only unless only names it", () => {
+    const fake = createTestPluginContext({
+      sample: { read: "", flagged: "", writes: "" },
+    });
+    const [read, flagged, writes] = fake.providers.get("sample")?.tools ?? [];
+    read.annotations = { effect: "read" };
+    flagged.annotations = { effect: "read", destructive: true };
+    writes.annotations = { effect: "read", readOnly: false };
+    expect(
+      resolveTools(fake.ctx, (plugins) => plugins.sample.toolkit()).map(
+        (t) => t.name,
+      ),
+    ).toEqual(["sample.read"]);
+    const named = resolveTools(fake.ctx, (plugins) =>
+      plugins.sample.toolkit({ only: ["flagged", "writes"] }),
+    );
+    expect(named.map((t) => [t.name, t.annotations])).toEqual([
+      ["sample.flagged", { readOnlyHint: false, destructiveHint: true }],
+      ["sample.writes", { readOnlyHint: false, destructiveHint: true }],
+    ]);
+  });
+
+  it('refuses a toolkit tool that would be named "__proto__" at startup', () => {
+    const fake = createTestPluginContext({ sample: { ["__proto__"]: "" } });
+    const [def] = fake.providers.get("sample")?.tools ?? [];
+    def.annotations = { effect: "read" };
+    for (const options of [
+      { prefix: "" },
+      { rename: { ["__proto__"]: "__proto__" } },
+    ])
+      expect(() =>
+        resolveTools(fake.ctx, (plugins) => plugins.sample.toolkit(options)),
+      ).toThrow(
+        'MCP toolkit "sample": tool "__proto__" would be named "__proto__"',
+      );
+    // A provider toolkit whose record really has the key is refused too.
+    const own = createTestPluginContext({ other: { read: "" } });
+    const [ownDef] = own.providers.get("other")?.tools ?? [];
+    ownDef.annotations = { effect: "read" };
+    Object.assign(own.ctx.getToolProviders()[0].provider, {
+      toolkit: () =>
+        Object.defineProperty({}, "__proto__", {
+          value: {
+            __toolkitRef: true,
+            pluginName: "other",
+            localName: "read",
+            def: ownDef,
+          },
+          enumerable: true,
+        }),
+    });
+    expect(() =>
+      resolveTools(own.ctx, (plugins) => plugins.other.toolkit()),
+    ).toThrow('MCP toolkit "other": tool "read" would be named "__proto__"');
+    // The usual prefixed name is an ordinary key and is served.
+    expect(
+      resolveTools(fake.ctx, (plugins) => plugins.sample.toolkit())[0].name,
+    ).toBe("sample.__proto__");
+  });
+
+  it("refuses a tools(plugins) result whose prototype was replaced", () => {
+    const fake = createTestPluginContext({});
+    const hello = tool({
+      description: "hello",
+      schema: z.object({}),
+      runAs: "app",
+      execute: () => "hi",
+    });
+    expect(() =>
+      resolveTools(fake.ctx, () => ({ __proto__: hello }) as never),
+    ).toThrow("must return a plain object");
+  });
+
   it("records user scopes and logs their union and app identity", async () => {
     const info = vi.spyOn(console, "log");
     const warn = vi.spyOn(console, "warn");
