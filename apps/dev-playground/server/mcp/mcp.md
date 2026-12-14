@@ -13,7 +13,8 @@ tools:
   # Object form: full prefix / only / except / rename / runAs options.
   - plugin:files:
       prefix: v.
-      except: [files.metadata, files.exists]
+      only: [files.list, files.read, files.metadata, files.exists]
+      except: [files.exists]
       rename:
         files.read: volume.read
       runAs: app
