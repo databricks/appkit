@@ -1,5 +1,5 @@
 import { useToolResult } from "@databricks/appkit-ui/react/beta";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 interface Counter {
   value: number;
@@ -16,9 +16,14 @@ export default function CounterView() {
     useToolResult<Counter>();
   const [called, setCalled] = useState<Counter>();
   const [error, setError] = useState<string>();
+  const [pending, setPending] = useState(false);
+
+  // A new host result must replace the value from an earlier button press.
+  useEffect(() => setCalled(undefined), [structuredContent]);
 
   async function call(name: string) {
     setError(undefined);
+    setPending(true);
     try {
       const result = await callTool(name, {});
       if (result.isError) {
@@ -28,6 +33,8 @@ export default function CounterView() {
       setCalled(result.structuredContent as Counter | undefined);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setPending(false);
     }
   }
 
@@ -49,14 +56,16 @@ export default function CounterView() {
       <div className="flex gap-2">
         <button
           type="button"
-          className="rounded border border-border px-3 py-1 text-sm hover:bg-muted"
+          disabled={pending}
+          className="rounded border border-border px-3 py-1 text-sm hover:bg-muted disabled:opacity-50"
           onClick={() => void call("counter_increment")}
         >
           +1
         </button>
         <button
           type="button"
-          className="rounded border border-border px-3 py-1 text-sm hover:bg-muted"
+          disabled={pending}
+          className="rounded border border-border px-3 py-1 text-sm hover:bg-muted disabled:opacity-50"
           onClick={() => void call("counter_reset")}
         >
           Reset
