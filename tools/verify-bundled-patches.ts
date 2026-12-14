@@ -16,8 +16,8 @@
  * exists (`pnpm pack:prerelease` builds it), the scratch project overrides
  * `@databricks/lakebase` with the one pack of that version there, instead of
  * fetching the pinned version from the registry; it fails if there is not
- * exactly one. The source used is logged. On failure, the package manager's
- * own output is printed.
+ * exactly one. The source used is logged. On failure, the end of the package
+ * manager's own output (kept in a log file, not memory) is printed.
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -36,6 +36,21 @@ if (packageDirs.length === 0) {
 // so far instead of being cut off by the job's own timeout.
 const installTimeoutMs =
   Number(process.env.VERIFY_INSTALL_TIMEOUT_MS) || 10 * 60_000;
+
+/** The last 64 KiB of `file`, where a package manager prints its error. */
+function tail(file: string): string {
+  const size = fs.statSync(file).size;
+  const length = Math.min(size, 64 * 1024);
+  const buffer = Buffer.alloc(length);
+  const fd = fs.openSync(file, "r");
+  try {
+    fs.readSync(fd, buffer, 0, length, size - length);
+  } finally {
+    fs.closeSync(fd);
+  }
+  const omitted = size - length;
+  return `${omitted ? `[${omitted} earlier bytes omitted]\n` : ""}${buffer.toString("utf-8")}`;
+}
 
 let failures = 0;
 const fail = (message: string) => {
@@ -110,26 +125,24 @@ for (const packageDir of packageDirs) {
           JSON.stringify({ overrides }),
         );
       }
+      // To a file, not memory: any amount of output can neither be cut off
+      // (maxBuffer) nor exhaust the runner's memory.
+      const logPath = path.join(scratch, `${pm}-install.log`);
+      const log = fs.openSync(logPath, "w");
       try {
         execFileSync(pm, ["install", "--ignore-scripts"], {
           cwd: scratch,
-          encoding: "utf-8",
-          stdio: "pipe",
-          // The default 1 MiB cap would kill a successful but verbose install.
-          maxBuffer: Infinity,
+          stdio: ["ignore", log, log],
           timeout: installTimeoutMs,
         });
       } catch (error) {
-        // CI's only clue: the package manager's output, and the message's first
-        // line for one that never started (ENOENT).
-        const { message, stdout, stderr } = error as Error & {
-          stdout?: string;
-          stderr?: string;
-        };
-        fail(
-          `${pm} install failed (${message.split("\n", 1)[0]}):\n${stdout ?? ""}${stderr ?? ""}`,
-        );
+        // CI's only clue: the end of the package manager's output, and the
+        // message's first line for one that never started (ENOENT).
+        const message = (error as Error).message.split("\n", 1)[0];
+        fail(`${pm} install failed (${message}):\n${tail(logPath)}`);
         continue;
+      } finally {
+        fs.closeSync(log);
       }
       const installedDir = fs.realpathSync(
         path.join(scratch, "node_modules", manifest.name),

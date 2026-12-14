@@ -89,6 +89,19 @@ test.each(["stdout", "stderr"] as const)(
   },
 );
 
+test("reports only the end of a huge failing install's output", () => {
+  fakeAppkit();
+  fakePackageManagers(
+    "process.stdout.write('x'.repeat(2 * 1024 * 1024));\nprocess.stderr.write('npm error at the end');",
+  );
+  const { status, output } = runVerifier();
+  expect(status).toBe(1);
+  expect(output).toContain("npm error at the end");
+  expect(output).toContain("earlier bytes omitted");
+  // Two failures (npm, pnpm), each a bounded tail of the 2 MiB log.
+  expect(output.length).toBeLessThan(200_000);
+});
+
 test("passes a successful install that prints more than 1 MiB", () => {
   writeTmp("appkit", {
     "package.json": JSON.stringify({
