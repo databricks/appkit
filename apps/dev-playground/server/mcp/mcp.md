@@ -2,8 +2,9 @@
 name: dev-playground
 description: Tools for the AppKit dev playground workspace.
 # Frontmatter form of the cross-origin list a browser host needs; code's
-# allowedOrigins overrides this. Placeholder production origin.
-allowedOrigins: [https://dev-playground.example.databricksapps.com]
+# allowedOrigins overrides this. Placeholder: the reserved .example TLD
+# never resolves, so put your App's own origin here.
+allowedOrigins: [https://dev-playground.example]
 tools:
   # Bare: every tool the plugin exposes, filtered to read-only.
   - plugin:genie
