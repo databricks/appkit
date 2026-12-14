@@ -94,9 +94,11 @@ export const mcpRegisterCommand = new Command("register")
           // Fail closed: a replacement built from a partial read would clear selectors and
           // rate limits, and one without an etag could overwrite a concurrent change.
           const c = svc?.config;
+          const source = isObject(c) && (c.source_app ?? c.source_connection);
           if (
-            !isObject(c) ||
-            !(isObject(c.source_app) || isObject(c.source_connection)) ||
+            !isObject(source) ||
+            typeof source.name !== "string" ||
+            !source.name ||
             typeof svc.etag !== "string" ||
             !svc.etag
           ) {
@@ -153,33 +155,7 @@ export const mcpRegisterCommand = new Command("register")
 
       const appPermsPath = `/api/2.0/permissions/apps/${app}`;
       for (const principal of opts.grant) {
-        const field = principalField(principal);
-        // A CAN_USE patch would replace a direct CAN_MANAGE, and a manager can already use the app.
-        // shortcut: the Permissions API has no etag or conditional update, so a promotion to
-        // CAN_MANAGE between this read and the patch right after it is still overwritten;
-        // read just before each patch to keep that window to one call, until the API offers one.
-        const perms = await databricksApi("get", appPermsPath, { profile });
-        // Fail closed: without the current ACL a CAN_USE patch could downgrade a manager.
-        if (!Array.isArray(perms?.access_control_list)) {
-          throw new Error(`Could not read the permissions of app ${app}.`);
-        }
-        const manages = perms.access_control_list.some(
-          (e: any) =>
-            String(e?.[field]).toLowerCase() === principal.toLowerCase() &&
-            e.all_permissions?.some(
-              (p: any) => p?.permission_level === "CAN_MANAGE",
-            ),
-        );
-        if (!manages) {
-          await databricksApi("patch", appPermsPath, {
-            body: {
-              access_control_list: [
-                { [field]: principal, permission_level: "CAN_USE" },
-              ],
-            },
-            profile,
-          });
-        }
+        // EXECUTE first: if it fails, the principal gets no direct access to the app.
         await databricksApi(
           "patch",
           `/api/2.1/unity-catalog/permissions/mcp_service/${encodeFqn(fqn)}`,
@@ -188,6 +164,40 @@ export const mcpRegisterCommand = new Command("register")
             profile,
           },
         );
+        const field = principalField(principal);
+        let manages = false;
+        try {
+          // A CAN_USE patch would replace a direct CAN_MANAGE, and a manager can already use the app.
+          // shortcut: the Permissions API has no etag or conditional update, so a promotion to
+          // CAN_MANAGE between this read and the patch right after it is still overwritten;
+          // read just before each patch to keep that window to one call, until the API offers one.
+          const perms = await databricksApi("get", appPermsPath, { profile });
+          // Fail closed: without the current ACL a CAN_USE patch could downgrade a manager.
+          if (!Array.isArray(perms?.access_control_list)) {
+            throw new Error(`Could not read the permissions of app ${app}.`);
+          }
+          manages = perms.access_control_list.some(
+            (e: any) =>
+              String(e?.[field]).toLowerCase() === principal.toLowerCase() &&
+              e.all_permissions?.some(
+                (p: any) => p?.permission_level === "CAN_MANAGE",
+              ),
+          );
+          if (!manages) {
+            await databricksApi("patch", appPermsPath, {
+              body: {
+                access_control_list: [
+                  { [field]: principal, permission_level: "CAN_USE" },
+                ],
+              },
+              profile,
+            });
+          }
+        } catch (err) {
+          throw new Error(
+            `Granted EXECUTE on ${fqn} to ${principal}, but not CAN_USE on app ${app}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
         console.log(
           manages
             ? `Granted EXECUTE on ${fqn} to ${principal}; it already has CAN_MANAGE on app ${app}.`

@@ -117,6 +117,8 @@ describe("appkit mcp", () => {
       '{"etag":"e","config":null}',
       '{"etag":"e","config":[]}',
       '{"etag":"e","config":{"rate_limits":[]}}', // no source: a partial read
+      '{"etag":"e","config":{"source_app":{}}}', // a source without a name
+      '{"etag":"e","config":{"source_connection":{"name":""}}}',
       '{"config":{"source_app":{"name":"a"}}}', // no etag: the update can't be guarded
       '{"etag":"","config":{"source_app":{"name":"a"}}}',
     ];
@@ -173,22 +175,22 @@ describe("appkit mcp", () => {
     );
     const patches = api("patch");
     expect(patches).toHaveLength(6);
-    expect(patches[0][2]).toBe("/api/2.0/permissions/apps/my-app");
-    expect(body(patches[0]).access_control_list[0]).toEqual({
+    expect(patches[0][2]).toBe(
+      `/api/2.1/unity-catalog/permissions/mcp_service/${FQN}`,
+    );
+    expect(body(patches[0])).toEqual({
+      changes: [{ principal: "a@x.com", add: ["EXECUTE"] }],
+    });
+    expect(patches[1][2]).toBe("/api/2.0/permissions/apps/my-app");
+    expect(body(patches[1]).access_control_list[0]).toEqual({
       user_name: "a@x.com",
       permission_level: "CAN_USE",
     });
-    expect(patches[1][2]).toBe(
-      `/api/2.1/unity-catalog/permissions/mcp_service/${FQN}`,
-    );
-    expect(body(patches[1])).toEqual({
-      changes: [{ principal: "a@x.com", add: ["EXECUTE"] }],
-    });
-    expect(body(patches[2]).access_control_list[0]).toEqual({
+    expect(body(patches[3]).access_control_list[0]).toEqual({
       group_name: "analysts",
       permission_level: "CAN_USE",
     });
-    expect(body(patches[4]).access_control_list[0]).toEqual({
+    expect(body(patches[5]).access_control_list[0]).toEqual({
       service_principal_name: "11111111-2222-3333-4444-555555555555",
       permission_level: "CAN_USE",
     });
@@ -264,10 +266,22 @@ describe("appkit mcp", () => {
     calls.length = 0;
     respond = withAppPerms(ok("{}"));
     await run("register", FQN, "--app", "my-app", "--grant", "a@x.com");
-    expect(errLog.mock.calls[0][0]).toContain(
-      "Could not read the permissions of app my-app",
+    expect(errLog.mock.calls[0][0]).toBe(
+      `Granted EXECUTE on ${FQN} to a@x.com, but not CAN_USE on app my-app: Could not read the permissions of app my-app.`,
     );
-    expect(api("patch")).toHaveLength(0);
+    expect(api("patch").filter((c) => c[2].startsWith(APP_PERMS))).toEqual([]);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("grants nothing on the app when the EXECUTE grant fails", async () => {
+    const base = respond;
+    respond = (args) =>
+      args[1] === "patch" && args[2].includes("/mcp_service/")
+        ? { err: "Error: PERMISSION_DENIED" }
+        : base(args);
+    await run("register", FQN, "--app", "my-app", "--grant", "a@x.com");
+    expect(errLog.mock.calls[0][0]).toBe("Error: PERMISSION_DENIED");
+    expect(calls.filter((c) => c[2].startsWith(APP_PERMS))).toEqual([]);
     expect(process.exitCode).toBe(1);
   });
 
