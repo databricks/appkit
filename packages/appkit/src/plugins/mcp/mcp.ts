@@ -43,6 +43,10 @@ export class McpPlugin extends Plugin {
         version: packageJson.version,
         description: this.config.description,
       });
+      // shortcut: the SDK keeps tools in a plain {} (private field, pinned 2.4.0), so names such as
+      // "constructor" collide with Object.prototype; a prototype-free registry serves them. Revisit on SDK upgrade.
+      (server as unknown as { _registeredTools: object })._registeredTools =
+        Object.create(null);
       for (const { tool, schema } of descriptors)
         server.registerTool(
           tool.name,
@@ -76,7 +80,7 @@ export class McpPlugin extends Plugin {
     );
     this.context.addMiddleware(
       "/mcp",
-      mcpErrorHandler as unknown as RequestHandler,
+      mcpErrorHandler(this.config.allowedOrigins) as unknown as RequestHandler,
     );
   }
 }
