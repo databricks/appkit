@@ -11,12 +11,14 @@ tools:
   # publishes it; the obo_demo volume's policy refuses the App's own
   # identity, so it runs only with a signed-in caller's token.
   - plugin:files: [obo_demo.list, obo_demo.upload]
-  # Object form: prefix, except, rename and runAs. runAs: app asks the demo
-  # space with the App's access, so callers need none of their own; keep it
-  # to data every caller may see (here, the NYC taxi sample).
+  # Object form: prefix, only, except (wins over only), rename and runAs.
+  # runAs: app asks the demo space with the App's access, so callers need
+  # none of their own; keep it to data every caller may see (here, the NYC
+  # taxi sample).
   - plugin:genie:
       prefix: taxi.
-      except: [agent.sendMessage, agent.getConversation]
+      only: [demo.sendMessage, demo.getConversation, agent.sendMessage]
+      except: [agent.sendMessage]
       rename:
         demo.sendMessage: taxi.ask
       runAs: app
