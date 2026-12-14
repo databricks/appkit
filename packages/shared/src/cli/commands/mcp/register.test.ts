@@ -273,6 +273,43 @@ describe("appkit mcp", () => {
     expect(process.exitCode).toBe(1);
   });
 
+  it("does not patch CAN_USE when the principal's ACL entry lacks its permission levels", async () => {
+    const base = respond;
+    for (const entry of [
+      { user_name: "boss@x.com" },
+      { user_name: "boss@x.com", all_permissions: [{}] },
+    ]) {
+      calls.length = 0;
+      errLog.mockClear();
+      respond = (args) =>
+        args[1] === "get" && args[2].startsWith(APP_PERMS)
+          ? appAcl([entry])
+          : base(args);
+      await run("register", FQN, "--app", "my-app", "--grant", "boss@x.com");
+      expect(errLog.mock.calls[0][0]).toBe(
+        `Granted EXECUTE on ${FQN} to boss@x.com, but not CAN_USE on app my-app: Could not read the permissions of boss@x.com on app my-app.`,
+      );
+      expect(api("patch").filter((c) => c[2].startsWith(APP_PERMS))).toEqual(
+        [],
+      );
+      expect(process.exitCode).toBe(1);
+    }
+  });
+
+  it("warns but succeeds when the workspace host can't be read after registering", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const base = respond;
+    respond = (args) =>
+      args[0] === "auth" ? { err: "Error: no host" } : base(args);
+    await run("register", FQN, "--app", "my-app");
+    expect(api("post")).toHaveLength(1);
+    expect(warn.mock.calls[0][0]).toContain(
+      `Append /ai-gateway/mcp-services/${FQN} to your workspace URL.`,
+    );
+    expect(errLog).not.toHaveBeenCalled();
+    expect(process.exitCode).toBeUndefined();
+  });
+
   it("grants nothing on the app when the EXECUTE grant fails", async () => {
     const base = respond;
     respond = (args) =>

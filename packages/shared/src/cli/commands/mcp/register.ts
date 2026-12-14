@@ -176,12 +176,28 @@ export const mcpRegisterCommand = new Command("register")
           if (!Array.isArray(perms?.access_control_list)) {
             throw new Error(`Could not read the permissions of app ${app}.`);
           }
-          manages = perms.access_control_list.some(
+          const own = perms.access_control_list.filter(
             (e: any) =>
-              String(e?.[field]).toLowerCase() === principal.toLowerCase() &&
-              e.all_permissions?.some(
-                (p: any) => p?.permission_level === "CAN_MANAGE",
-              ),
+              String(e?.[field]).toLowerCase() === principal.toLowerCase(),
+          );
+          // Fail closed: an entry without its permission levels can't rule out a CAN_MANAGE.
+          if (
+            own.some(
+              (e: any) =>
+                !Array.isArray(e.all_permissions) ||
+                e.all_permissions.some(
+                  (p: any) => typeof p?.permission_level !== "string",
+                ),
+            )
+          ) {
+            throw new Error(
+              `Could not read the permissions of ${principal} on app ${app}.`,
+            );
+          }
+          manages = own.some((e: any) =>
+            e.all_permissions.some(
+              (p: any) => p.permission_level === "CAN_MANAGE",
+            ),
           );
           if (!manages) {
             await databricksApi("patch", appPermsPath, {
@@ -205,9 +221,15 @@ export const mcpRegisterCommand = new Command("register")
         );
       }
 
-      console.log(
-        `Unity Gateway URL: ${await workspaceHost(profile)}/ai-gateway/mcp-services/${encodeFqn(fqn)}`,
-      );
+      const gatewayPath = `/ai-gateway/mcp-services/${encodeFqn(fqn)}`;
+      // The service and grants are in place by now, so a missing host is a warning, not a failure.
+      const host = await workspaceHost(profile).catch((err) => {
+        console.warn(
+          `Registered, but could not determine the workspace host (${err instanceof Error ? err.message : String(err)}). Append ${gatewayPath} to your workspace URL.`,
+        );
+        return undefined;
+      });
+      if (host) console.log(`Unity Gateway URL: ${host}${gatewayPath}`);
     } catch (err) {
       console.error(err instanceof Error ? err.message : String(err));
       process.exitCode = 1;

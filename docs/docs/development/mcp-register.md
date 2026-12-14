@@ -8,7 +8,7 @@ sidebar_position: 7
 `appkit mcp register` exists only until Asset Bundles can declare an App-backed MCP Service. When that lands, declare the service in `databricks.yml` and this command will be removed.
 :::
 
-`appkit mcp register` registers an AppKit app (its `/mcp` endpoint) as a Unity Catalog MCP Service, so Unity Gateway serves it at `<workspace host>/ai-gateway/mcp-services/<catalog.schema.name>`. It shells out to the Databricks CLI (`databricks api`) and uses its authentication, so it needs no credentials of its own.
+`appkit mcp register` registers an AppKit app's `/mcp` endpoint as a Unity Catalog MCP Service, so Unity Gateway serves it at `<workspace host>/ai-gateway/mcp-services/<catalog.schema.name>`. It shells out to the Databricks CLI (`databricks api`) and uses its authentication, so it needs no credentials of its own.
 
 ```bash
 npx @databricks/appkit mcp register main.default.my_app --app my-app \
@@ -24,7 +24,11 @@ The command prints the Unity Gateway URL to give MCP clients. A new service is c
 
 ## Requirements
 
-- `CAN_MANAGE` on the app and `CREATE_SERVICE` on the schema.
+- **The app must serve an MCP server at `/mcp`.** AppKit doesn't add one: the app template and the built-in plugins serve no `/mcp` route. Add it to your app yourself, for example a Streamable HTTP endpoint built with the [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) in a custom plugin or route. Without it, the service registers but Unity Gateway has no MCP server to reach.
+- `CAN_MANAGE` on the app, to point a service at it (create and update).
+- To create the service: ownership of the schema, or `CREATE_SERVICE` and `USE_SCHEMA` on it, plus `USE_CATALOG` on the catalog.
+- To update an existing service (re-registering), or to unregister it: ownership of the service or `MANAGE` on it, plus `USE_CATALOG` and `USE_SCHEMA` on its catalog and schema.
+- For `--grant`: ownership of the service or `MANAGE` on it, to give `EXECUTE`, and `CAN_MANAGE` on the app, to give `CAN_USE`.
 - A workspace where the flag `databricks.unitycatalog.aigov.enableMcpAppSource` is on. Otherwise the command fails saying the workspace does not support App sources.
 - Callers need `EXECUTE` on the MCP Service and, today, `CAN_USE` on the app (both given by `--grant`), plus `USE CATALOG` and `USE SCHEMA` on the parent catalog and schema, which `--grant` does not give.
 
@@ -34,4 +38,4 @@ The command prints the Unity Gateway URL to give MCP clients. A new service is c
 npx @databricks/appkit mcp unregister main.default.my_app
 ```
 
-Deletes the MCP Service. The app keeps running, and the `CAN_USE` permissions that `--grant` gave on the app stay: remove them from the app's permissions if those principals should no longer use it.
+Deletes the MCP Service; it needs ownership of the service or `MANAGE` on it (see [Requirements](#requirements)). The app keeps running, and the `CAN_USE` permissions that `--grant` gave on the app stay: remove them from the app's permissions if those principals should no longer use it.
