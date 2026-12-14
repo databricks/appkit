@@ -6,13 +6,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Fake `databricks` CLI: each call is recorded; `respond` decides the outcome.
 const calls: string[][] = [];
-// The arguments exactly as passed to execFile, before the stdin body is recorded into `calls`.
+// The arguments exactly as passed to execFile, before the body file's content is recorded into `calls`.
 const rawCalls: string[][] = [];
 let respond: (args: string[]) => { out?: string; err?: string; code?: string };
 vi.mock("node:child_process", () => ({
   execFile: (_bin: string, args: string[], cb: any) => {
-    calls.push(args);
     rawCalls.push([...args]);
+    // The body arrives as `--json @<file>`; the file is removed after the call, so read it now.
+    const i = args.indexOf("--json") + 1;
+    if (i > 0 && args[i].startsWith("@")) {
+      args = [...args];
+      args[i] = fs.readFileSync(args[i].slice(1), "utf-8");
+    }
+    calls.push(args);
     const r = respond(args);
     if (r.err !== undefined || r.code) {
       cb(
@@ -21,16 +27,6 @@ vi.mock("node:child_process", () => ({
         r.err ?? "",
       );
     } else cb(null, r.out ?? "", "");
-    // The body arrives on stdin (`--json @-`); record it in its place.
-    return {
-      stdin: {
-        on: () => {},
-        end: (data?: string) => {
-          const i = args.indexOf("@-");
-          if (i >= 0) args[i] = data ?? "";
-        },
-      },
-    };
   },
 }));
 
@@ -147,7 +143,7 @@ describe("appkit mcp", () => {
     });
   });
 
-  it("sends a large config over stdin, not as an argument the OS would reject (E2BIG)", async () => {
+  it("sends a large config in a file, not as an argument the OS would reject (E2BIG)", async () => {
     const include_tool_selectors = Array.from({ length: 600 }, (_, i) => ({
       name: `${i}`.padStart(239, "t"),
     }));
@@ -167,13 +163,29 @@ describe("appkit mcp", () => {
           : ok();
     await run("register", FQN, "--app", "my-app");
     const raw = rawCalls.find((c) => c[1] === "patch");
-    expect(raw?.slice(3, 5)).toEqual(["--json", "@-"]);
+    expect(raw?.[3]).toBe("--json");
     for (const c of rawCalls)
       for (const a of c) expect(a.length).toBeLessThan(500);
     expect(body(api("patch")[0]).config.include_tool_selectors).toEqual(
       include_tool_selectors,
     );
     expect(errLog).not.toHaveBeenCalled();
+  });
+
+  it("passes bodies as a private absolute-path file, never `@-` or a cwd-relative path, and removes it", async () => {
+    // Older CLIs read `@-` as a file named "-" in the cwd, which a cloned project could plant.
+    await run("register", FQN, "--app", "my-app", "--grant", "a@x.com");
+    const files = rawCalls
+      .filter((c) => c.includes("--json"))
+      .map((c) => c[c.indexOf("--json") + 1]);
+    expect(files.length).toBe(3);
+    for (const f of files) {
+      expect(f).toMatch(/^@/);
+      const file = f.slice(1);
+      expect(path.isAbsolute(file)).toBe(true);
+      expect(path.basename(path.dirname(file))).toMatch(/^appkit-mcp-/);
+      expect(fs.existsSync(path.dirname(file))).toBe(false);
+    }
   });
 
   it("does not update a service whose current config or etag can't be read", async () => {
