@@ -12,7 +12,7 @@ const logger = createLogger("mcp");
 
 // What a browser MCP client sends; identity headers such as x-forwarded-access-token are never allowed.
 const allowedHeaders =
-  "content-type, accept, authorization, mcp-protocol-version, mcp-session-id, last-event-id";
+  "content-type, accept, authorization, mcp-protocol-version, mcp-session-id, mcp-method, mcp-name, last-event-id";
 
 /** Let a listed cross-origin browser client read the response. */
 function allowListedOrigin(
@@ -30,7 +30,8 @@ function allowListedOrigin(
 function requestOrigin(req: Request): string | undefined {
   const proto =
     req.header("x-forwarded-proto")?.split(",")[0].trim() ?? req.protocol;
-  const host = req.header("x-forwarded-host") ?? req.header("host");
+  const host =
+    req.header("x-forwarded-host")?.split(",")[0].trim() ?? req.header("host");
   try {
     return new URL(`${proto}://${host}`).origin;
   } catch {

@@ -124,7 +124,8 @@ only in scheme is cross-origin, so it gets the CORS headers below. Other, malfor
 cross-origin request gets `Access-Control-Allow-Origin`, and its CORS preflight
 (`OPTIONS`) is answered, including on JSON-RPC errors raised before MCP runs.
 The preflight allows `content-type`, `accept`, `authorization`,
-`mcp-protocol-version`, `mcp-session-id` and `last-event-id`, never the
+`mcp-protocol-version`, `mcp-session-id`, `mcp-method`, `mcp-name` and
+`last-event-id`, never the
 `x-forwarded-*` identity headers. Cookies are not allowed cross-origin, so a
 browser client sends its token in a header.
 

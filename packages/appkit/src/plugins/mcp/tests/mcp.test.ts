@@ -295,6 +295,20 @@ describe("MCP HTTP", () => {
         )
       ).response.status,
     ).toBe(200);
+    // A chain of proxies: the first X-Forwarded-Host is the one the browser saw.
+    expect(
+      (
+        await rpc(
+          "tools/list",
+          {},
+          {
+            origin: "https://public.example",
+            "x-forwarded-host": "public.example, inner.proxy",
+            "x-forwarded-proto": "https",
+          },
+        )
+      ).response.status,
+    ).toBe(200);
     for (const origin of [
       undefined,
       new URL(url).origin,
@@ -333,6 +347,9 @@ describe("MCP HTTP", () => {
     const allowHeaders = preflight.headers.get("access-control-allow-headers");
     expect(allowHeaders).toContain("content-type");
     expect(allowHeaders).toContain("mcp-protocol-version");
+    // Sent by the pinned SDK's modern requests.
+    expect(allowHeaders).toContain("mcp-method");
+    expect(allowHeaders).toContain("mcp-name");
     // Identity headers are never allowed, whatever the preflight asks for.
     expect(allowHeaders).not.toContain("x-forwarded");
     // Same host as the request but another scheme: cross-origin, so a listed one gets CORS.
