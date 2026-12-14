@@ -24,7 +24,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { runInCallerContext } from "../../../context";
 import { ServiceContext } from "../../../context/service-context";
 import { IdentityExpiredError } from "../../../errors";
-import { createMockWorkspaceClient } from "../../../testing";
+import { createMockWorkspaceClient, getMock } from "../../../testing";
 import { useTestCache } from "../../../testing/test-cache";
 import { AnalyticsPlugin, analytics, writeChunk } from "../analytics";
 import type { IAnalyticsConfig } from "../types";
@@ -1879,6 +1879,317 @@ describe("Analytics Plugin", () => {
       expect(mockRes.json).toHaveBeenCalledWith({
         error: "Query not found",
       });
+    });
+  });
+
+  describe("cached results skip SQL warehouse startup", () => {
+    const stoppedMessage =
+      "The configured SQL warehouse is STOPPED and analytics auto-start is disabled";
+
+    function stoppedWarehouse() {
+      let started = false;
+      const client = createMockWorkspaceClient({
+        responses: {
+          "warehouses.getWarehouse": () => ({
+            state: started ? "RUNNING" : "STOPPED",
+          }),
+          "warehouses.startWarehouse": () => {
+            started = true;
+          },
+        },
+      });
+      return {
+        client,
+        start: getMock(client, "warehouses.startWarehouse"),
+        status: getMock(client, "warehouses.getWarehouse"),
+      };
+    }
+
+    async function useWarehouse(
+      client: ReturnType<typeof createMockWorkspaceClient>,
+      lane: "service" | "user",
+    ) {
+      serviceContextMock.restore();
+      serviceContextMock = await mockServiceContext(
+        lane === "user"
+          ? { userDatabricksClient: client }
+          : { serviceDatabricksClient: client },
+      );
+    }
+
+    function route(
+      query: string,
+      isAsUser: boolean,
+      pluginConfig: IAnalyticsConfig = config,
+    ) {
+      const plugin = new AnalyticsPlugin(pluginConfig);
+      (plugin as any).app.getAppQuery = vi.fn().mockResolvedValue({
+        query,
+        isAsUser,
+      });
+      const execute = vi.fn();
+      (plugin as any).SQLClient.executeStatement = execute;
+      const { router, getHandler } = createMockRouter();
+      plugin.injectRoutes(router);
+      return { execute, handler: getHandler("POST", "/query/:query_key") };
+    }
+
+    function request(
+      queryKey: string,
+      format: "JSON_ARRAY" | "ARROW_STREAM",
+      user?: string,
+    ) {
+      return createMockRequest({
+        params: { query_key: queryKey },
+        body: { parameters: {}, format },
+        headers: user
+          ? {
+              "x-forwarded-access-token": `${user}-token`,
+              "x-forwarded-user": user,
+            }
+          : {},
+      });
+    }
+
+    function arrowBytes(
+      res: ReturnType<typeof createMockResponse>,
+    ): number[][] {
+      return (res.write as any).mock.calls
+        .map((call: unknown[]) => call[0])
+        .filter((chunk: unknown) => Buffer.isBuffer(chunk))
+        .map((chunk: Buffer) => Array.from(chunk));
+    }
+
+    async function expectStoppedConfigurationError(run: () => Promise<void>) {
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        await run();
+        const text = errors.mock.calls
+          .map((call) => call.map((part) => String(part)).join(" "))
+          .join("\n");
+        expect(text).toContain(stoppedMessage);
+      } finally {
+        errors.mockRestore();
+      }
+    }
+
+    test("query route: a cached result does not start a STOPPED warehouse", async () => {
+      const warm = route("SELECT * FROM cached_rows", false);
+      warm.execute.mockResolvedValue({
+        result: { data: [{ id: 1, name: "cached" }] },
+      });
+      await warm.handler(
+        request("cached_rows", "JSON_ARRAY"),
+        createMockResponse(),
+      );
+
+      const warehouse = stoppedWarehouse();
+      await useWarehouse(warehouse.client, "service");
+      const cold = route("SELECT * FROM cached_rows", false);
+      cold.execute.mockResolvedValue({
+        result: { data: [{ id: 2, name: "live" }] },
+      });
+      const res = createMockResponse();
+      await cold.handler(request("cached_rows", "JSON_ARRAY"), res);
+
+      expect(warehouse.start).not.toHaveBeenCalled();
+      expect(warehouse.status).not.toHaveBeenCalled();
+      expect(cold.execute).not.toHaveBeenCalled();
+      expect(res.write).toHaveBeenCalledWith("event: result\n");
+      expect(res.write).toHaveBeenCalledWith(
+        expect.stringContaining('"name":"cached"'),
+      );
+      expect(res.write).not.toHaveBeenCalledWith("event: warehouse_status\n");
+    });
+
+    test("query route: a cache miss starts a STOPPED warehouse when auto-start is on", async () => {
+      const warehouse = stoppedWarehouse();
+      await useWarehouse(warehouse.client, "service");
+      const missed = route("SELECT 1", false);
+      missed.execute.mockResolvedValue({ result: { data: [{ id: 1 }] } });
+      const res = createMockResponse();
+      await missed.handler(request("miss", "JSON_ARRAY"), res);
+
+      expect(warehouse.start).toHaveBeenCalledTimes(1);
+      expect(missed.execute).toHaveBeenCalledTimes(1);
+      expect(res.write).toHaveBeenCalledWith("event: result\n");
+    });
+
+    test("query route: a cache miss with auto-start disabled fails with ConfigurationError", async () => {
+      const warehouse = stoppedWarehouse();
+      await useWarehouse(warehouse.client, "service");
+      const missed = route("SELECT 1", false, {
+        ...config,
+        autoStartWarehouse: false,
+      });
+      missed.execute.mockResolvedValue({ result: { data: [{ id: 1 }] } });
+      const res = createMockResponse();
+
+      await expectStoppedConfigurationError(() =>
+        missed.handler(request("miss", "JSON_ARRAY"), res),
+      );
+
+      expect(warehouse.start).not.toHaveBeenCalled();
+      expect(warehouse.status).toHaveBeenCalled();
+      expect(missed.execute).not.toHaveBeenCalled();
+      expect(res.write).toHaveBeenCalledWith("event: error\n");
+      expect(res.write).not.toHaveBeenCalledWith("event: result\n");
+    });
+
+    test("query route: an OBO cache entry is not reused for a different user", async () => {
+      const warm = route("SELECT * FROM mine", true);
+      warm.execute.mockResolvedValue({
+        result: { data: [{ owner: "alice" }] },
+      });
+      await warm.handler(
+        request("mine", "JSON_ARRAY", "alice"),
+        createMockResponse(),
+      );
+
+      const warehouse = stoppedWarehouse();
+      await useWarehouse(warehouse.client, "user");
+      const cold = route("SELECT * FROM mine", true);
+      cold.execute.mockResolvedValue({
+        result: { data: [{ owner: "bob-live" }] },
+      });
+
+      const bobRes = createMockResponse();
+      await cold.handler(request("mine", "JSON_ARRAY", "bob"), bobRes);
+      expect(warehouse.start).toHaveBeenCalledTimes(1);
+      expect(cold.execute).toHaveBeenCalledTimes(1);
+      expect(bobRes.write).toHaveBeenCalledWith(
+        expect.stringContaining('"owner":"bob-live"'),
+      );
+
+      const aliceRes = createMockResponse();
+      await cold.handler(request("mine", "JSON_ARRAY", "alice"), aliceRes);
+      expect(warehouse.start).toHaveBeenCalledTimes(1);
+      expect(cold.execute).toHaveBeenCalledTimes(1);
+      expect(aliceRes.write).toHaveBeenCalledWith(
+        expect.stringContaining('"owner":"alice"'),
+      );
+      expect(aliceRes.write).not.toHaveBeenCalledWith(
+        "event: warehouse_status\n",
+      );
+    });
+
+    test("arrow route: a cached result does not start a STOPPED warehouse", async () => {
+      const warm = route("SELECT * FROM cached_arrow", false);
+      warm.execute.mockResolvedValue({
+        result: {
+          attachment: Buffer.from([1, 2, 3]).toString("base64"),
+          columnNames: ["id"],
+          statement_id: "stmt-cached",
+        },
+      });
+      await warm.handler(
+        request("cached_arrow", "ARROW_STREAM"),
+        createMockResponse(),
+      );
+
+      const warehouse = stoppedWarehouse();
+      await useWarehouse(warehouse.client, "service");
+      const cold = route("SELECT * FROM cached_arrow", false);
+      cold.execute.mockResolvedValue({
+        result: {
+          attachment: Buffer.from([9, 9, 9]).toString("base64"),
+          columnNames: ["id"],
+          statement_id: "stmt-live",
+        },
+      });
+      const res = createMockResponse();
+      await cold.handler(request("cached_arrow", "ARROW_STREAM"), res);
+
+      expect(warehouse.start).not.toHaveBeenCalled();
+      expect(warehouse.status).not.toHaveBeenCalled();
+      expect(cold.execute).not.toHaveBeenCalled();
+      expect(res.setHeader).toHaveBeenCalledWith(
+        "Content-Type",
+        "application/vnd.apache.arrow.stream",
+      );
+      expect(arrowBytes(res)).toEqual([[1, 2, 3]]);
+    });
+
+    test("arrow route: a cache miss starts a STOPPED warehouse when auto-start is on", async () => {
+      const warehouse = stoppedWarehouse();
+      await useWarehouse(warehouse.client, "service");
+      const missed = route("SELECT 1", false);
+      missed.execute.mockResolvedValue({
+        result: {
+          attachment: Buffer.from([4, 5, 6]).toString("base64"),
+          columnNames: ["id"],
+          statement_id: "stmt-miss",
+        },
+      });
+      const res = createMockResponse();
+      await missed.handler(request("arrow_miss", "ARROW_STREAM"), res);
+
+      expect(warehouse.start).toHaveBeenCalledTimes(1);
+      expect(missed.execute).toHaveBeenCalledTimes(1);
+      expect(arrowBytes(res)).toEqual([[4, 5, 6]]);
+    });
+
+    test("arrow route: a cache miss with auto-start disabled fails with ConfigurationError", async () => {
+      const warehouse = stoppedWarehouse();
+      await useWarehouse(warehouse.client, "service");
+      const missed = route("SELECT 1", false, {
+        ...config,
+        autoStartWarehouse: false,
+      });
+      const res = createMockResponse();
+
+      await expectStoppedConfigurationError(() =>
+        missed.handler(request("arrow_miss", "ARROW_STREAM"), res),
+      );
+
+      expect(warehouse.start).not.toHaveBeenCalled();
+      expect(warehouse.status).toHaveBeenCalled();
+      expect(missed.execute).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({ error: "An internal error occurred" }),
+      );
+    });
+
+    test("arrow route: an OBO cache entry is not reused for a different user", async () => {
+      const warm = route("SELECT * FROM mine_arrow", true);
+      warm.execute.mockResolvedValue({
+        result: {
+          attachment: Buffer.from([1, 2, 3]).toString("base64"),
+          columnNames: ["id"],
+          statement_id: "stmt-alice",
+        },
+      });
+      await warm.handler(
+        request("mine_arrow", "ARROW_STREAM", "alice"),
+        createMockResponse(),
+      );
+
+      const warehouse = stoppedWarehouse();
+      await useWarehouse(warehouse.client, "user");
+      const cold = route("SELECT * FROM mine_arrow", true);
+      cold.execute.mockResolvedValue({
+        result: {
+          attachment: Buffer.from([9, 9, 9]).toString("base64"),
+          columnNames: ["id"],
+          statement_id: "stmt-bob",
+        },
+      });
+
+      const bobRes = createMockResponse();
+      await cold.handler(request("mine_arrow", "ARROW_STREAM", "bob"), bobRes);
+      expect(warehouse.start).toHaveBeenCalledTimes(1);
+      expect(cold.execute).toHaveBeenCalledTimes(1);
+      expect(arrowBytes(bobRes)).toEqual([[9, 9, 9]]);
+
+      const aliceRes = createMockResponse();
+      await cold.handler(
+        request("mine_arrow", "ARROW_STREAM", "alice"),
+        aliceRes,
+      );
+      expect(warehouse.start).toHaveBeenCalledTimes(1);
+      expect(cold.execute).toHaveBeenCalledTimes(1);
+      expect(arrowBytes(aliceRes)).toEqual([[1, 2, 3]]);
     });
   });
 
