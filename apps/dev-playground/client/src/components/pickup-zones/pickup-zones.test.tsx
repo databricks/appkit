@@ -12,9 +12,11 @@ const twoZones = [
 // BarChart renders an ECharts canvas: echarts initializes on a canvas
 // context jsdom does not implement. Everything the tests assert lives in
 // the table and the panel's states, so the chart is stubbed out.
+const mockAnalyticsQuery = vi.fn();
 vi.mock("@databricks/appkit-ui/react", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   BarChart: () => <div data-testid="bar-chart" />,
+  useAnalyticsQuery: (...args: unknown[]) => mockAnalyticsQuery(...args),
 }));
 
 const mockToolResult = vi.fn();
@@ -68,8 +70,20 @@ describe("pickup-zones MCP view (thin wrapper)", () => {
 });
 
 describe("pickup-zones page", () => {
+  async function renderPage(result: {
+    data: unknown[] | null;
+    loading: boolean;
+    error: string | null;
+  }) {
+    mockAnalyticsQuery.mockReturnValue(result);
+    const { Route } = await import("../../routes/pickup-zones.route");
+    const Component = Route.options.component;
+    if (!Component) throw new Error("the /pickup-zones route has no component");
+    render(<Component />);
+  }
+
   test("renders the same zones from useAnalyticsQuery", async () => {
-    const useAnalyticsQuery = vi.fn().mockReturnValue({
+    await renderPage({
       data: [
         { pickup_zip: "10001", trip_count: 12, avg_fare: 13.5 },
         { pickup_zip: "10003", trip_count: 8, avg_fare: 9.25 },
@@ -77,14 +91,6 @@ describe("pickup-zones page", () => {
       loading: false,
       error: null,
     });
-    vi.doMock("@databricks/appkit-ui/react", async (importOriginal) => ({
-      ...(await importOriginal<Record<string, unknown>>()),
-      useAnalyticsQuery,
-    }));
-    const { Route } = await import("../../routes/pickup-zones.route");
-    const Component = Route.options.component;
-    if (!Component) throw new Error("the /pickup-zones route has no component");
-    render(<Component />);
 
     const panel = screen.getByRole("region", { name: "Top pickup zones" });
     expect(within(panel).getByText("10001")).toBeTruthy();
@@ -93,6 +99,33 @@ describe("pickup-zones page", () => {
     // No onLimitChange on the page: the limit buttons stay hidden.
     expect(screen.queryByText("Top 25")).toBeNull();
     expect(screen.getByText(/same component as the/i)).toBeTruthy();
+  });
+
+  test("a NULL average fare shows a dash; a NULL zip is skipped", async () => {
+    await renderPage({
+      data: [
+        { pickup_zip: null, trip_count: 99, avg_fare: 10 },
+        { pickup_zip: "10001", trip_count: 12, avg_fare: null },
+      ],
+      loading: false,
+      error: null,
+    });
+
+    const panel = screen.getByRole("region", { name: "Top pickup zones" });
+    expect(within(panel).getByText("10001")).toBeTruthy();
+    expect(within(panel).getByText("—")).toBeTruthy();
+    expect(within(panel).queryByText("99")).toBeNull();
+  });
+
+  test("a failed query shows only the error", async () => {
+    await renderPage({
+      data: null,
+      loading: false,
+      error: "Warehouse unavailable",
+    });
+
+    expect(screen.getByRole("alert").textContent).toBe("Warehouse unavailable");
+    expect(screen.queryByText(/No pickup zones/)).toBeNull();
   });
 });
 

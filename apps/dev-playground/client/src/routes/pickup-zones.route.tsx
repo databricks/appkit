@@ -13,9 +13,9 @@ export const Route = createFileRoute("/pickup-zones")({
 });
 
 interface TopZoneRow {
-  pickup_zip: string;
+  pickup_zip: string | null;
   trip_count: number;
-  avg_fare: number;
+  avg_fare: number | null;
 }
 
 /** Renders the same component as the top_pickup_zones MCP view, fed from
@@ -41,11 +41,12 @@ function PickupZonesRoute() {
     error: string | null;
   };
 
-  const zones: Zone[] = (data ?? []).map((row) => ({
-    zip: row.pickup_zip,
-    trips: row.trip_count,
-    avgFare: row.avg_fare,
-  }));
+  const zones: Zone[] = (data ?? []).flatMap((row) =>
+    // top_pickup_zones skips NULL zips too, so both rank the same zones.
+    row.pickup_zip === null
+      ? []
+      : [{ zip: row.pickup_zip, trips: row.trip_count, avgFare: row.avg_fare }],
+  );
 
   return (
     <div className="flex flex-col gap-4 p-6">
@@ -56,11 +57,10 @@ function PickupZonesRoute() {
           view.
         </p>
       </div>
-      {error && <p role="alert">{error}</p>}
       {loading ? (
         <p role="status">Loading…</p>
       ) : (
-        <PickupZonesPanel zones={zones} limit={10} />
+        <PickupZonesPanel zones={zones} limit={10} error={error ?? undefined} />
       )}
     </div>
   );

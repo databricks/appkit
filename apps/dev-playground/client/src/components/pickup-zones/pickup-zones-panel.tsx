@@ -12,7 +12,8 @@ import {
 export interface Zone {
   zip: string;
   trips: number;
-  avgFare: number;
+  /** null when every fare in the zone is NULL. */
+  avgFare: number | null;
 }
 
 export interface PickupZonesPanelProps {
@@ -93,7 +94,9 @@ export function PickupZonesPanel({
                     {row.original.trips}
                   </TableCell>
                   <TableCell className="text-right font-mono">
-                    ${row.original.avgFare.toFixed(2)}
+                    {row.original.avgFare === null
+                      ? "—"
+                      : `$${row.original.avgFare.toFixed(2)}`}
                   </TableCell>
                 </TableRow>
               ))}
