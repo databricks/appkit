@@ -63,10 +63,12 @@ write, update, destructive, and tools without an `effect` are omitted unless
 named explicitly in `only`. So is a `read` tool whose legacy flags say
 `destructive: true` or `readOnly: false`. Developer tools are included explicitly by key.
 Each tool's schema must describe an object: `z.object(...)`, or a union or
-`allOf`, nested or not, whose every branch resolves to an object. A schema with
-no `type` counts as an object only if it has `properties`. Anything else,
-including `z.any()` or a branch that isn't an object, fails startup with the
-tool's name. Arguments that a tool rejects itself, such as a `tool()` or plugin
+`allOf`, nested or not, whose every branch resolves to an object. Local `$ref`s
+(`#`, `#/$defs/...`, `#/definitions/...`) are followed, so recursive `z.lazy`
+schemas and sub-schemas registered with `.meta({ id })` work. A schema with no
+`type` counts as an object only if it has `properties` or branches. Anything
+else, including `z.any()`, a branch that isn't an object or a `$ref` that can't
+be resolved, fails startup with the tool's name. Arguments that a tool rejects itself, such as a `tool()` or plugin
 tool schema refinement the JSON Schema can't express, return an MCP `isError`
 result with the validation message, and the tool does not run. The tool reports
 the rejection explicitly; ordinary text output is never treated as an error. Any key is a valid

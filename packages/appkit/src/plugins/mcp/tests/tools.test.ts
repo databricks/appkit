@@ -218,6 +218,98 @@ describe("MCP tools", () => {
     ).toEqual(["read"]);
   });
 
+  it("checks real zod schemas, resolving local $ref", () => {
+    const shared = z.object({ id: z.string() }).meta({ id: "McpTestShared" });
+    const selfUnion: z.ZodType = z.lazy(() =>
+      z.union([z.object({ a: z.string() }), selfUnion]),
+    );
+    const tree: z.ZodType = z.lazy(() =>
+      z.union([
+        z.object({ leaf: z.string() }),
+        z.object({ kids: z.array(tree) }),
+      ]),
+    );
+    const expr: z.ZodType = z
+      .lazy(() => z.union([z.object({ lit: z.number() }), expr]))
+      .meta({ id: "McpTestExpr" });
+    const cases: [string, z.ZodType, boolean][] = [
+      ["object", z.object({ a: z.string() }), true],
+      [
+        "union of objects",
+        z.union([z.object({ a: z.string() }), z.object({ b: z.string() })]),
+        true,
+      ],
+      [
+        "discriminated union of objects",
+        z.discriminatedUnion("kind", [
+          z.object({ kind: z.literal("a") }),
+          z.object({ kind: z.literal("b") }),
+        ]),
+        true,
+      ],
+      [
+        "intersection of objects",
+        z.intersection(
+          z.object({ a: z.string() }),
+          z.object({ b: z.string() }),
+        ),
+        true,
+      ],
+      // A branch that refers back to the schema being checked ($ref "#").
+      ["recursive z.lazy union", selfUnion, true],
+      ["recursive z.lazy tree", tree, true],
+      // A root $ref into $defs whose union refers back to itself.
+      ["recursive registered union", expr, true],
+      // zod emits a registered sub-schema used twice as $ref into $defs.
+      ["shared sub-schema", z.object({ left: shared, right: shared }), true],
+      [
+        "union with a $ref branch",
+        z.union([shared, z.object({ b: z.string() })]),
+        true,
+      ],
+      ["string", z.string(), false],
+      ["any", z.any(), false],
+      [
+        "union with a non-object branch",
+        z.union([z.object({ a: z.string() }), z.string()]),
+        false,
+      ],
+      [
+        "union whose $ref branch is not an object",
+        z.union([
+          z.string().meta({ id: "McpTestString" }),
+          z.object({ b: z.string() }),
+        ]),
+        false,
+      ],
+    ];
+    const fake = createTestPluginContext({});
+    for (const [label, schema, accepted] of cases) {
+      const resolve = () =>
+        resolveTools(fake.ctx, () => ({
+          probe: tool({
+            description: label,
+            schema,
+            runAs: "app",
+            execute: () => "ok",
+          }),
+        }));
+      if (accepted) expect(resolve()[0].name, label).toBe("probe");
+      else
+        expect(resolve, label).toThrow(
+          'MCP tool "probe" needs an object input schema',
+        );
+    }
+    // An unresolvable ref is refused too.
+    const refs = createTestPluginContext({ sample: { missing: "" } });
+    const [missing] = refs.providers.get("sample")?.tools ?? [];
+    missing.annotations = { effect: "read" };
+    missing.parameters = { $ref: "#/$defs/Missing", $defs: {} } as never;
+    expect(() =>
+      resolveTools(refs.ctx, (plugins) => plugins.sample.toolkit()),
+    ).toThrow('MCP tool "sample.missing" needs an object input schema');
+  });
+
   it("accepts nested unions of objects and type-less schemas with properties only", () => {
     const fake = createTestPluginContext({
       sample: { nested: "", props: "", bare: "", deep: "" },
