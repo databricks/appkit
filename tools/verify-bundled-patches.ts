@@ -11,10 +11,11 @@
  * each of that copy's dependencies resolves too.
  *
  * When the package pins `@databricks/lakebase` and a sibling `../lakebase/tmp`
- * holds a pack of that version (`pnpm pack:prerelease` builds it), the scratch
- * project overrides `@databricks/lakebase` with it instead of fetching the
- * pinned version from the registry. On failure, the package manager's own
- * output is printed.
+ * exists (`pnpm pack:prerelease` builds it), the scratch project overrides
+ * `@databricks/lakebase` with the one pack of that version there, instead of
+ * fetching the pinned version from the registry; it fails if there is not
+ * exactly one. The source used is logged. On failure, the package manager's
+ * own output is printed.
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -50,27 +51,36 @@ for (const packageDir of packageDirs) {
 
   // The tarball pins the workspace's lakebase version, which the registry may
   // not serve yet right after a lakebase release: install the local pack of
-  // that version (or its -pr. prerelease) instead, as
-  // tools/prepare-template-artifact.ts does.
+  // that version (or its -pr. prerelease) instead. Like
+  // tools/prepare-template-artifact.ts, require exactly one.
   const lakebaseVersion: string | undefined =
     manifest.dependencies?.["@databricks/lakebase"];
-  const lakebasePrefix = `databricks-lakebase-${lakebaseVersion}`;
   const lakebaseDir = path.resolve(packageDir, "../lakebase/tmp");
-  const lakebaseTarball =
-    lakebaseVersion && fs.existsSync(lakebaseDir)
-      ? fs
-          .readdirSync(lakebaseDir)
-          .find(
-            (f) =>
-              f === `${lakebasePrefix}.tgz` ||
-              (f.startsWith(`${lakebasePrefix}-pr.`) && f.endsWith(".tgz")),
-          )
-      : undefined;
-  const overrides = lakebaseTarball
-    ? {
-        "@databricks/lakebase": `file:${path.join(lakebaseDir, lakebaseTarball)}`,
-      }
-    : undefined;
+  let overrides: Record<string, string> | undefined;
+  if (lakebaseVersion && !fs.existsSync(lakebaseDir)) {
+    console.log(
+      `  using registry @databricks/lakebase@${lakebaseVersion} (no ${lakebaseDir})`,
+    );
+  } else if (lakebaseVersion) {
+    const prefix = `databricks-lakebase-${lakebaseVersion}`;
+    const packs = fs
+      .readdirSync(lakebaseDir)
+      .filter(
+        (f) =>
+          f.startsWith(prefix) &&
+          /^(-pr\.[0-9a-f]+)?\.tgz$/.test(f.slice(prefix.length)),
+      )
+      .sort();
+    if (packs.length !== 1) {
+      fail(
+        `expected exactly one ${prefix}[-pr.<sha>].tgz in ${lakebaseDir}, found [${packs.join(", ")}]`,
+      );
+      continue;
+    }
+    const pack = path.join(lakebaseDir, packs[0]);
+    console.log(`  using local @databricks/lakebase: ${pack}`);
+    overrides = { "@databricks/lakebase": `file:${pack}` };
+  }
 
   for (const pm of ["npm", "pnpm"] as const) {
     const scratch = fs.mkdtempSync(path.join(os.tmpdir(), `verify-${pm}-`));

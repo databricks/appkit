@@ -113,6 +113,40 @@ test("passes a successful install that prints more than 1 MiB", () => {
   expect(status).toBe(0);
 });
 
+test.each([
+  {
+    packs: undefined,
+    expected: "using registry @databricks/lakebase@99.0.0",
+  },
+  {
+    packs: ["databricks-lakebase-98.0.0.tgz"],
+    expected: "expected exactly one databricks-lakebase-99.0.0[-pr.<sha>].tgz",
+  },
+  {
+    packs: [
+      "databricks-lakebase-99.0.0.tgz",
+      "databricks-lakebase-99.0.0-pr.abc1234.tgz",
+    ],
+    expected:
+      "found [databricks-lakebase-99.0.0-pr.abc1234.tgz, databricks-lakebase-99.0.0.tgz]",
+  },
+])("picks the lakebase source: $packs", ({ packs, expected }) => {
+  writeTmp("appkit", {
+    "package.json": JSON.stringify({
+      name: "example",
+      dependencies: { "@databricks/lakebase": "99.0.0" },
+      bundledDependencies: ["patched"],
+    }),
+    "example.tgz": "",
+  });
+  if (packs)
+    writeTmp("lakebase", Object.fromEntries(packs.map((f) => [f, ""])));
+  fakePackageManagers("");
+  const { status, output } = runVerifier();
+  expect(status).toBe(1);
+  expect(output).toContain(expected);
+});
+
 test("reports why a package manager could not start", () => {
   fakeAppkit();
   const { status, output } = runVerifier({ PATH: join(scratch, "bin") });
@@ -172,6 +206,9 @@ test(
     );
 
     const { status, output } = runVerifier(offline);
+    expect(output).toContain(
+      `using local @databricks/lakebase: ${join(scratch, "lakebase", "tmp", "databricks-lakebase-99.0.0-pr.abc1234.tgz")}`,
+    );
     expect(output).toContain(
       "✓ npm: patched resolves to the bundled patched copy",
     );
