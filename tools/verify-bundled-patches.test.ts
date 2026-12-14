@@ -3,6 +3,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -15,7 +16,9 @@ const root = resolve(import.meta.dirname, "..");
 
 let scratch: string;
 beforeEach(() => {
-  scratch = mkdtempSync(join(tmpdir(), "verify-bundled-test-"));
+  // npm pack leaves bundled node_modules out when given a symlinked path
+  // (macOS: /var/folders -> /private/var/folders).
+  scratch = realpathSync(mkdtempSync(join(tmpdir(), "verify-bundled-test-")));
   mkdirSync(join(scratch, "bin"));
   mkdirSync(join(scratch, "tmp"));
 });
