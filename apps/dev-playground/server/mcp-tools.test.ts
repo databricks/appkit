@@ -116,6 +116,7 @@ describe("views", () => {
     ["counter", "counter"],
     ["counter_increment", "counter"],
     ["counter_reset", "counter"],
+    ["fail", "counter"],
   ])("%s's declared view exists", (tool, view) => {
     const file = fileURLToPath(
       new URL(`../client/mcp/views/${view}.tsx`, import.meta.url),

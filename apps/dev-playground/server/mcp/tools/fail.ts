@@ -16,6 +16,8 @@ export default tool({
     mode: z.enum(["throw", "bad_output", "string"]).describe("Which failure."),
   }),
   output: failOutput,
+  // Reuses the counter view so its isError branch is visible.
+  view: "counter",
   text: (result) => `Unexpectedly succeeded in mode ${result.mode}.`,
   annotations: { effect: "read" },
   execute: ({ mode }) => {
