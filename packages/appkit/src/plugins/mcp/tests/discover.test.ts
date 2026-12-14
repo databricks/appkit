@@ -121,8 +121,13 @@ describe("loadMcpDir", () => {
     await expect(loadMcpDir(cwd)).rejects.toThrow(message);
   });
 
-  it("serves each tool file by its file name, skipping subfolders", async () => {
+  it("serves each tool file by its file name, skipping subfolders and declarations", async () => {
     write("server/mcp/tools/whoami.ts", toolFile("source"));
+    // Not importable as a tool: importing it would fail setup.
+    write(
+      "server/mcp/tools/whoami.d.ts",
+      "export declare const value: number;\n",
+    );
     write("server/mcp/tools/nested/skip.ts", toolFile("nested"));
     write("server/mcp/tools/notes.md", "not a tool");
     const found = await loadMcpDir(cwd);

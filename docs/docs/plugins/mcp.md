@@ -110,7 +110,8 @@ adds `server/mcp/tools/*.ts` when that folder has `.ts` files; a custom tsdown
 command needs the glob as an entry. Compiled `dist/mcp/tools` or
 `build/mcp/tools` (`.js`, `.mjs`) wins over the `.ts` sources, and a `.ts` file
 that the runtime cannot import fails startup. `mcp.md` is always read from
-source. Tool files load once; restart to pick up changes.
+source. Declaration files (`.d.ts`) are not tools and are skipped. Tool files
+load once; restart to pick up changes.
 
 ## Configure in code
 
