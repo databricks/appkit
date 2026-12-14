@@ -67,6 +67,23 @@ describe("pickup-zones MCP view (thin wrapper)", () => {
     );
     expect(screen.queryByRole("region")).toBeNull();
   });
+
+  test("before the first host result it shows loading, not the empty state", async () => {
+    mockToolResult.mockReturnValue({
+      structuredContent: undefined,
+      isError: false,
+      args: undefined,
+      theme: undefined,
+      callTool: vi.fn(),
+    });
+    const PickupZones = await view();
+    render(<PickupZones />);
+
+    expect(screen.getByRole("status").textContent).toBe(
+      "Loading pickup zones…",
+    );
+    expect(screen.queryByText(/No pickup zones/)).toBeNull();
+  });
 });
 
 describe("pickup-zones page", () => {
