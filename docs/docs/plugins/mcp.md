@@ -377,8 +377,9 @@ The columns come from `config/queries/metadata.generated.json`, which the
 same [type generation](../development/type-generation.md) that writes
 `shared/appkit-types/analytics.d.ts` writes next to the queries. Commit it
 with the generated types. Without it, query tools have no `outputSchema` and
-a warning is logged. Regenerate after changing a query: a stale file can make
-the new results fail the check.
+a warning is logged. Regenerate after changing a query: stale metadata (the
+bundle's SQL fingerprint no longer matches the query file) gives that tool no
+`outputSchema` and a warning.
 
 ### Try it
 

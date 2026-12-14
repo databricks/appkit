@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 
+import { hashSQL } from "../cache";
 import {
   buildQueryMetadataBundle,
   generateQueryTypeDeclarations,
@@ -12,14 +13,30 @@ describe("buildQueryMetadataBundle", () => {
         name: "ok",
         type: "",
         columns: [{ name: "id", type: "BIGINT" }],
+        sqlHash: "abc123",
       },
       { name: "failed", type: "", degraded: true },
       { name: "empty", type: "", degraded: true, columns: [] },
     ]);
     expect(bundle).toEqual({
       version: 1,
-      queries: { ok: { columns: [{ name: "id", type: "BIGINT" }] } },
+      queries: {
+        ok: { columns: [{ name: "id", type: "BIGINT" }], sqlHash: "abc123" },
+      },
     });
+  });
+
+  test("each bundle entry carries the SQL fingerprint it was described from", () => {
+    const sql = "-- @description Top\nSELECT 1";
+    const bundle = buildQueryMetadataBundle([
+      {
+        name: "top",
+        type: "",
+        columns: [{ name: "id", type: "BIGINT" }],
+        sqlHash: hashSQL(sql),
+      },
+    ]);
+    expect(bundle.queries.top.sqlHash).toBe(hashSQL(sql));
   });
 });
 

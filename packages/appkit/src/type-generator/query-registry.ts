@@ -242,11 +242,11 @@ function degradedType(
   queryName: string,
   sql: string,
   sqlHash: string,
-): Pick<QuerySchema, "type" | "degraded" | "columns"> {
+): Pick<QuerySchema, "type" | "degraded" | "columns" | "sqlHash"> {
   const prior = cache.queries[queryName];
   const canReusePrior = prior?.hash === sqlHash && !prior.retry;
   return canReusePrior
-    ? { type: prior.type, columns: prior.columns }
+    ? { type: prior.type, columns: prior.columns, sqlHash }
     : {
         type: generateUnknownResultQuery(sql, queryName),
         degraded: true,
@@ -609,6 +609,7 @@ export async function generateQueriesFromDescribe(
           name: queryName,
           type: cached.type,
           columns: cached.columns,
+          sqlHash: cached.hash,
         },
       });
       logEntries.push({ queryName, status: "HIT" });
@@ -930,7 +931,7 @@ export async function generateQueriesFromDescribe(
         return {
           status: "ok",
           index,
-          schema: { name: queryName, type, columns },
+          schema: { name: queryName, type, columns, sqlHash },
           cacheEntry: { hash: sqlHash, type, retry: false, columns },
         };
       };

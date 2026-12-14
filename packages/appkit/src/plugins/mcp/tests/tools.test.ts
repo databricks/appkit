@@ -20,6 +20,7 @@ import {
 } from "../../../testing/fixtures";
 import { createMockWorkspaceClient } from "../../../testing/mock-workspace-client";
 import { createTestPluginContext } from "../../../testing/test-plugin-context";
+import { hashSQL } from "../../../type-generator/cache";
 import { buildQueryTools } from "../../analytics/query-tools";
 import { checkScopes, mapAnnotations, resolveTools } from "../tools";
 
@@ -684,6 +685,7 @@ describe("MCP tools", () => {
                 { name: "day", type: "DATE" },
                 { name: "tags", type: "ARRAY<STRING>" },
               ],
+              sqlHash: hashSQL("-- @description Wide\nSELECT 1"),
             },
           },
         }),
