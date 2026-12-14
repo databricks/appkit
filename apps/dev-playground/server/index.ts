@@ -15,6 +15,7 @@ import {
 import { agents, aiSearch, database, mcp } from "@databricks/appkit/beta";
 
 import { lakebaseExamples } from "./lakebase-examples-plugin";
+import { mcpCodeConfig } from "./mcp-code";
 import { reconnect } from "./reconnect-plugin";
 import { telemetryExamples } from "./telemetry-example-plugin";
 
@@ -132,11 +133,13 @@ createApp({
     }),
     // Serves server/mcp/ (mcp.md and tools/*.ts) at POST /mcp. In development it
     // also answers ext-apps examples/basic-host (port 8080), for MCP Apps testing.
-    mcp(
-      process.env.NODE_ENV === "development"
-        ? { allowedOrigins: ["http://localhost:8080"] }
-        : {},
-    ),
+    // PLAYGROUND_MCP=code serves the same tools from the mcp({ tools }) form instead.
+    mcp({
+      ...(process.env.PLAYGROUND_MCP === "code" && mcpCodeConfig),
+      ...(process.env.NODE_ENV === "development" && {
+        allowedOrigins: ["http://localhost:8080"],
+      }),
+    }),
   ],
   ...(process.env.APPKIT_E2E_TEST && { client: createMockClient() }),
   async onPluginsReady(appkit) {
