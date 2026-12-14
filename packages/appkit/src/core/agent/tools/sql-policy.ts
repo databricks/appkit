@@ -23,6 +23,9 @@
  * - A `WITH` statement has a top-level `SELECT` and no top-level keyword from
  *   the write/command deny list, outside strings, quoted identifiers and comments.
  * - `WITH a AS (SELECT 1) INSERT INTO t SELECT * FROM a` is rejected.
+ * - SQL containing a backslash, a carriage return or a dollar quote, where
+ *   dialects disagree on where strings and comments end, contains no
+ *   deny-list keyword anywhere in its raw text, except as a function name.
  * - `SELECT 1; DROP TABLE x` is rejected (stacked write detected).
  * - `SELECT 'value; DROP TABLE x'` passes (literal inside a string).
  * - `-- DROP TABLE x\nSELECT 1` passes (comment stripped).
@@ -154,6 +157,24 @@ export function classifyReadOnly(sql: string): SqlReadOnlyResult {
           readOnly: false,
           reason:
             "WITH statement must have balanced parentheses and a top-level SELECT",
+        };
+      }
+    }
+  }
+
+  // Dialects disagree on where a string or comment ends around these (backslash
+  // escapes, `\r` ending a Databricks `--` comment, raw strings, dollar quotes),
+  // so the stripped view above can hide code the warehouse runs. Fail closed:
+  // then no write keyword may appear anywhere in the raw text. A word directly
+  // followed by `(` is a function call; no write statement starts that way.
+  if (/[\\\r]|\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/.test(sql)) {
+    for (const [word] of sql.matchAll(
+      /(?<![A-Za-z0-9_])[A-Za-z_][A-Za-z0-9_]*(?![A-Za-z0-9_]|\s*\()/g,
+    )) {
+      if (WRITE_KEYWORDS.has(word.toUpperCase())) {
+        return {
+          readOnly: false,
+          reason: `SQL with a backslash, carriage return or dollar quote may not contain '${word.toUpperCase()}' anywhere`,
         };
       }
     }
