@@ -387,7 +387,7 @@ renders views locally:
    |---|---|
    | `greet` | `schema` with required and optional described fields, `output` + `text`, the tiny `greeting` view |
    | `counter` / `counter_increment` / `counter_reset` | one view shared by three tools; `visibility: "app"` write tools the view calls with `callTool`; write / destructive / idempotent annotations |
-   | `fail` | every error shape: `throw`, `bad_output`, `string`, and tool()'s invalid-args error |
+   | `fail` | every error shape: `throw`, `bad_output`, `string`, and tool()'s invalid-args error; renders the `counter` view so its `isError` branch is visible |
    | `top_pickup_zones` | a SQL tool with `runAs: "app"`, `output`/`text`, a chart-and-table view |
    | `whoami` | the default `runAs: "user"`, `scopes`, a tool with no `output` |
    | `server/mcp/mcp.md` | full frontmatter: bare, list and object `tools:` syntaxes, `queries`, `allowedOrigins` |
@@ -396,10 +396,11 @@ renders views locally:
    `npm install`, then in `examples/basic-host`:
 
    ```bash
-   SERVERS='["http://localhost:8000/mcp"]' npm start
+   SERVERS='["http://localhost:8001/mcp"]' npm start
    ```
 
-3. Open `http://localhost:8080`, select `top_pickup_zones` and call it.
+3. Open `http://localhost:8080`, select `greet` or `counter` (they need no
+   warehouse) — or `top_pickup_zones` — and call it.
 
 basic-host calls `/mcp` from the browser, so in development the playground
 passes `allowedOrigins: ["http://localhost:8080"]` to `mcp()`. Do the same for
