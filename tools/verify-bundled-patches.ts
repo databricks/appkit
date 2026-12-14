@@ -17,9 +17,9 @@
  * `@databricks/lakebase` with the one pack of that version there, instead of
  * fetching the pinned version from the registry; it fails if there is not
  * exactly one. The source used is logged. On failure, the end of the package
- * manager's own output (kept in a log file, not memory) is printed.
+ * manager's own output is printed: only its last 64 KiB is kept, in memory.
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -37,19 +37,50 @@ if (packageDirs.length === 0) {
 const installTimeoutMs =
   Number(process.env.VERIFY_INSTALL_TIMEOUT_MS) || 10 * 60_000;
 
-/** The last 64 KiB of `file`, where a package manager prints its error. */
-function tail(file: string): string {
-  const size = fs.statSync(file).size;
-  const length = Math.min(size, 64 * 1024);
-  const buffer = Buffer.alloc(length);
-  const fd = fs.openSync(file, "r");
-  try {
-    fs.readSync(fd, buffer, 0, length, size - length);
-  } finally {
-    fs.closeSync(fd);
-  }
-  const omitted = size - length;
-  return `${omitted ? `[${omitted} earlier bytes omitted]\n` : ""}${buffer.toString("utf-8")}`;
+/** Keeps the last 64 KiB of `stream`, where a package manager prints its error. */
+function keepTail(stream: NodeJS.ReadableStream) {
+  let kept = Buffer.alloc(0);
+  let omitted = 0;
+  stream.on("data", (chunk: Buffer) => {
+    kept = Buffer.concat([kept, chunk]);
+    if (kept.length > 64 * 1024) {
+      omitted += kept.length - 64 * 1024;
+      kept = kept.subarray(-64 * 1024);
+    }
+  });
+  return () =>
+    `${omitted ? `[${omitted} earlier bytes omitted]\n` : ""}${kept.toString("utf-8")}`;
+}
+
+/**
+ * Runs `<pm> install --ignore-scripts` in `cwd`, keeping only the tails of its
+ * stdout and stderr, in memory and not on disk, so any amount of output is
+ * fine. Resolves to why it failed (undefined if it did not) and those tails.
+ */
+function install(pm: string, cwd: string) {
+  return new Promise<{ failure?: string; output: string }>((resolve) => {
+    const child = spawn(pm, ["install", "--ignore-scripts"], {
+      cwd,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const stdout = keepTail(child.stdout);
+    const stderr = keepTail(child.stderr);
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill();
+    }, installTimeoutMs);
+    const done = (failure?: string) => {
+      clearTimeout(timer);
+      resolve({ failure, output: stdout() + stderr() });
+    };
+    // A package manager that never started (ENOENT) says why here.
+    child.on("error", (error) => done(error.message));
+    child.on("close", (code, signal) => {
+      if (timedOut) done(`timed out after ${installTimeoutMs} ms`);
+      else done(code === 0 ? undefined : `exit ${code ?? signal}`);
+    });
+  });
 }
 
 let failures = 0;
@@ -125,24 +156,11 @@ for (const packageDir of packageDirs) {
           JSON.stringify({ overrides }),
         );
       }
-      // To a file, not memory: any amount of output can neither be cut off
-      // (maxBuffer) nor exhaust the runner's memory.
-      const logPath = path.join(scratch, `${pm}-install.log`);
-      const log = fs.openSync(logPath, "w");
-      try {
-        execFileSync(pm, ["install", "--ignore-scripts"], {
-          cwd: scratch,
-          stdio: ["ignore", log, log],
-          timeout: installTimeoutMs,
-        });
-      } catch (error) {
-        // CI's only clue: the end of the package manager's output, and the
-        // message's first line for one that never started (ENOENT).
-        const message = (error as Error).message.split("\n", 1)[0];
-        fail(`${pm} install failed (${message}):\n${tail(logPath)}`);
+      const { failure, output } = await install(pm, scratch);
+      if (failure) {
+        // CI's only clue: why it failed and the end of its output.
+        fail(`${pm} install failed (${failure}):\n${output}`);
         continue;
-      } finally {
-        fs.closeSync(log);
       }
       const installedDir = fs.realpathSync(
         path.join(scratch, "node_modules", manifest.name),

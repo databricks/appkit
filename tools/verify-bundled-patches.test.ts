@@ -98,8 +98,25 @@ test("reports only the end of a huge failing install's output", () => {
   expect(status).toBe(1);
   expect(output).toContain("npm error at the end");
   expect(output).toContain("earlier bytes omitted");
-  // Two failures (npm, pnpm), each a bounded tail of the 2 MiB log.
+  // Two failures (npm, pnpm), each a bounded tail of the 2 MiB output.
   expect(output.length).toBeLessThan(200_000);
+});
+
+test("keeps no copy of a noisy install's output on disk", () => {
+  fakeAppkit();
+  // After 2 MiB of output, report the bytes on disk under the verifier's TMPDIR.
+  fakePackageManagers(
+    [
+      "process.stdout.write('x'.repeat(2 * 1024 * 1024));",
+      "const fs = require('node:fs'), path = require('node:path'), t = process.env.TMPDIR;",
+      "const bytes = fs.readdirSync(t, { recursive: true }).map((f) => fs.statSync(path.join(t, f))).filter((s) => s.isFile()).reduce((n, s) => n + s.size, 0);",
+      "process.stderr.write(`bytes on disk: ${bytes}`);",
+    ].join("\n"),
+  );
+  const { status, output } = runVerifier({ TMPDIR: join(scratch, "tmp") });
+  expect(status).toBe(1);
+  const bytes = Number(/bytes on disk: (\d+)/.exec(output)?.[1]);
+  expect(bytes).toBeLessThan(64 * 1024);
 });
 
 test("passes a successful install that prints more than 1 MiB", () => {
@@ -172,7 +189,7 @@ test(
       VERIFY_INSTALL_TIMEOUT_MS: "1000",
     });
     expect(status).toBe(1);
-    expect(output).toContain("npm install failed (spawnSync npm ETIMEDOUT)");
+    expect(output).toContain("npm install failed (timed out after 1000 ms)");
     expect(output).toContain("npm output before the hang");
   },
 );
@@ -181,7 +198,7 @@ test("reports why a package manager could not start", () => {
   fakeAppkit();
   const { status, output } = runVerifier({ PATH: join(scratch, "bin") });
   expect(status).toBe(1);
-  expect(output).toContain("npm install failed (spawnSync npm ENOENT)");
+  expect(output).toContain("npm install failed (spawn npm ENOENT)");
 });
 
 test(
