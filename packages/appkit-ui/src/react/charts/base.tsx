@@ -200,14 +200,21 @@ function pieValueError(normalized: {
   return `yKey "${field}" has negative values (such as ${negative}). A pie shows parts of a whole; use a BarChart for values that can be negative.`;
 }
 
-/** True when a pie has nothing to draw: every value is 0, null or missing. */
-function pieIsEmpty(normalized: {
+/**
+ * Slices a pie draws: the renderer keeps finite values above 0, so zero, null,
+ * missing, negative and non-finite values have none.
+ */
+function countPieSlices(normalized: {
   yFields: string[];
   yDataMap?: Record<string, (string | number | null)[]>;
-}): boolean {
+}): number {
   const field = normalized.yFields[0];
   const values = field ? (normalized.yDataMap?.[field] ?? []) : [];
-  return !values.some((v) => v !== null && Number(v) > 0);
+  let count = 0;
+  for (const v of values) {
+    if (v !== null && Number.isFinite(Number(v)) && Number(v) > 0) count++;
+  }
+  return count;
 }
 
 /**
@@ -746,25 +753,27 @@ export function BaseChart({
               : null),
     [keyError, chartType, isPieChart, isRadarChart, normalized],
   );
+  // Slices that are drawn: zero, null and missing values have none.
+  const pieSliceCount = useMemo(
+    () =>
+      !isPieChart
+        ? 0
+        : "yDataMap" in normalized
+          ? countPieSlices(normalized)
+          : normalized.xData.length,
+    [isPieChart, normalized],
+  );
   // All-zero pies used to draw a full ring of equal "0%" slices, and an
   // all-zero radar a dot.
   const pieEmpty =
     (isPieChart || isRadarChart) &&
     "yDataMap" in normalized &&
-    (isPieChart ? pieIsEmpty(normalized) : allZero(normalized));
+    (isPieChart ? pieSliceCount === 0 : allZero(normalized));
   useEffect(() => {
     if (chartError) {
       console.error(`[appkit-ui] ${chartType} chart: ${chartError}`);
     }
   }, [chartError, chartType]);
-
-  // Slices that are drawn: zero, null and missing values have none.
-  const pieSliceCount =
-    "yDataMap" in normalized && normalized.yFields[0]
-      ? (normalized.yDataMap[normalized.yFields[0]] ?? []).filter(
-          (v) => v !== null && Number(v) > 0,
-        ).length
-      : normalized.xData.length;
 
   // The palette has 8 colors: past 8 series or slices, colors repeat.
   const colorCount =

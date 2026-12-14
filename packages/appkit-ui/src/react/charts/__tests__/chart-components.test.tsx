@@ -399,6 +399,23 @@ describe('colorPalette="sequential" on pies', () => {
       FALLBACK_COLORS_SEQUENTIAL[7],
     ]);
   });
+
+  test("a non-finite value is not a slice", async () => {
+    const rows = [
+      { c: "a", v: Infinity },
+      { c: "b", v: 5 },
+      { c: "c", v: 5 },
+    ];
+    const { container } = render(
+      <PieChart data={rows} xKey="c" yKey="v" colorPalette="sequential" />,
+    );
+    await waitFor(() => expect(chartOption(container)).toBeDefined());
+    const option = chartOption<{ color: string[] }>(container);
+    expect(option?.color).toEqual([
+      FALLBACK_COLORS_SEQUENTIAL[2],
+      FALLBACK_COLORS_SEQUENTIAL[7],
+    ]);
+  });
 });
 
 describe('colorPalette="sequential" on series', () => {
