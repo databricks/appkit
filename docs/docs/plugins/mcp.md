@@ -374,10 +374,24 @@ The MCP Apps repository's
 [basic-host](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/basic-host)
 renders views locally:
 
-1. Run the playground with `pnpm dev` in the AppKit repository. It serves
-   `/mcp` on `http://localhost:8000`. `top_pickup_zones` runs a SQL query, so
-   set `DATABRICKS_HOST` and `DATABRICKS_WAREHOUSE_ID` in
-   `apps/dev-playground/server/.env`.
+1. Run the playground with `pnpm dev` in the AppKit repository. Copy
+   `apps/dev-playground/.env.dist` to `apps/dev-playground/.env`; it serves
+   `/mcp` on `http://localhost:8001` (`DATABRICKS_APP_PORT`). Set
+   `APPKIT_DEV_OBO=false` so tool calls keep the App's identity instead of
+   emulating a signed-in user, and, for `top_pickup_zones`,
+   `DATABRICKS_HOST` and `DATABRICKS_WAREHOUSE_ID`.
+
+   The playground exercises the whole API surface:
+
+   | Example | Shows |
+   |---|---|
+   | `greet` | `schema` with required and optional described fields, `output` + `text`, the tiny `greeting` view |
+   | `counter` / `counter_increment` / `counter_reset` | one view shared by three tools; `visibility: "app"` write tools the view calls with `callTool`; write / destructive / idempotent annotations |
+   | `fail` | every error shape: `throw`, `bad_output`, `string`, and tool()'s invalid-args error |
+   | `top_pickup_zones` | a SQL tool with `runAs: "app"`, `output`/`text`, a chart-and-table view |
+   | `whoami` | the default `runAs: "user"`, `scopes`, a tool with no `output` |
+   | `server/mcp/mcp.md` | full frontmatter: bare, list and object `tools:` syntaxes, `queries`, `allowedOrigins` |
+   | `PLAYGROUND_MCP=code pnpm dev` | the same tools with the code form: `mcp({ name, description, tools })`, `toolkit()`, `queries()` |
 2. Clone [ext-apps](https://github.com/modelcontextprotocol/ext-apps), run
    `npm install`, then in `examples/basic-host`:
 
