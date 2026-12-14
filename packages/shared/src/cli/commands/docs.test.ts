@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
-import { lookUp as lookUpIn, type Section } from "./docs";
+import { componentForPath, lookUp as lookUpIn, type Section } from "./docs";
 
 const SECTIONS: Section[] = ["appkit-ui API reference", "Plugins"].map(
   (name) => ({ name, body: "", collapsed: false }),
@@ -72,6 +72,11 @@ const files: Record<string, string> = {
     `## SelectItem${anchor("SelectItem")}`,
     "",
     "One option",
+  ].join("\n"),
+  "docs/api/appkit-ui/ui/Table.md": [
+    "# Table",
+    "",
+    "Table component for rows and columns",
   ].join("\n"),
   "docs/api/appkit-ui/styling.md": [
     "# Styling",
@@ -201,5 +206,39 @@ describe("appkit docs NAME...", () => {
     expect(lookUp(root, ["DateRangePicker"])).toContain(
       "Not documented. Similar: Calendar",
     );
+  });
+});
+
+describe("appkit docs topics", () => {
+  test("charts lists every chart page with its summary", () => {
+    const answer = lookUpIn(root, ["charts"], SECTIONS);
+    expect(answer?.found).toBe(true);
+    expect(answer?.text).toContain("- BarChart — BarChart component.");
+    expect(answer?.text).toContain("- LineChart — LineChart component.");
+    expect(answer?.text).not.toContain("Calendar");
+    expect(lookUpIn(root, ["chart"], SECTIONS)?.found).toBe(true);
+  });
+
+  test("charts with short names reads those charts", () => {
+    const out = lookUp(root, ["charts", "bar", "line"]) ?? "";
+    expect(out).toContain("=== BarChart");
+    expect(out).toContain("=== LineChart");
+    expect(lookUp(root, ["charts bar"])).toContain("<BarChart data={rows} />");
+  });
+
+  test("an exact API name wins over the topic of the same word", () => {
+    const table = lookUp(root, ["Table"]) ?? "";
+    expect(table).toContain("=== Table (");
+    expect(table).not.toContain("=== Tables");
+    const pair = lookUp(root, ["Table", "BarChart"]) ?? "";
+    expect(pair).toContain("=== Table (");
+    expect(pair).toContain("=== BarChart (");
+  });
+
+  test("a component page path maps to its name", () => {
+    expect(componentForPath("./docs/api/appkit-ui/data/BarChart.md")).toBe(
+      "BarChart",
+    );
+    expect(componentForPath("./docs/plugins/analytics.md")).toBeNull();
   });
 });

@@ -5,16 +5,16 @@ import path from 'node:path';
 
 // https://vite.dev/config/
 export default defineConfig({
-  root: __dirname,
+  root: import.meta.dirname,
   plugins: [
-    react({ babel: { plugins: ['babel-plugin-react-compiler'] } }),
+    react({ compiler: true }),
     tailwindcss(),
   ],
   server: {
     middlewareMode: true,
   },
   build: {
-    outDir: path.resolve(__dirname, './dist'),
+    outDir: path.resolve(import.meta.dirname, './dist'),
     emptyOutDir: true,
     sourcemap: process.env.NODE_ENV === 'development',
   },
@@ -31,7 +31,7 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      '@': path.resolve(__dirname, './src'),
+      '@': path.resolve(import.meta.dirname, './src'),
     },
   },
 });

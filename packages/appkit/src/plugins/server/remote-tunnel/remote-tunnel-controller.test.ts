@@ -20,7 +20,10 @@ const { mockDevHandler, mockAssetHandler, mockManagerInstance } = vi.hoisted(
 );
 
 vi.mock("./remote-tunnel-manager", () => ({
-  RemoteTunnelManager: vi.fn().mockImplementation(() => mockManagerInstance),
+  // Function impl: vitest 4 requires it for mocks called with `new`.
+  RemoteTunnelManager: vi.fn().mockImplementation(function () {
+    return mockManagerInstance;
+  }),
 }));
 
 import { RemoteTunnelController } from "./remote-tunnel-controller";

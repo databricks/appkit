@@ -9,10 +9,23 @@ import { z } from "zod";
 
 import { AppKitMcpClient } from "../../../connectors/mcp/client";
 import { getCallerContext } from "../../../context/execution-context";
+import {
+  defineTool,
+  executeFromRegistry,
+} from "../../../core/agent/tools/define-tool";
 import { tool } from "../../../core/agent/tools/tool";
 import { AuthenticationError } from "../../../errors";
 import { createTestPluginContext } from "../../../testing/test-plugin-context";
 import { McpPlugin } from "../mcp";
+
+// A plugin tool registry whose schema check fails only in zod (the JSON Schema allows odd numbers).
+const reportsRegistry = {
+  count: defineTool({
+    description: "count",
+    schema: z.object({ n: z.number().refine((n) => n % 2 === 0) }),
+    execute: ({ n }) => `even ${n}`,
+  }),
+};
 
 const token = {
   "x-forwarded-access-token": "token",
@@ -33,6 +46,10 @@ describe("MCP HTTP", () => {
       {
         lakebase: {
           query: () => getCallerContext()?.principal.userId ?? "app",
+        },
+        reports: {
+          count: (args: unknown) =>
+            executeFromRegistry(reportsRegistry, "count", args),
         },
       },
       {
@@ -65,7 +82,24 @@ describe("MCP HTTP", () => {
       context: fake.ctx,
       allowedOrigins: ["https://allowed.example"],
       tools: (plugins: any) => ({
-        ...plugins.lakebase.toolkit(),
+        ...plugins.lakebase.toolkit({ runAs: "app" }),
+        ...plugins.reports.toolkit({ only: ["count"], runAs: "app" }),
+        even: tool({
+          description: "even",
+          schema: z.object({ n: z.number().refine((n) => n % 2 === 0) }),
+          runAs: "app",
+          annotations: { effect: "read" },
+          execute: ({ n }) => `even ${n}`,
+        }),
+        // Legitimate output that happens to read like a validation failure.
+        echo: tool({
+          description: "echo",
+          schema: z.object({}),
+          runAs: "app",
+          annotations: { effect: "read" },
+          execute: () =>
+            "Invalid arguments for nothing: this is the tool's real output",
+        }),
         user: tool({
           description: "user",
           schema: z.object({}),
@@ -94,6 +128,21 @@ describe("MCP HTTP", () => {
           execute: () => {
             throw new Error("private detail");
           },
+        }),
+        // Keys that exist on Object.prototype are still valid tool names.
+        constructor: tool({
+          description: "constructor",
+          schema: z.object({}),
+          runAs: "app",
+          annotations: { effect: "read" },
+          execute: () => "built",
+        }),
+        toString: tool({
+          description: "toString",
+          schema: z.object({}),
+          runAs: "app",
+          annotations: { effect: "read" },
+          execute: () => "text",
         }),
       }),
     });
@@ -139,6 +188,13 @@ describe("MCP HTTP", () => {
     const missing = await call("user");
     expect(missing.isError).toBe(true);
     expect(missing.content[0].text).toContain("sql");
+    const noUser = await call("user", {
+      "x-forwarded-access-token": "token",
+    });
+    expect(noUser.isError).toBe(true);
+    expect(noUser.content[0].text).toBe(
+      'Tool "user" received a user token without a user ID (x-forwarded-user).',
+    );
     expect((await call("app")).content[0].text).toBe("app");
   });
   it("sanitizes errors and returns missing scope", async () => {
@@ -149,15 +205,49 @@ describe("MCP HTTP", () => {
     expect(failure.content[0].text).toBe('Tool "failure" failed.');
     expect(log.mock.calls.flat().join(" ")).toContain("private detail");
   });
+  it("returns a tool's own argument rejection as isError, without guessing from text", async () => {
+    const run = async (name: string, args: object) =>
+      (await rpc("tools/call", { name, arguments: args })).body.result;
+    // tool(): the zod refinement fails after the JSON Schema check passed.
+    const developer = await run("even", { n: 3 });
+    expect(developer.isError).toBe(true);
+    expect(developer.content[0].text).toContain(
+      "Invalid arguments for tool: n",
+    );
+    expect(await run("even", { n: 4 })).toEqual({
+      content: [{ type: "text", text: "even 4" }],
+    });
+    // A plugin toolkit tool validated by executeFromRegistry.
+    const plugin = await run("reports.count", { n: 3 });
+    expect(plugin.isError).toBe(true);
+    expect(plugin.content[0].text).toContain("Invalid arguments for count: n");
+    expect((await run("reports.count", { n: 2 })).isError).toBeUndefined();
+    // Text alone never makes a result an error.
+    const echo = await run("echo", {});
+    expect(echo.isError).toBeUndefined();
+    expect(echo.content[0].text).toContain("this is the tool's real output");
+  });
   it("lists names and annotations", async () => {
     const { body } = await rpc("tools/list");
     expect(body.result.tools.map((t: any) => t.name)).toEqual([
       "lakebase.query",
+      "reports.count",
+      "even",
+      "echo",
       "user",
       "app",
       "scope",
       "failure",
+      "constructor",
+      "toString",
     ]);
+    expect((await call("constructor")).content[0].text).toBe("built");
+    expect((await call("toString")).content[0].text).toBe("text");
+    // An unregistered name that exists on Object.prototype is still unknown.
+    expect(
+      (await rpc("tools/call", { name: "hasOwnProperty", arguments: {} })).body
+        .error.code,
+    ).toBe(-32602);
     expect(
       body.result.tools.find((t: any) => t.name === "app").annotations
         .readOnlyHint,
@@ -166,6 +256,15 @@ describe("MCP HTTP", () => {
   it("maps parser and authentication errors", async () => {
     const bad = await fetch(url, { method: "POST", headers, body: "{" });
     expect(bad.status).toBe(400);
+    const allowedBad = await fetch(url, {
+      method: "POST",
+      headers: { ...headers, origin: "https://allowed.example" },
+      body: "{",
+    });
+    expect(allowedBad.status).toBe(400);
+    expect(allowedBad.headers.get("access-control-allow-origin")).toBe(
+      "https://allowed.example",
+    );
     expect(((await bad.json()) as any).error.code).toBe(-32700);
     const large = await fetch(url, {
       method: "POST",
@@ -208,12 +307,8 @@ describe("MCP HTTP", () => {
       expect(
         response.headers.get("access-control-allow-credentials"),
       ).toBeNull();
-      if (origin === "https://allowed.example") {
+      if (origin === "https://allowed.example")
         expect(response.headers.get("vary")).toContain("Origin");
-        expect(response.headers.get("access-control-expose-headers")).toBe(
-          "mcp-session-id, mcp-protocol-version",
-        );
-      }
     }
   });
   it("applies Origin policy and GET/DELETE return 405", async () => {
@@ -241,6 +336,45 @@ describe("MCP HTTP", () => {
       expect((await rpc("tools/list", {}, { origin })).response.status).toBe(
         403,
       );
+    const allowed = "https://allowed.example";
+    expect(
+      (await rpc("tools/list", {}, { origin: allowed })).response.headers.get(
+        "access-control-allow-origin",
+      ),
+    ).toBe(allowed);
+    expect(
+      (
+        await rpc("tools/list", {}, { origin: new URL(url).origin })
+      ).response.headers.get("access-control-allow-origin"),
+    ).toBeNull();
+    const preflight = await fetch(url, {
+      method: "OPTIONS",
+      headers: {
+        origin: allowed,
+        "access-control-request-method": "POST",
+        "access-control-request-headers":
+          "content-type, mcp-protocol-version, x-forwarded-access-token",
+      },
+    });
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get("access-control-allow-origin")).toBe(allowed);
+    expect(preflight.headers.get("access-control-allow-methods")).toBe("POST");
+    const allowHeaders = preflight.headers.get("access-control-allow-headers");
+    expect(allowHeaders).toContain("content-type");
+    expect(allowHeaders).toContain("mcp-protocol-version");
+    // Identity headers are never allowed, whatever the preflight asks for.
+    expect(allowHeaders).not.toContain("x-forwarded");
+    const foreignPreflight = await fetch(url, {
+      method: "OPTIONS",
+      headers: {
+        origin: "https://foreign.example",
+        "access-control-request-method": "POST",
+      },
+    });
+    expect(foreignPreflight.status).toBe(403);
+    expect(
+      foreignPreflight.headers.get("access-control-allow-origin"),
+    ).toBeNull();
     for (const method of ["GET", "DELETE"]) {
       const res = await fetch(url, { method });
       expect(res.status).toBe(405);
@@ -249,29 +383,6 @@ describe("MCP HTTP", () => {
   });
 
   it("answers CORS for allowedOrigins and leaves same-origin alone", async () => {
-    const preflight = await fetch(url, {
-      method: "OPTIONS",
-      headers: {
-        origin: "https://allowed.example",
-        "access-control-request-method": "POST",
-        "access-control-request-headers": "content-type, mcp-session-id",
-      },
-    });
-    expect(preflight.status).toBe(204);
-    expect(preflight.headers.get("access-control-allow-origin")).toBe(
-      "https://allowed.example",
-    );
-    expect(preflight.headers.get("access-control-allow-methods")).toBe(
-      "GET, POST, DELETE",
-    );
-    expect(preflight.headers.get("access-control-allow-headers")).toBe(
-      "content-type, mcp-session-id",
-    );
-    expect(preflight.headers.get("access-control-max-age")).toBe("600");
-    expect(
-      preflight.headers.get("access-control-allow-credentials"),
-    ).toBeNull();
-
     const posted = await rpc(
       "tools/list",
       {},
@@ -282,9 +393,6 @@ describe("MCP HTTP", () => {
       "https://allowed.example",
     );
     expect(posted.response.headers.get("vary")).toContain("Origin");
-    expect(posted.response.headers.get("access-control-expose-headers")).toBe(
-      "mcp-session-id, mcp-protocol-version",
-    );
     expect(
       posted.response.headers.get("access-control-allow-credentials"),
     ).toBeNull();

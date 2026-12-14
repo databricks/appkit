@@ -59,6 +59,7 @@ export class McpPlugin extends Plugin {
       this.config.description ??
       found?.description ??
       process.env.DATABRICKS_APP_NAME;
+    const allowedOrigins = this.config.allowedOrigins ?? found?.allowedOrigins;
     const tools = resolveTools(this.context, build);
     await checkScopes(tools);
     const cwd = process.cwd();
@@ -74,6 +75,10 @@ export class McpPlugin extends Plugin {
         { name, version: packageJson.version, description },
         { instructions: found?.instructions },
       );
+      // shortcut: the SDK keeps tools in a plain {} (private field, pinned 2.4.0), so names such as
+      // "constructor" collide with Object.prototype; a prototype-free registry serves them. Revisit on SDK upgrade.
+      (server as unknown as { _registeredTools: object })._registeredTools =
+        Object.create(null);
       for (const view of views)
         registerAppResource(
           server,
@@ -128,7 +133,6 @@ export class McpPlugin extends Plugin {
     const handler = toNodeHandler(
       createMcpHandler(factory, { legacy: "stateless" }),
     );
-    const allowedOrigins = this.config.allowedOrigins ?? found?.allowedOrigins;
     this.context.addRoute(
       "all",
       "/mcp",

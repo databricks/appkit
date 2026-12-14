@@ -2,13 +2,13 @@ import fs from "node:fs";
 import type { Server as HTTPServer } from "node:http";
 import path from "node:path";
 
-import dotenv from "dotenv";
 import express from "express";
 import getPort, { portNumbers } from "get-port";
 import type { PluginClientConfigs, PluginPhase } from "shared";
 import { camelToKebab } from "shared";
 import type { PluginOption } from "vite";
 
+import { loadDatabaseEnv } from "../../database/local-env";
 import { AppKitError, ServerError } from "../../errors";
 import { httpStatusOf } from "../../errors/http-status";
 import { TelemetryReporter } from "../../internal-telemetry";
@@ -26,7 +26,11 @@ import type { ServerConfig } from "./types";
 import { getRoutes, type PluginEndpoints, printRoutes } from "./utils";
 import { ViteDevServer } from "./vite-dev-server";
 
-dotenv.config({ path: path.resolve(process.cwd(), "./.env") });
+loadDatabaseEnv(
+  process.cwd(),
+  process.env,
+  process.env.NODE_ENV === "development",
+);
 
 const logger = createLogger("server");
 

@@ -15,8 +15,8 @@ The DatabasePlugin (`@databricks/appkit/beta`) provides typed server access to L
 operations. Table declarations alone expose no HTTP endpoint.
 
 This design covers branch ownership, migrations and deployment. [Design 002](./002_DatabaseRouteOperations.md) defines
-the operation contract. The migration implementation in #654–#678 and the operation implementation in #687–#692 are
-separate PR chains; integrating them is required before both flows ship together. The operation stack alone checks
+the operation contract. The migration implementation (#654, #666, #761, #762, #763, #675) and the operation implementation (#687–#692)
+are separate PR chains; integrating them is required before both flows ship together. The operation stack alone checks
 existing tables at startup and never creates or migrates them. This design adds the opt-in migration step before that
 check.
 
@@ -191,10 +191,11 @@ tables to `app`. The check runs whether or not the app migrates. When it finds e
 error says the default moved to `app` and offers `{ schemaName: "public" }`.
 
 The upgrade does not start migrating, because the deploy flag below is off unless the app's `app.yaml` sets it. With
-migrate on start and no `schemaName`, startup refuses before it applies anything when some declared tables exist in
-`public` and none exist in `app`. Otherwise an upgraded app would create empty tables in `app` and serve them.
+migrate on start and no `schemaName`, startup refuses before it applies anything when a declared table exists in
+`public` but not in `app`, even if other tables have already moved. Otherwise an upgraded app would create empty tables in `app` and serve them.
 `appkit db migrate` refuses the same case. Both errors say to set `{ schemaName: "public" }` or move the tables. The
-release notes carry an upgrade section.
+release notes carry an upgrade section. The `database.sql` and `tx.sql` tags preserve the connection's `search_path`;
+qualify app tables in raw queries (for example, `FROM app.notes`).
 
 The operation stack separately replaces the beta AutoCRUD HTTP surface and entity hooks. Applications move those calls
 to named operations, as design 002 describes. No compatibility layer keeps the removed HTTP API.
@@ -225,9 +226,12 @@ uses your dev branch. `--session` and `--dev` switch between them.
 The plugin applies migrations in `setup()`, after the pool opens and before the schema check and `server.start()`. It
 runs only when `APPKIT_DB_MIGRATE_ON_START=true` and the process connects as the app's own service principal. Apps sets
 `DATABRICKS_CLIENT_ID` and `DATABRICKS_CLIENT_SECRET` for the app, and sets `PGUSER` to that client ID for every app
-with a bound database. So the plugin migrates only when `PGUSER` is set and equals `DATABRICKS_CLIENT_ID`. An unset
+with a bound database. So the plugin migrates only when `DATABRICKS_CLIENT_ID` and `DATABRICKS_CLIENT_SECRET` are set
+and `PGUSER` is set and equals `DATABRICKS_CLIENT_ID`. An unset
 `PGUSER` does not qualify, though the pool would then connect with the client ID. When the flag is set and the process
-does not qualify, the plugin logs why and does not migrate. The template's `app.yaml.tmpl` writes the flag for apps that
+does not qualify, the plugin logs why and does not migrate. A process that qualifies also needs `LAKEBASE_ENDPOINT` set
+to the endpoint's full resource name, `projects/<p>/branches/<b>/endpoints/<e>`, because the plugin reads the branch
+from it. When it is unset or has another form, startup fails and names the variable. The template's `app.yaml.tmpl` writes the flag for apps that
 select the plugin, which `apps init` offers only after the reveal. Until then, an app that adds the plugin by hand adds
 the flag to `app.yaml` too. `.env` never carries it.
 
@@ -240,7 +244,8 @@ deploy branch. This gap closes before the reveal.
 
 A deployed app bound to a branch with the exact shape of a dev or session branch, `dev-<user>-<hash6>` or
 `session-<hash6>-<id>`, refuses to start and names the branch. Only a developer migrates those branches. A deploy
-branch named `session-store` does not have that shape, so it migrates.
+branch named `session-store` does not have that shape, so it migrates. The refusal runs inside migrate on start, so it
+covers only a start that migrates. An app without the flag, or a process that does not qualify, starts on such a branch.
 
 Rejected alternatives:
 
@@ -343,11 +348,11 @@ Two limits are different and easy to confuse:
   and its transaction end.
 
 A killed instance is not cancelled for certain either. The migrating session also sets
-`client_connection_check_interval`, which Lakebase allows and sets to 60 seconds server-wide, so Postgres cancels a
-statement whose client went away. That is best effort. Postgres sees a closed connection only when the server's kernel
-reports it, and a host that vanished without closing the socket may not be seen until TCP keepalive gives up. When the
-server rejects the setting, the migrator logs a warning and goes on. Until Postgres notices, the killed instance's
-statement keeps running and holds its locks, the advisory lock included.
+`client_connection_check_interval` to 10 seconds, so Postgres cancels a statement whose client went away. Lakebase
+allows the setting and sets it to 60 seconds server-wide. That is best effort. Postgres sees a closed connection only
+when the server's kernel reports it, and a host that vanished without closing the socket may not be seen until TCP
+keepalive gives up. When the server rejects the setting, the migrator logs a warning and goes on. Until Postgres
+notices, the killed instance's statement keeps running and holds its locks, the advisory lock included.
 
 For a stuck start, the lock-wait log names the holder's pid. `select pg_cancel_backend(<pid>)` cancels its statement.
 `select pg_terminate_backend(<pid>)` ends its session, which releases the advisory lock. A role with the
@@ -368,8 +373,10 @@ and `clean --delete-branch` take none. A second `appkit db` command that needs t
 says who holds it. `init` holds one lock for its whole run, so no other command that takes the lock runs between its
 clean and its migrate. `init --schema none` changes no migration history and takes no lock.
 
-A command killed by a signal leaves the file behind. The next command fails the same way and says whether the
-holder's pid still runs on this machine. AppKit never takes over or deletes a lock it does not hold. Once no
+A command releases the lock when it finishes or exits, and on SIGINT or SIGTERM when nothing else in the process handles
+the signal. When another handler keeps the process running, the command keeps the lock until it exits. A command that
+ends any other way, such as SIGKILL, can leave the file behind. The next command fails the same way, reports the lock as
+stale, and says whether the holder's pid still runs on this machine. AppKit never takes over or deletes a lock it does not hold. Once no
 `appkit db` command runs in the checkout, the developer deletes the file and reruns the command. The template's
 `.gitignore` lists the file.
 
@@ -390,12 +397,14 @@ again under it when an entry is pending and none is stranded:
 | `current` | Every entry recorded with its hash. | Nothing. |
 | `stranded` | An entry older than the last recorded one, not recorded. | Fail. Nothing changes. |
 | `edited` | A recorded entry whose file hash changed, with either line ending. | Fail. The CLI only warns. |
+| `ambiguous` | Entries and rows at one `when` that no exact hash pairs, other than one of each. | Fail. Nothing changes. |
 | `ahead` | A recorded row with no committed entry, for example after a code rollback. | Warn, or fail when an entry is also `pending`. |
 | `partial-baseline` | `0000_baseline` tables exist only in part. | Fail. Nothing changes. |
 
 Committed entries and recorded rows that share a `when` match one to one, exact hashes first. A committed entry left
-with no row is `pending` or `stranded`, never `edited`. So a migration that never ran cannot hide behind an edited
-one with the same timestamp.
+with no row is `pending` or `stranded`, never `edited`. So a migration that never ran cannot hide behind an edited one
+with the same timestamp. One entry and one row left at a `when` are `edited`. Any other remainder is `ambiguous`,
+because the migrator cannot tell which entries ran.
 
 Before it reads the rows, startup checks the journal relation itself. It refuses a `__drizzle_migrations` in the app
 schema that is not an ordinary table. It records only into a journal it trusts, one owned by its own role, by a role it
@@ -516,6 +525,9 @@ is a host of `LAKEBASE_ENDPOINT`.
 drizzle-kit 0.31.10 generates migrations through `drizzle-kit/api`. It is an exact optional peer dependency, loaded
 lazily from the `@databricks/appkit/beta/database-tooling` entry point that the runtime never imports. The
 loader checks the installed version and the `drizzle-orm` it resolves, and prints the install command on a mismatch.
+Before requesting SQL, AppKit checks both sides of the diff. An identifier containing a double quote or an enum label
+containing an apostrophe stops generation without changing migration history. This restriction also applies to a schema
+read by introspection; AppKit does not rename or silently skip these entries.
 
 The stack ships on drizzle-kit 0.31's journal, version 7, as decided in review. drizzle-kit v1's folder format
 removes the journal and its merge conflicts, but moving to it changes the layout of every app's committed migrations.
@@ -538,12 +550,16 @@ U+2028, U+2029, `*/`, backtick and `${`, loaded without running code.
 
 Introspect records its migration as applied only if the branch's last recorded migration is the one just before it,
 checked under the schema's advisory lock. A branch ahead of the checkout would otherwise record DDL it never ran.
+If entries share a timestamp and the recorded hashes cannot identify which ones ran, introspect refuses to record.
 
 Introspect writes only the part of the catalog the builder can express, so `schema.ts` and the baseline are not a full
 copy of the branch. A table needs a single-column primary key and a name AppKit does not reserve. A column needs a
 supported type, and an identity column is written only as the primary key. Generated columns, columns of unsupported
 types and identity columns other than the primary key are left out, and an unsupported default is dropped from its
-column. A foreign key is written with `fk()` only when one column references the primary key or a single-column unique
+column. A serial primary key becomes an identity only when its default uses the sequence owned by that column.
+A shared sequence default is reported and omitted, not replaced by a new sequence. `UNIQUE NULLS NOT DISTINCT` is
+also reported and omitted: ordinary `.unique()` would allow duplicate nulls. A foreign key is written with `fk()`
+only when one column references the primary key or a single-column unique
 key of another table in the same schema. Composite, cross-schema and self-referencing foreign keys, one that would close
 a cycle, and a few other shapes the builder cannot type are left out, and their column stays when it is otherwise
 supported. What introspect leaves out is reported in three ways. A table, column, default, multi-column unique
@@ -560,17 +576,23 @@ Introspect keeps the `.private()` an existing `schema.ts` declares, because the 
 columns from its reads by default. Every other column it writes is public. When `schema.ts` does not load, introspect
 refuses before it reads the branch, because it could not keep the columns the file marks private.
 
+Before it replaces `schema.ts`, introspect copies the old file to `schema.ts.bak`. It writes the backup only when the
+new file differs, so a second run with the same catalog keeps the first backup. With history, introspect refuses to
+write a migration that drops an object the branch still has but `schema.ts` cannot express, such as a skipped column.
+It would record that migration as applied, and the deployed app would run the drop on start. The refusal names each
+object, says why introspect left it out, and says the deployed app would drop it.
+
 ### Flag Strategy
 
 | Flag | Default | Introduced in | Turning it off |
 |---|---|---|---|
 | `APPKIT_DB_MIGRATE_ON_START` (app env) | Off. #675's `template/app.yaml.tmpl` renders `true` for apps that select the plugin, which `apps init` does not offer until the reveal. | #654 | The app never migrates. The startup schema check still runs. |
 | `hidden` in the plugin manifest | `true` | Already on `main` | `apps init` does not offer the plugin. #675 keeps `hidden: true` and leaves the plugin out of `template/appkit.plugins.json`. `beta.ts` exports `database` by hand, because the generated barrel skips hidden plugins. The reveal removes the flag and moves the `database` export into the generated barrel. |
-| `appkit db` hidden from `--help` | Hidden | #666 | Discoverability only. The commands are local tools and change only branches `init` created. #675 keeps it hidden. The reveal shows it. |
+| `appkit db` hidden from `--help` | Hidden | #666 | Discoverability only. The commands are local tools and change only your own dev branch and this checkout's session branch, never the default, a protected or the deploy branch. #675 keeps it hidden. The reveal shows it. |
 
 Not flagged:
 
-- The `app` default (#655). The plugin is beta, which allows API changes in a minor release, and the startup hint
+- The `app` default (#654). The plugin is beta, which allows API changes in a minor release, and the startup hint
   plus the upgrade note cover existing apps.
 - `appkit db check`, `verify` and `introspect` on your own branch. They are read-only or write only local files and
   your own branch.
@@ -597,7 +619,8 @@ scaffold to deploy in six steps:
    committed migrations, so the new branch holds no copied app rows. With `--schema none`, init stops after it writes
    `.env`, and a later plain init still rebuilds.
 3. The developer declares a table in `schema.ts` and runs `appkit db migrate`. It writes `0000_migration.sql`,
-   regenerates `shared/appkit-types/database.d.ts`, and applies the migration to the dev branch.
+   regenerates `shared/appkit-types/database.d.ts` and `database-operations.d.ts`, and applies the migration to the
+   dev branch.
 4. The developer adds authorized operations in `server/database/routes/` and uses them in the UI, as design 002
    describes. Changes to storage still require `appkit db migrate`, and editing an operation never applies DDL.
 5. The developer commits `config/database/`, the operations with their generated contracts, and the UI changes. After
@@ -660,7 +683,9 @@ deploy branch are whatever they were.
   `DATABRICKS_CLIENT_ID`. Local env written by init: `LAKEBASE_PROJECT`, `LAKEBASE_ENDPOINT`,
   `PGHOST`, `PGDATABASE`, `PGUSER`, `PGPORT` when it is unset or not a number, `PGSSLMODE=require` when it is unset,
   `prefer` or `disable`, `APPKIT_DB_SESSION` for a session branch, and `DATABRICKS_CONFIG_PROFILE` or
-  `DATABRICKS_HOST` when `.env` names neither.
+  `DATABRICKS_HOST` when `.env` names neither and that selector was explicitly configured in the input environment.
+  An explicit profile wins over an explicit host. Config-file default authentication stays implicit; init does not
+  persist a profile's resolved host, which would select a different credential chain on the next command.
 - Flags: `appkit db init --dev | --session`, `--ttl <duration>` for session branches,
   `--schema <migrate|introspect|clean|none>` and `-y, --yes`. On an untouched copy, a copy whose rebuild did not
   finish, or a branch this run created with the app schema in it, `--schema` defaults to `clean`, and without
@@ -740,9 +765,14 @@ the `applied`, `adopted`, `edited` and `unknown` (the `ahead` rows) counts, `loc
 - **No driver text leaves the server.** Startup errors carry the SQLSTATE and the migration tag. Clients see
   `Database setup failed`.
 - **`.env`.** Init writes it with mode 0600 through a temporary file and a rename, and refuses a symlink. When `.env`
-  is missing, init writes its own keys and the profile or host it authenticated with. It never copies `.env.example`,
+  is missing, init writes its own keys and any explicitly configured profile or host selector. It leaves config-file
+  default authentication implicit, rather than converting the resolved profile host into explicit host auth or pinning
+  a profile name it did not select. It never copies `.env.example`,
   whose `DATABRICKS_HOST` is a placeholder. It replaces a `PGSSLMODE` of `prefer` or `disable` with `require` and says
   so, because `prefer` does not verify the server's certificate.
+- **`appkit db` connects only with TLS that verifies.** Of the modes the Lakebase pool takes, only `PGSSLMODE=require`
+  verifies the server's certificate, and an unset `PGSSLMODE` means `require`. The CLI refuses `prefer`, `disable` and
+  `allow`, says why, and does not connect.
 - **Session branches are bound to a user.** With the user hash in the name, a copied `.env` fails the guard for
   everyone but its creator.
 
@@ -767,15 +797,18 @@ start and the schema check passes. Keep the expand and contract migration checks
 
 1. **Design.** Land this doc. Done when the Apps, Lakebase and CLI reviewers have answered the open questions marked
    for them.
-2. **Runtime, dark.** Land #654 and #655 with the flag, the per-migration transactions, the reconcile states and the
-   bounded lock. Done when a real-Postgres test suite passes in CI, and the dev-playground deployed with the flag on
-   applies `0000` and then `0001`.
-3. **Commands, hidden.** Land #666 to #674. Done when a developer on the dev-playground runs `init`, `migrate` and
-   `verify` on their own branch, and the deployed app applies the migration.
-4. **Template and docs, hidden.** Land #675, then #678 (`appkit db check`). #675 keeps the plugin `hidden: true` and out
-   of `template/appkit.plugins.json`, and keeps `appkit db` hidden from `appkit --help`. Done when two people on the
-   dev-playground add migrations on parallel git branches, `appkit db check` fails a merge that keeps both, and the
-   documented fix passes.
+2. **Runtime, dark.** Land #654 with the flag, the `app` default, the per-migration transactions, the reconcile states
+   and the bounded lock. Done when a real-Postgres test suite passes in CI, and a throwaway app scaffolded from the
+   template, with the plugin and the flag added by hand, deploys and applies `0000` and then `0001`.
+3. **Commands, hidden.** Land #666, #761, #762 and #763 in that order. They keep `appkit db` hidden from
+   `appkit --help`. Done when two checks pass on a throwaway app scaffolded from the template. A developer runs `init`,
+   `migrate` and `verify` on their own branch, and the deployed app applies the migration. Two people add migrations on
+   parallel git branches, `appkit db check` fails a merge that keeps both, and the documented fix passes.
+4. **Template, hidden.** Land #675. It keeps the plugin `hidden: true` and out of `template/appkit.plugins.json`. Its
+   `process.exit(1)` on a failed start applies to every app the template scaffolds, with or without the plugin, so any
+   app whose startup fails stops instead of serving without its routes. Done when a throwaway app scaffolded from the
+   template with the plugin added by hand follows only its README from `appkit db init` to a deploy that applies the
+   migration.
 5. **Reveal.** A later, separate change offers the plugin in `apps init`, moves the `database` export from `beta.ts`
    into the generated barrel, and shows `appkit db` in `appkit --help`. Until a CLI release runs `appkit db init`, the
    README says to run it once. Done when `apps init` with the plugin, one table and a deploy need no step outside the
@@ -784,58 +817,69 @@ start and the schema check passes. Keep the expand and contract migration checks
 
 ## PR Stack
 
+Six PRs follow this doc, each on the one before. Each is safe to deploy alone. #654 migrates only an app that sets
+`APPKIT_DB_MIGRATE_ON_START`. Its one unflagged change, the `app` default, makes an app whose tables are in `public`
+fail setup with an error that says so, and the upgrade note covers that case. #666, #761, #762 and #763 add local
+commands, hidden from `appkit --help`, that change only your own dev and session branches. Their runtime changes are
+startup errors that name the command to run, and exports the commands use. #675 changes only what a scaffolded app gets
+and the template's smoke test, and `apps init` does not offer the plugin until the reveal.
+
 1. `00-design`: this doc.
-2. [#654](https://github.com/databricks/appkit/pull/654) Migrations on deploy start: the flag, migrating only as the
-   app's own service principal (`PGUSER` set and equal to `DATABRICKS_CLIENT_ID`) with the reason logged otherwise,
-   the refusal of a deployed app bound to a branch shaped like a dev or session branch, one transaction per
-   migration, the reconcile states with fail-closed `stranded` and one-to-one matching within a `when`, a deploy start
-   that refuses an `edited` migration, ignoring line endings, and a diverged history, the journal trust rule, the
-   bounded lock wait, a 5s lock timeout, a warning when `client_connection_check_interval` is rejected, the lock-free
-   read on a current branch, the `-pooler` refusal, the schema owner in the startup error with the two-apps case first
-   and no `ALTER ... OWNER` advice, a log line per run and per applied migration, and a real-Postgres suite.
-3. [#655](https://github.com/databricks/appkit/pull/655) The `app` default schema, with the `public` hint in the
-   startup check, the refusal to create the tables in an implicit `app` when `public` has them, an ownership hint for
-   `public` that does not suggest `ALTER ... OWNER`, and an upgrade note.
-4. [#666](https://github.com/databricks/appkit/pull/666) `appkit db migrate`: the branch resolver, the checkout's
+2. [#654](https://github.com/databricks/appkit/pull/654) Runtime. Migrations on deploy start and the `app` default
+   schema:
+   - The flag, migrating only as the app's own service principal (`PGUSER` set and equal to `DATABRICKS_CLIENT_ID`)
+     with the reason logged otherwise, and the refusal of a deployed app bound to a branch shaped like a dev or session
+     branch.
+   - One transaction per migration, the reconcile states with fail-closed `stranded` and one-to-one matching within a
+     `when`, and a deploy start that refuses an `edited` migration, ignoring line endings, and a diverged history.
+   - The journal trust rule, the bounded lock wait, a 5s lock timeout, a warning when
+     `client_connection_check_interval` is rejected, the lock-free read on a current branch, and the `-pooler`
+     refusal.
+   - The schema owner in the startup error with the two-apps case first, no `ALTER ... OWNER` advice, and the
+     `delete-role --reassign-owned-to` recovery.
+   - The `app` default schema, with the `public` hint in the startup check, the refusal to create the tables in an
+     implicit `app` when `public` has them, an ownership hint for `public` that does not suggest `ALTER ... OWNER`, and
+     an upgrade note.
+   - A log line per run and per applied migration, and a real-Postgres suite that CI runs.
+3. [#666](https://github.com/databricks/appkit/pull/666) The `appkit db` command group, hidden from `appkit --help`,
+   with its logic in `@databricks/appkit/beta/database-tooling`, and `migrate`: the branch resolver, the checkout's
    history lock, the drizzle-kit version check, the warning for statements that break the previous release, a second
-   warning class for statements that may fail on existing rows, and a checked tooling contract.
-   When Postgres rejects the migration the run wrote, migrate removes it, so the next run writes it again.
-5. [#670](https://github.com/databricks/appkit/pull/670) `appkit db introspect`: compare-and-set recording, only on
-   your own branch, the old `schema.ts`'s private columns kept, and catalog tests that run SQL.
-6. [#672](https://github.com/databricks/appkit/pull/672) `appkit db init`, `clean`, `seed`: dev and session branches
-   with no prompts, forked from the branch the default `databricks.yml` target binds or else the project default, an
-   untouched copy rebuilt without its app rows by default, decided from the schema owner and a fork-copy tag in the
-   copied journal, a branch created in the same run rebuilt even when its schema was already yours, the tag written only
-   into a journal the migrator trusts with a warning when it cannot be, `appkit db migrate`, `introspect` and `seed`
-   refusing an untouched or tagged copy, `--schema clean` named after a kept copy, the hand-off of the app schema and
-   its refusal when the copied owner owns objects outside it, the 2BP01 dependency report, the refusal of a bound
-   database the fork lacks, the 5-minute scale to zero, the branch-limit stop that names a project owner when no branch
-   is yours, `--ttl` and `--delete-branch`, atomic `.env` writes with `PGSSLMODE=require`, and the drizzle-kit install
-   for every start except `none`.
-7. [#674](https://github.com/databricks/appkit/pull/674) `appkit db verify`: the local check, including `ahead` rows,
-   and `--deployed` with `-t, --target`. The deployed check reads only the Databricks API. It reads the target with
-   the same `databricks.yml` reader as the deploy guard, and uses the values in `variable-overrides.json` when that
-   file exists. It refuses when the target's `workspace.host` is not the workspace the shell is authenticated against.
-   It checks that the app is bound to the branch and database with `CAN_CONNECT_AND_CREATE`, that its service
-   principal has a role on the branch, and that the app is running. An app with no service principal ID, or a target
-   whose workspace host cannot be resolved, fails the check. It reads the journal in the source snapshot of the
-   app's active deployment, which must list exactly the committed migrations, entry by entry, with the same journal
-   entries and byte-identical SQL. A snapshot without a journal lists none, so verify names each committed migration
-   as missing and says to deploy. A migration the snapshot lists that the checkout does not commit fails the check,
-   and verify says to pull it. Any other failure to read the snapshot fails the check too. The check proves the
-   deployed source, not that the database applied it. One `databricks.yml` reader serves the guard, `init` and
-   `verify`.
-8. [#675](https://github.com/databricks/appkit/pull/675) What the template renders for apps that select the plugin,
+   warning class for statements that may fail on existing rows, and a checked tooling contract. When Postgres rejects
+   the migration the run wrote, migrate removes it, so the next run writes it again.
+4. #761 `introspect`: compare-and-set recording, only on your own branch, the old `schema.ts`'s private columns kept,
+   and catalog tests that run SQL.
+5. #762 `init`, `clean`, `seed`: dev and session branches with no prompts, forked from the branch the default
+   `databricks.yml` target binds or else the project default, an untouched copy rebuilt without its app rows by
+   default, decided from the schema owner and a fork-copy tag in the copied journal, a branch created in the same run
+   rebuilt even when its schema was already yours, the tag written only into a journal the migrator trusts with a
+   warning when it cannot be, `appkit db migrate`, `introspect` and `seed` refusing an untouched or tagged copy,
+   `--schema clean` named after a kept copy, the hand-off of the app schema and its refusal when the copied owner owns
+   objects outside it, the 2BP01 dependency report, the refusal of a bound database the fork lacks, the 5-minute scale
+   to zero, the branch-limit stop that names a project owner when no branch is yours, `--ttl` and `--delete-branch`,
+   atomic `.env` writes with `PGSSLMODE=require`, and the drizzle-kit install for every start except `none`.
+6. #763 `verify`, `check` and the plugin docs:
+   - `verify`: the local check, including `ahead` rows and the warning for a `.env` branch that is not yours, and
+     `--deployed` with `-t, --target`. The deployed check reads only the Databricks API. It reads the target with the
+     same `databricks.yml` reader as the deploy guard, and uses the values in `variable-overrides.json` when that file
+     exists. It refuses when the target's `workspace.host` is not the workspace the shell is authenticated against. It
+     checks that the app is bound to the branch and database with `CAN_CONNECT_AND_CREATE`, that its service principal
+     has a role on the branch, and that the app is running. An app with no service principal ID, or a target whose
+     workspace host cannot be resolved, fails the check. It reads the journal in the source snapshot of the app's
+     active deployment, which must list exactly the committed migrations, entry by entry, with the same journal
+     entries and byte-identical SQL. A snapshot without a journal lists none, so verify names each committed migration
+     as missing and says to deploy. A migration the snapshot lists that the checkout does not commit fails the check,
+     and verify says to pull it. Any other failure to read the snapshot fails the check too. The check proves the
+     deployed source, not that the database applied it. One `databricks.yml` reader serves the guard, `init` and
+     `verify`.
+   - `check`: the offline check of the committed migrations that CI runs, including each entry's `when`, the first
+     snapshot's origin and each snapshot's structure, and recovery advice that keeps hand-written SQL.
+   - The plugin docs for the development flow, with the deploy, failure, backfill and stuck-start runbooks and the CI
+     section.
+7. [#675](https://github.com/databricks/appkit/pull/675) What the template renders for apps that select the plugin,
    which stays hidden: the flag in `app.yaml`, no drizzle-kit in the template, exit 1 on a failed start, a README that
-   works before the CLI release, `verify`'s warning for a `.env` branch that is not yours, the
-   `delete-role --reassign-owned-to` recovery in the owner error, and the docs, with the deploy, failure, backfill and
-   stuck-start runbooks. The manifest keeps `hidden: true`, `beta.ts` exports `database` by hand,
-   `template/appkit.plugins.json` does not list the plugin, and `appkit db` stays hidden from `appkit --help`. The
-   reveal is a later, separate change.
-9. [#678](https://github.com/databricks/appkit/pull/678) `appkit db check`: the offline check of the committed
-   migrations that CI runs, including each entry's `when`, the first snapshot's origin and each snapshot's
-   structure, recovery advice that keeps hand-written SQL, the CI section of the plugin docs, and a CI note in the
-   template README.
+   works before the CLI release with a CI note for `appkit db check`, and the plugin docs' note on what a scaffolded
+   app includes. The manifest keeps `hidden: true`, `beta.ts` exports `database` by hand, `template/appkit.plugins.json`
+   does not list the plugin, and `appkit db` stays hidden from `appkit --help`. The reveal is a later, separate change.
 
 ### Related operation PRs
 

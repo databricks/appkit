@@ -247,13 +247,16 @@ describe("Plugin.asUser proxy", () => {
     } as unknown as CacheManager;
 
     vi.mocked(CacheManager.getInstanceSync).mockReturnValue(mockCache);
-    vi.mocked(AppManager).mockImplementation(
-      () => ({ getAppQuery: vi.fn() }) as unknown as AppManager,
-    );
-    vi.mocked(StreamManager).mockImplementation(
-      () =>
-        ({ stream: vi.fn(), abortAll: vi.fn() }) as unknown as StreamManager,
-    );
+    // Function impls: vitest 4 requires them for mocks called with `new`.
+    vi.mocked(AppManager).mockImplementation(function () {
+      return { getAppQuery: vi.fn() } as unknown as AppManager;
+    });
+    vi.mocked(StreamManager).mockImplementation(function () {
+      return {
+        stream: vi.fn(),
+        abortAll: vi.fn(),
+      } as unknown as StreamManager;
+    });
     vi.mocked(TelemetryManager.getProvider).mockReturnValue(
       mockTelemetry as TelemetryProvider,
     );

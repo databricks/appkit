@@ -5,6 +5,7 @@ import { getWorkspaceClient } from "../../../context/execution-context";
 import type { WorkspaceClient } from "../../../workspace-client";
 import type { FunctionTool } from "./function-tool";
 import { toToolJSONSchema } from "./json-schema";
+import { toolInputError } from "./tool-input-error";
 
 /** Second argument of a {@link ToolConfig.execute}. */
 export interface ToolContext {
@@ -138,7 +139,7 @@ export function tool<
     execute: async (args: Record<string, unknown>) => {
       const parsed = config.schema.safeParse(args);
       if (!parsed.success) {
-        return formatZodError(parsed.error, labelForErrors);
+        return toolInputError(formatZodError(parsed.error, labelForErrors));
       }
       // Lazy, so a tool that never reads `client` runs outside AppKit (unit tests).
       return config.execute(parsed.data as z.infer<S>, {
