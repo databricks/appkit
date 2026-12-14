@@ -85,7 +85,18 @@ export default defineConfig({
         },
       },
       {
-        plugins: [tsconfigPaths()],
+        plugins: [
+          // Each file's `@/` comes from its own tsconfig: the playground
+          // client's for client components, appkit-ui's for its sources.
+          tsconfigPaths({
+            root: __dirname,
+            projects: [
+              "apps/dev-playground/tsconfig.json",
+              "apps/dev-playground/client/tsconfig.app.json",
+              "packages/appkit-ui/tsconfig.json",
+            ],
+          }),
+        ],
         test: {
           name: "dev-playground",
           root: "./apps/dev-playground",
@@ -98,10 +109,10 @@ export default defineConfig({
           exclude: ["**/node_modules/**", "**/dist/**", "tests/**"],
         },
         // The client's own node_modules does not link the workspace UI
-        // package (its vite config aliases it), so mirror that alias here
-        // for client component tests, plus the client's `@/` alias. React is
-        // pinned to the copy appkit-ui resolves: the client ships its own npm
-        // react, and two instances break hooks.
+        // package, so client component tests import it from source: CI runs
+        // unit tests without building packages. React is pinned to the copy
+        // appkit-ui resolves: the client ships its own npm react, and two
+        // instances break hooks.
         resolve: {
           alias: {
             react: path.resolve(
@@ -114,9 +125,8 @@ export default defineConfig({
             ),
             "@databricks/appkit-ui": path.resolve(
               __dirname,
-              "./packages/appkit-ui/dist",
+              "./packages/appkit-ui/src",
             ),
-            "@": path.resolve(__dirname, "./apps/dev-playground/client/src"),
           },
         },
       },
