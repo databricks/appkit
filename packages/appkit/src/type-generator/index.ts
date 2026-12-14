@@ -413,6 +413,7 @@ export async function generateFromEntryPoint(options: {
   let syntaxErrors: QuerySyntaxError[] = [];
   // Deterministic fatal errors only (404/400).
   let fatalErrors: QueryFatalError[] = [];
+  let permissionErrors: QueryFatalError[] = [];
   let queryHadEnvironmentalFailure = false;
   let metricsHadEnvironmentalFailure = false;
   // Track the coarse cause of the environmental failure for the warning message.
@@ -430,6 +431,7 @@ export async function generateFromEntryPoint(options: {
     queryRegistry = result.schemas;
     syntaxErrors = result.syntaxErrors ?? [];
     fatalErrors = result.fatalErrors ?? [];
+    permissionErrors = result.permissionErrors ?? [];
     queryHadEnvironmentalFailure = result.hadEnvironmentalFailure ?? false;
     environmentalCause =
       environmentalCause ?? result.environmentalCause ?? undefined;
@@ -556,11 +558,34 @@ export async function generateFromEntryPoint(options: {
       const warningMessage = determineWarningMessage(
         environmentalCause ?? "unavailable",
         warehouseId,
-        environmentalDetail,
+        environmentalDetail ??
+          (permissionErrors.length > 0
+            ? permissionErrors
+                .map(({ name, message }) => `${name}: ${message}`)
+                .join("; ")
+            : undefined),
         skippedFiles,
       );
       logger.warn(warningMessage);
     } else {
+      if (
+        queryHadEnvironmentalFailure &&
+        !existsSync(outFile) &&
+        permissionErrors.length > 0
+      ) {
+        const count = permissionErrors.length;
+        throw new TypegenFatalError(permissionErrors, warehouseId, {
+          summary: [
+            `The build identity lacks a Unity Catalog grant needed to describe ${count} ${plural(count, "query", "queries")} on warehouse ${pc.bold(warehouseId)}, and there are no committed types to use instead.`,
+            `Not written: ${skippedFiles.join(", ")}.`,
+          ],
+          causes: [
+            "the build runs as the app's service principal, which lacks SELECT, USE SCHEMA or USE CATALOG on a table a query reads (.obo.sql queries read as the viewer at runtime)",
+          ],
+          nextStep:
+            "Grant the build identity the privilege named above, or run 'npx @databricks/appkit generate-types --wait' as a user who can read those tables and commit the generated type files.",
+        });
+      }
       if (environmentalDetail) {
         throw warehouseUnavailableError(
           warehouseId,

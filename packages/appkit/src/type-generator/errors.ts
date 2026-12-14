@@ -186,6 +186,24 @@ export function classifyBlockingFailure(
 const AUTH_ERROR_CODES = new Set(["PERMISSION_DENIED", "UNAUTHENTICATED"]);
 
 /**
+ * True when a statement the warehouse ran came back FAILED for a missing grant
+ * (e.g. no SELECT, USE SCHEMA or USE CATALOG). The API returns these as HTTP
+ * 200 with `errorCode: "BAD_REQUEST"`; the error class is only the message's
+ * leading `[INSUFFICIENT_PERMISSIONS]` / `[PERMISSION_DENIED]`.
+ */
+export function isPermissionDeniedStatement(error?: {
+  errorCode?: string;
+  message?: string;
+}): boolean {
+  return (
+    (error?.errorCode !== undefined && AUTH_ERROR_CODES.has(error.errorCode)) ||
+    /^\s*\[(?:INSUFFICIENT_PERMISSIONS|PERMISSION_DENIED)/.test(
+      error?.message ?? "",
+    )
+  );
+}
+
+/**
  * Extract a Databricks `error_code` (e.g. "PERMISSION_DENIED") from a thrown
  * error. The SDK surfaces it either as a top-level `error_code` field or as a
  * JSON body embedded in the message string, e.g.
