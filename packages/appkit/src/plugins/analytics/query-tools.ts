@@ -9,6 +9,7 @@ import {
   type ToolRegistry,
 } from "../../core/agent/tools/define-tool";
 import { assertReadOnlySql } from "../../core/agent/tools/sql-policy";
+import { toolInputError } from "../../core/agent/tools/tool-input-error";
 import type { QueryToolsOptions } from "../../core/agent/types";
 import { createLogger } from "../../logging/logger";
 import { extractParameters } from "../../utils/sql-parameters";
@@ -144,7 +145,9 @@ export function buildQueryTools(
             else params[key] = sql.string(value as string);
           }
         } catch (error) {
-          return `Invalid arguments for query.${name}: ${field}: ${error instanceof Error ? error.message : String(error)}`;
+          return toolInputError(
+            `Invalid arguments for query.${name}: ${field}: ${error instanceof Error ? error.message : String(error)}`,
+          );
         }
         const rows = await run(name, params, signal, { query, isAsUser: obo });
         // shortcut: rows are capped after fetching; push a row limit to the warehouse for large results.

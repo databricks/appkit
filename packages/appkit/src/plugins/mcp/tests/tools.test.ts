@@ -10,6 +10,7 @@ import {
   runInCallerContext,
 } from "../../../context/execution-context";
 import { buildToolkitEntries } from "../../../core/agent/build-toolkit";
+import { executeFromRegistry } from "../../../core/agent/tools/define-tool";
 import { tool } from "../../../core/agent/tools/tool";
 import { createMockRequest, fakeUserContext } from "../../../testing/fixtures";
 import { createMockWorkspaceClient } from "../../../testing/mock-workspace-client";
@@ -500,6 +501,43 @@ describe("MCP tools", () => {
         {},
         signal,
       );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("reports a query's rejected SQL parameter as isError", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mcp-queries-"));
+    try {
+      writeFileSync(
+        join(dir, "bytes.sql"),
+        "-- @description Bytes\n-- @param data BINARY\nSELECT :data",
+      );
+      const run = vi.fn();
+      const registry = buildQueryTools(dir, undefined, run);
+      const fake = createTestPluginContext({ analytics: {} });
+      const provider = fake.ctx.getToolProviders()[0].provider;
+      Object.assign(provider, {
+        queries: () =>
+          buildToolkitEntries("analytics", registry, { prefix: "" }),
+      });
+      vi.spyOn(provider, "executeAgentTool").mockImplementation(
+        (name, args, signal) =>
+          executeFromRegistry(registry, name, args, signal),
+      );
+      const [bytes] = resolveTools(fake.ctx, (plugins) => ({
+        ...plugins.analytics.queries(),
+      }));
+      const result = await bytes.run(
+        createMockRequest(),
+        { data: "not hex" },
+        new AbortController().signal,
+      );
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toMatch(
+        /^Invalid arguments for query\.bytes: data: /,
+      );
+      expect(run).not.toHaveBeenCalled();
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
