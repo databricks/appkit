@@ -106,7 +106,9 @@ function publish(
   const finalHtml = path.join(appRoot, OUT_DIR, `${name}.html`);
   // A failed copy fails the build: mcp() would otherwise serve an old view.
   fs.mkdirSync(path.dirname(finalHtml), { recursive: true });
-  fs.copyFileSync(builtHtml, finalHtml);
+  const tempHtml = `${finalHtml}.${process.pid}.tmp`;
+  fs.copyFileSync(builtHtml, tempHtml);
+  fs.renameSync(tempHtml, finalHtml);
   if (logger) warnIfOversized(logger, finalHtml);
 }
 
@@ -185,6 +187,7 @@ async function buildView(viteRoot: string, name: string): Promise<Set<string>> {
   // The app's inputs are replaced: this view's entry is the only page built.
   config.build.rollupOptions ??= {};
   config.build.rollupOptions.input = { [name]: entryHtml };
+  config.build.watch = null;
 
   await build({ ...config, configFile: false });
   return files;
@@ -227,22 +230,27 @@ export function appKitMcpViewsPlugin(): Plugin {
           for (const name of pending) {
             if (closed) return;
             pending.delete(name);
-            const files = await buildView(viteRoot, name);
-            filesByView.set(name, files);
-            // The dev server watches only the client folder: also watch the
-            // view's own files outside it (node_modules never changes in dev).
-            server.watcher.add(
-              [...files].filter(
-                (file) =>
-                  !file.startsWith(viteRoot + path.sep) &&
-                  !file.split(path.sep).includes("node_modules"),
-              ),
-            );
+            try {
+              const files = await buildView(viteRoot, name);
+              filesByView.set(name, files);
+              // The dev server watches only the client folder: also watch the
+              // view's own files outside it (node_modules never changes in dev).
+              server.watcher.add(
+                [...files].filter(
+                  (file) =>
+                    !file.startsWith(viteRoot + path.sep) &&
+                    !file.split(path.sep).includes("node_modules"),
+                ),
+              );
+            } catch (error) {
+              const files = filesByView.get(name) ?? new Set<string>();
+              files.add(path.join(viteRoot, VIEWS_DIR, `${name}.tsx`));
+              filesByView.set(name, files);
+              server.config.logger.warn(
+                `[appkit-mcp-views] ${error instanceof Error ? error.message : String(error)}`,
+              );
+            }
           }
-        } catch (error) {
-          server.config.logger.warn(
-            `[appkit-mcp-views] ${error instanceof Error ? error.message : String(error)}`,
-          );
         } finally {
           running = false;
         }
@@ -252,6 +260,11 @@ export function appKitMcpViewsPlugin(): Plugin {
       // list is read once here.
       const views = listViews(viteRoot);
       removeStaleViews(path.dirname(viteRoot), views);
+      for (const name of views)
+        filesByView.set(
+          name,
+          new Set([path.join(viteRoot, VIEWS_DIR, `${name}.tsx`)]),
+        );
       void rebuild(views);
       server.watcher.on("change", (file) => {
         const changed = path.resolve(file);

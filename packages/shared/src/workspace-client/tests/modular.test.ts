@@ -36,28 +36,30 @@ const {
 }));
 
 vi.mock("@databricks/sdk-warehouses/v1", () => ({
-  WarehousesClient: vi.fn().mockImplementation((opts) => {
+  WarehousesClient: vi.fn().mockImplementation(function (opts) {
     ctorOpts.push(opts);
     return { opts };
   }),
 }));
 vi.mock("@databricks/sdk-statementexecution/v1", () => ({
-  StatementExecutionClient: vi.fn().mockImplementation((opts) => ({ opts })),
+  StatementExecutionClient: vi.fn().mockImplementation(function (opts) {
+    return { opts };
+  }),
 }));
 vi.mock("@databricks/sdk-apps/v1", () => ({
-  AppsClient: vi.fn().mockImplementation((opts) => {
+  AppsClient: vi.fn().mockImplementation(function (opts) {
     ctorOpts.push(opts);
     return { opts, getApp: async () => ({}) };
   }),
 }));
 vi.mock("@databricks/sdk-experiments/v1", () => ({
-  ExperimentsClient: vi.fn().mockImplementation((opts) => {
+  ExperimentsClient: vi.fn().mockImplementation(function (opts) {
     ctorOpts.push(opts);
     return { opts, getExperiment: async () => ({}) };
   }),
 }));
 vi.mock("@databricks/sdk-genie/v1", () => ({
-  GenieClient: vi.fn().mockImplementation((opts) => {
+  GenieClient: vi.fn().mockImplementation(function (opts) {
     ctorOpts.push(opts);
     return {
       opts,
@@ -70,37 +72,37 @@ vi.mock("@databricks/sdk-genie/v1", () => ({
   }),
 }));
 vi.mock("@databricks/sdk-modelserving/v1", () => ({
-  ModelServingClient: vi.fn().mockImplementation((opts) => {
+  ModelServingClient: vi.fn().mockImplementation(function (opts) {
     ctorOpts.push(opts);
     return { opts, getInferenceEndpoint: async () => ({}) };
   }),
 }));
 vi.mock("@databricks/sdk-uc-volumes/v1", () => ({
-  VolumesClient: vi.fn().mockImplementation((opts) => {
+  VolumesClient: vi.fn().mockImplementation(function (opts) {
     ctorOpts.push(opts);
     return { opts, getVolume: async () => ({}) };
   }),
 }));
 vi.mock("@databricks/sdk-uc-functions/v1", () => ({
-  FunctionsClient: vi.fn().mockImplementation((opts) => {
+  FunctionsClient: vi.fn().mockImplementation(function (opts) {
     ctorOpts.push(opts);
     return { opts, getFunction: async () => ({}) };
   }),
 }));
 vi.mock("@databricks/sdk-uc-connections/v1", () => ({
-  ConnectionsClient: vi.fn().mockImplementation((opts) => {
+  ConnectionsClient: vi.fn().mockImplementation(function (opts) {
     ctorOpts.push(opts);
     return { opts, getConnection: async () => ({}) };
   }),
 }));
 vi.mock("@databricks/sdk-database/v1", () => ({
-  DatabaseClient: vi.fn().mockImplementation((opts) => {
+  DatabaseClient: vi.fn().mockImplementation(function (opts) {
     ctorOpts.push(opts);
     return { opts, getDatabaseInstance: async () => ({}) };
   }),
 }));
 vi.mock("@databricks/sdk-postgres/v1", () => ({
-  PostgresClient: vi.fn().mockImplementation((opts) => {
+  PostgresClient: vi.fn().mockImplementation(function (opts) {
     ctorOpts.push(opts);
     return { opts, getEndpoint: async () => ({}) };
   }),

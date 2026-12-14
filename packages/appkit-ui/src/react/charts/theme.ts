@@ -231,6 +231,58 @@ export function useChartUITokens(): ChartUITokens {
   return tokens;
 }
 
+const CSS_VAR_PATTERN = /^var\(\s*(--[\w-]+)\s*(?:,\s*(.+?)\s*)?\)$/;
+
+/**
+ * Resolves `var(--name)` and `var(--name, fallback)` colors against the root
+ * element's computed style. ECharts draws on a canvas and can't resolve
+ * `var()`, so an unresolved token draws grey. Other colors pass through.
+ */
+function resolveColors(colors: string[]): string[] {
+  if (typeof window === "undefined") return colors;
+  if (!colors.some((color) => CSS_VAR_PATTERN.test(color.trim()))) {
+    return colors;
+  }
+  const styles = getComputedStyle(document.documentElement);
+  return colors.map((color) => {
+    const match = CSS_VAR_PATTERN.exec(color.trim());
+    if (!match) return color;
+    const value = styles.getPropertyValue(match[1]).trim();
+    return value || match[2] || color;
+  });
+}
+
+/**
+ * Hook that resolves theme tokens in custom `colors` (`var(--chart-cat-1)`)
+ * to concrete colors, again whenever the theme changes.
+ */
+export function useResolvedColors(
+  colors: string[] | undefined,
+): string[] | undefined {
+  const key = colors?.join("|");
+  const [resolved, setResolved] = useState(() =>
+    colors ? resolveColors(colors) : undefined,
+  );
+  const colorsRef = useRef(colors);
+  colorsRef.current = colors;
+
+  // Re-resolve when the colors change by content, not array identity.
+  useEffect(() => {
+    setResolved(
+      colorsRef.current ? resolveColors(colorsRef.current) : undefined,
+    );
+  }, [key]);
+
+  const update = useCallback(() => {
+    setResolved(
+      colorsRef.current ? resolveColors(colorsRef.current) : undefined,
+    );
+  }, []);
+  useThemeChangeEffect(update);
+
+  return resolved;
+}
+
 /**
  * Hook to get all three color palettes at once.
  * Useful when a component needs access to multiple palette types.

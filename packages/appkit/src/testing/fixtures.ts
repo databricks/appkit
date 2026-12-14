@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import type { Span, SpanOptions } from "@opentelemetry/api";
 import type { IAppRouter } from "shared";
-import { afterEach, beforeEach, vi } from "vitest";
+import { afterEach, beforeEach, vi, type Mock } from "vitest";
 
 import { CacheManager } from "../cache";
 import { snapshotCallerContext } from "../context/caller-context";
@@ -233,6 +233,37 @@ export function createMockRequest(overrides: Any = {}) {
   return req;
 }
 
+/** `MockExpressResponse` member: returns the response so calls chain. */
+type ChainedMock<Args extends unknown[]> = Mock<
+  (...args: Args) => MockExpressResponse
+>;
+
+/**
+ * An explicit, published type for the mock response returned by
+ * {@link createMockResponse}: without it the inferred type references vitest's
+ * internal `@vitest/spy` types, which cannot be emitted into the package's
+ * public declarations.
+ */
+export interface MockExpressResponse {
+  /** Flips to true once headers/body have gone out — mirrors Express. */
+  headersSent: boolean;
+  /** True after `end()` was called. */
+  writableEnded: boolean;
+  status: ChainedMock<[code: number]>;
+  json: ChainedMock<[body?: unknown]>;
+  send: ChainedMock<[body?: unknown]>;
+  sendStatus: ChainedMock<[code: number]>;
+  end: ChainedMock<[chunk?: unknown]>;
+  write: ChainedMock<[chunk?: unknown]>;
+  setHeader: ChainedMock<[name: string, value: unknown]>;
+  flushHeaders: ChainedMock<[]>;
+  destroy: ChainedMock<[error?: Error]>;
+  on: ChainedMock<[event: string, handler: (...args: Any[]) => void]>;
+  off: ChainedMock<[event: string, handler: (...args: Any[]) => void]>;
+  /** The SSE body captured so far, as a real `Response`. */
+  sseResponse(): Response;
+}
+
 /**
  * Creates a mock Express response object. `write`/`send`/`setHeader` flip
  * `headersSent`, `end` flips `writableEnded` and fires any `close` listener —
@@ -249,7 +280,7 @@ export function createMockRequest(overrides: Any = {}) {
  * await expectStream(res).toEmit("status", "result");
  * ```
  */
-export function createMockResponse() {
+export function createMockResponse(): MockExpressResponse {
   const eventListeners: Record<string, Array<(...args: Any[]) => void>> = {};
   const chunks: string[] = [];
 
@@ -260,7 +291,7 @@ export function createMockResponse() {
     headersSent: false,
     status: vi.fn().mockReturnThis(),
     json: vi.fn().mockReturnThis(),
-    send: vi.fn(function (this: Any) {
+    send: vi.fn(function (this: Any, _body?: unknown) {
       this.headersSent = true;
       return this;
     }),
@@ -286,7 +317,7 @@ export function createMockResponse() {
       // backpressure (`if (res.write(buf)) …`) then take the no-wait path.
       return this;
     }),
-    setHeader: vi.fn(function (this: Any) {
+    setHeader: vi.fn(function (this: Any, _name: string, _value: unknown) {
       this.headersSent = true;
       return this;
     }),

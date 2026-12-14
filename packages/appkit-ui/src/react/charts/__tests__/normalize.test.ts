@@ -1,4 +1,7 @@
-import { describe, expect, test } from "vitest";
+import { tableFromArrays } from "apache-arrow";
+import { describe, expect, test, vi } from "vitest";
+
+import { initializeTypeIdSets } from "@/js/arrow";
 
 import { normalizeChartData, normalizeHeatmapData } from "../normalize";
 
@@ -279,7 +282,7 @@ describe("normalizeChartData", () => {
       expect(result.yDataMap.value[2]).toBe(200.5);
     });
 
-    test("handles null x-values as empty string", () => {
+    test('labels null x-values "(null)"', () => {
       const data = [
         { name: null, value: 100 },
         { name: "B", value: 200 },
@@ -287,7 +290,7 @@ describe("normalizeChartData", () => {
 
       const result = normalizeChartData(data);
 
-      expect(result.xData[0]).toBe("");
+      expect(result.xData[0]).toBe("(null)");
       expect(result.xData[1]).toBe("B");
     });
 
@@ -333,6 +336,127 @@ describe("normalizeChartData", () => {
 
       expect(result.chartType).toBe("categorical");
       expect(result.xField).toBe("name");
+    });
+  });
+
+  describe("number-like x values by chart type", () => {
+    const codes = [
+      { code: "10", value: 1 },
+      { code: "9", value: 2 },
+      { code: "02", value: 3 },
+    ];
+
+    test.each(["bar", "pie", "donut", "radar"] as const)(
+      "%s keeps string categories as strings, in data order",
+      (chartType) => {
+        const result = normalizeChartData(
+          codes,
+          "code",
+          "value",
+          undefined,
+          chartType,
+        );
+
+        expect(result.xData).toEqual(["10", "9", "02"]);
+        expect(result.yDataMap.value).toEqual([1, 2, 3]);
+      },
+    );
+
+    test("horizontal bar keeps string categories as strings, in data order", () => {
+      const result = normalizeChartData(
+        codes,
+        "code",
+        "value",
+        "horizontal",
+        "bar",
+      );
+
+      expect(result.xData).toEqual(["10", "9", "02"]);
+      expect(result.yDataMap.value).toEqual([1, 2, 3]);
+    });
+
+    test("bar with mixed numbers and strings keeps data order", () => {
+      const data = [
+        { code: 10, value: 1 },
+        { code: "9", value: 2 },
+        { code: "02", value: 3 },
+      ];
+
+      const result = normalizeChartData(
+        data,
+        "code",
+        "value",
+        undefined,
+        "bar",
+      );
+
+      expect(result.xData).toEqual([10, "9", "02"]);
+      expect(result.yDataMap.value).toEqual([1, 2, 3]);
+    });
+
+    test("bar with real numbers on x still sorts ascending", () => {
+      const data = [
+        { code: 10, value: 1 },
+        { code: 9, value: 2 },
+        { code: 2, value: 3 },
+      ];
+
+      const result = normalizeChartData(
+        data,
+        "code",
+        "value",
+        undefined,
+        "bar",
+      );
+
+      expect(result.xData).toEqual([2, 9, 10]);
+      expect(result.yDataMap.value).toEqual([3, 2, 1]);
+    });
+
+    test.each(["line", "area", "scatter"] as const)(
+      "%s still sorts number-like strings numerically",
+      (chartType) => {
+        const result = normalizeChartData(
+          codes,
+          "code",
+          "value",
+          undefined,
+          chartType,
+        );
+
+        expect(result.xData).toEqual([2, 9, 10]);
+        expect(result.yDataMap.value).toEqual([3, 2, 1]);
+        expect(result.rowIndex).toEqual([2, 1, 0]);
+      },
+    );
+
+    test("an explicit category axis keeps numeric-looking labels and source order", () => {
+      const result = normalizeChartData(codes, "code", "value", undefined, {
+        chartType: "line",
+        xType: "category",
+      });
+      expect(result.xData).toEqual(["10", "9", "02"]);
+      expect(result.yDataMap.value).toEqual([1, 2, 3]);
+      expect(result.rowIndex).toEqual([0, 1, 2]);
+    });
+
+    test("bar with an Arrow string column keeps string categories, in data order", async () => {
+      await initializeTypeIdSets();
+      const table = tableFromArrays({
+        code: ["10", "9", "02"],
+        value: Float64Array.from([1, 2, 3]),
+      });
+
+      const result = normalizeChartData(
+        table,
+        "code",
+        "value",
+        undefined,
+        "bar",
+      );
+
+      expect(result.xData).toEqual(["10", "9", "02"]);
+      expect(result.yDataMap.value).toEqual([1, 2, 3]);
     });
   });
 });
@@ -504,5 +628,330 @@ describe("normalizeHeatmapData", () => {
     expect(result.heatmapData).toEqual([[0, 0, 42]]);
     expect(result.min).toBe(42);
     expect(result.max).toBe(42);
+  });
+});
+
+describe("x axis type from the xKey values", () => {
+  test("a measure whose name contains `time` does not make a time axis", () => {
+    const data = [
+      { category: "A", avg_response_time: 12 },
+      { category: "B", avg_response_time: 15 },
+    ];
+    const result = normalizeChartData(data, "category", "avg_response_time");
+    expect(result.chartType).toBe("categorical");
+    expect(result.xAxisType).toBe("category");
+    expect(result.xData).toEqual(["A", "B"]);
+  });
+
+  test.each(["previous_period", "lifetime_value", "update_count"])(
+    "an unused column named %s does not change the axis",
+    (extra) => {
+      const data = [
+        { region: "East", revenue: 10, [extra]: 1 },
+        { region: "West", revenue: 20, [extra]: 2 },
+      ];
+      expect(normalizeChartData(data, "region", "revenue").chartType).toBe(
+        "categorical",
+      );
+    },
+  );
+
+  test("an unused column that holds dates does not change the axis", () => {
+    const data = [
+      { region: "East", revenue: 10, as_of: "2026-01-01" },
+      { region: "West", revenue: 20, as_of: "2026-01-02" },
+    ];
+    const result = normalizeChartData(data, "region", "revenue");
+    expect(result.chartType).toBe("categorical");
+    expect(result.xData).toEqual(["East", "West"]);
+  });
+
+  test("an xKey that holds dates gives a time axis whatever its name", () => {
+    const data = [
+      { bucket: "2026-01-02", n: 2 },
+      { bucket: "2026-01-01", n: 1 },
+    ];
+    const result = normalizeChartData(data, "bucket", "n");
+    expect(result.chartType).toBe("timeseries");
+    expect(result.yDataMap.n).toEqual([1, 2]);
+  });
+
+  test("xType overrides the inferred type", () => {
+    const data = [
+      { day: "2026-01-01", n: 1 },
+      { day: "2026-01-02", n: 2 },
+    ];
+    const result = normalizeChartData(data, "day", "n", undefined, {
+      xType: "category",
+    });
+    expect(result.chartType).toBe("categorical");
+    expect(result.xAxisType).toBe("category");
+    expect(result.xData).toEqual(["2026-01-01", "2026-01-02"]);
+  });
+});
+
+describe("axis type ignores column names and the first row", () => {
+  test.each(["month", "period"])(
+    "YYYY-MM strings under %s are categories",
+    (key) => {
+      const data = [
+        { [key]: "2026-01", n: 1 },
+        { [key]: "2026-02", n: 2 },
+      ];
+      expect(normalizeChartData(data, key, "n").chartType).toBe("categorical");
+    },
+  );
+
+  test.each(["ts", "timestamp"])(
+    "epoch numbers under %s get the same axis",
+    (key) => {
+      const data = [
+        { [key]: 1767225600000, n: 1 },
+        { [key]: 1767312000000, n: 2 },
+      ];
+      expect(normalizeChartData(data, key, "n").chartType).toBe("categorical");
+    },
+  );
+
+  test("a null in the first row keeps a date column on a time axis", () => {
+    const data = [
+      { day: null, n: 0 },
+      { day: "2026-01-01", n: 1 },
+      { day: "2026-01-02", n: 2 },
+    ];
+    expect(normalizeChartData(data, "day", "n").chartType).toBe("timeseries");
+  });
+});
+
+describe("scatter auto-detection", () => {
+  test("uptime_pct is not taken as a date column", () => {
+    const data = [
+      { customer: "a", monthly_spend: 100, uptime_pct: 99.1 },
+      { customer: "b", monthly_spend: 200, uptime_pct: 98.4 },
+    ];
+    const result = normalizeChartData(data);
+    expect(result.chartType).toBe("categorical");
+    expect(result.xField).toBe("customer");
+    expect(result.yFields).toEqual(["monthly_spend", "uptime_pct"]);
+  });
+});
+
+describe("one key given", () => {
+  const data = [
+    { monthly_spend: 100, uptime_pct: 99.1 },
+    { monthly_spend: 200, uptime_pct: 98.4 },
+  ];
+
+  test("xKey alone: y is another column", () => {
+    const result = normalizeChartData(data, "uptime_pct");
+    expect(result.xField).toBe("uptime_pct");
+    expect(result.yFields).toEqual(["monthly_spend"]);
+  });
+
+  test("yKey alone: x is another column", () => {
+    const result = normalizeChartData(data, undefined, "monthly_spend");
+    expect(result.yFields).toEqual(["monthly_spend"]);
+    expect(result.xField).toBe("uptime_pct");
+  });
+});
+
+describe("missing measures", () => {
+  const data = [
+    { day: "2026-01-01", n: 1 },
+    { day: "2026-01-02", n: null },
+    { day: "2026-01-03" },
+    { day: "2026-01-04", n: "" },
+    { day: "2026-01-05", n: 5 },
+  ];
+
+  test("without v3, missing measures stay 0", () => {
+    expect(normalizeChartData(data, "day", "n").yDataMap.n).toEqual([
+      1, 0, 0, 0, 5,
+    ]);
+  });
+
+  test("keepNulls exposes gaps without changing the legacy zero-filled map", () => {
+    const result = normalizeChartData(data, "day", "n", undefined, {
+      keepNulls: true,
+    });
+    expect(result.yDataMap.n).toEqual([1, 0, 0, 0, 5]);
+    expect(result.yDataMapWithNulls?.n).toEqual([1, null, null, null, 5]);
+  });
+
+  test("Arrow keepNulls exposes gaps and preserves legacy values", async () => {
+    const { tableFromArrays } = await import("apache-arrow");
+    const table = tableFromArrays({ label: ["a", "b"], value: [1, null] });
+    const result = normalizeChartData(table, "label", "value", undefined, {
+      keepNulls: true,
+    });
+    expect(result.yDataMap.value).toEqual([1, 0]);
+    expect(result.yDataMapWithNulls?.value).toEqual([1, null]);
+  });
+
+  test("heatmap: a missing value is an empty cell with keepNulls", () => {
+    const rows = [
+      { x: "a", y: "r", v: 2 },
+      { x: "b", y: "r", v: null },
+      { x: "c", y: "r", v: 8 },
+    ];
+    const legacy = normalizeHeatmapData(rows, "x", "y", "v");
+    expect(legacy.heatmapData).toEqual([
+      [0, 0, 2],
+      [1, 0, 0],
+      [2, 0, 8],
+    ]);
+    const v3 = normalizeHeatmapData(rows, "x", "y", "v", { keepNulls: true });
+    expect(v3.heatmapData).toEqual([
+      [0, 0, 2],
+      [2, 0, 8],
+    ]);
+    expect(v3.min).toBe(2);
+    expect(v3.xData).toEqual(["a", "b", "c"]);
+  });
+});
+
+describe("heatmap non-numeric values", () => {
+  test("text and booleans are empty cells with a warning, not 0", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const rows = [
+      { x: "a", y: "r", v: 10 },
+      { x: "b", y: "r", v: "high" },
+      { x: "c", y: "r", v: true },
+      { x: "d", y: "r", v: "1,234.5" },
+      { x: "e", y: "r", v: 20 },
+    ];
+    const result = normalizeHeatmapData(rows, "x", "y", "v");
+    expect(result.heatmapData).toEqual([
+      [0, 0, 10],
+      [4, 0, 20],
+    ]);
+    expect(result.min).toBe(10);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][0])).toContain("3 value(s)");
+    warn.mockRestore();
+  });
+});
+
+describe("category values without a chart type override", () => {
+  test("numeric-looking strings keep their text and row order", () => {
+    const n = normalizeChartData(
+      [
+        { code: "007", v: 7 },
+        { code: "010", v: 10 },
+        { code: "003", v: 3 },
+      ],
+      "code",
+      "v",
+    );
+    expect(n.xData).toEqual(["007", "010", "003"]);
+    expect(n.yDataMap.v).toEqual([7, 10, 3]);
+  });
+
+  test("numeric years keep the row order, with or without an Other row", () => {
+    expect(
+      normalizeChartData(
+        [
+          { year: 2024, v: 1 },
+          { year: 2022, v: 2 },
+        ],
+        "year",
+        "v",
+      ).xData,
+    ).toEqual([2024, 2022]);
+    expect(
+      normalizeChartData(
+        [
+          { year: 2024, v: 1 },
+          { year: 2022, v: 2 },
+          { year: "Other", v: 3 },
+        ],
+        "year",
+        "v",
+      ).xData,
+    ).toEqual([2024, 2022, "Other"]);
+  });
+
+  test("xType value still sorts a numeric axis", () => {
+    expect(
+      normalizeChartData(
+        [
+          { x: 3, v: 1 },
+          { x: 1, v: 2 },
+        ],
+        "x",
+        "v",
+        undefined,
+        { xType: "value" },
+      ).xData,
+    ).toEqual([1, 3]);
+  });
+
+  test("dates as category names stay text with xType category (pie, radar)", () => {
+    expect(
+      normalizeChartData(
+        [
+          { month: "2026-01-01", v: 1 },
+          { month: "2026-02-01", v: 2 },
+        ],
+        "month",
+        "v",
+        undefined,
+        { xType: "category" },
+      ).xData,
+    ).toEqual(["2026-01-01", "2026-02-01"]);
+  });
+});
+
+describe("seriesKey pivots long rows", () => {
+  const rows = [
+    { day: "2026-01-01", region: "east", revenue: 1 },
+    { day: "2026-01-01", region: "west", revenue: 2 },
+    { day: "2026-01-02", region: "east", revenue: 3 },
+    { day: "2026-01-02", region: "west", revenue: 4 },
+    { day: "2026-01-03", region: "east", revenue: 5 },
+  ];
+
+  test("one series per distinct seriesKey value", () => {
+    const n = normalizeChartData(rows, "day", "revenue", undefined, {
+      seriesKey: "region",
+    });
+    expect(n.chartType).toBe("timeseries");
+    expect(n.xData).toHaveLength(3);
+    expect(n.yFields).toEqual(["east", "west"]);
+    expect(n.yDataMap.east).toEqual([1, 3, 5]);
+    expect(n.yDataMap.west).toEqual([2, 4, 0]);
+  });
+
+  test("a missing combination is a gap with keepNulls", () => {
+    const n = normalizeChartData(rows, "day", "revenue", undefined, {
+      seriesKey: "region",
+      keepNulls: true,
+    });
+    expect(n.yDataMap.west).toEqual([2, 4, 0]);
+    expect(n.yDataMapWithNulls?.west).toEqual([2, 4, null]);
+  });
+
+  test("keys are auto-detected without the series column", () => {
+    const n = normalizeChartData(rows, undefined, undefined, undefined, {
+      seriesKey: "region",
+    });
+    expect(n.xField).toBe("day");
+    expect(n.yFields).toEqual(["east", "west"]);
+  });
+
+  test("a series named like the x column does not overwrite the x values", () => {
+    const n = normalizeChartData(
+      [
+        { region: "north", kind: "region", revenue: 1 },
+        { region: "south", kind: "region", revenue: 3 },
+      ],
+      "region",
+      "revenue",
+      undefined,
+      { seriesKey: "kind" },
+    );
+    expect(n.xField).toBe("region");
+    expect(n.xData).toEqual(["north", "south"]);
+    expect(n.yDataMap.region).toEqual([1, 3]);
   });
 });

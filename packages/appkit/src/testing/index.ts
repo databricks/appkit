@@ -67,6 +67,7 @@ export {
   createMockRouter,
   createMockTelemetry,
   createSuccessfulSQLResponse,
+  type MockExpressResponse,
   mockServiceContext,
   type OboOption,
   resetTestCache,

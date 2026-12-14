@@ -2,7 +2,7 @@
 // Shared Constants for Chart Components
 // ============================================================================
 
-import type { ChartUITokens } from "./types";
+import type { ChartDefaults, ChartUITokens } from "./types";
 
 // Re-export field patterns from shared constants
 export {
@@ -126,15 +126,36 @@ export const FALLBACK_UI_TOKENS: ChartUITokens = {
 /** Smallest height a chart takes when it fills its parent (no `height` prop). */
 export const CHART_MIN_HEIGHT = 160;
 
+/** With `defaults="v3"`: the height a chart takes when its parent has none. */
+const CHART_V3_MIN_HEIGHT = 300;
+
 /**
- * A chart's box: exactly `height` pixels, or its parent's height, at least
- * {@link CHART_MIN_HEIGHT} when that comes from its content.
+ * Matches a Tailwind height utility in a className (`h-[400px]`, `md:h-96`,
+ * `size-80`), but not `min-h-*` or `max-h-*`.
  */
-export function chartSizeStyle(height?: number): {
-  height: number | string;
+const CLASS_HEIGHT_PATTERN = /(?:^|\s)(?:[\w-]+:)*!?(?:h|size)-\S/;
+
+/**
+ * A chart's box: exactly `height` pixels; no inline height when `className`
+ * sets one (so `h-[400px]` takes effect); otherwise its parent's height, at
+ * least {@link CHART_MIN_HEIGHT} (300 px with `defaults="v3"`) when that
+ * comes from its content.
+ */
+export function chartSizeStyle(
+  height?: number,
+  opts: { className?: string; defaults?: ChartDefaults } = {},
+): {
+  height?: number | string;
   minHeight?: number;
 } {
-  return height !== undefined
-    ? { height }
-    : { height: "100%", minHeight: CHART_MIN_HEIGHT };
+  if (height !== undefined) return { height };
+  const minHeight =
+    opts.defaults === "v3" ? CHART_V3_MIN_HEIGHT : CHART_MIN_HEIGHT;
+  // A height class (h-full, md:h-96, h-[400px]) sets the box, and an inline
+  // 100% would beat a breakpoint class, so no inline height. The minimum still
+  // applies, so a class that depends on a parent with no height cannot collapse.
+  if (opts.className && CLASS_HEIGHT_PATTERN.test(opts.className)) {
+    return { minHeight };
+  }
+  return { height: "100%", minHeight };
 }

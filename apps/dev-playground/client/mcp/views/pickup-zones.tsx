@@ -15,13 +15,16 @@ interface ZonesResult {
 export default function PickupZones() {
   const {
     structuredContent,
+    args,
     isError: hostError,
     callTool,
   } = useToolResult<ZonesResult>();
   const [fetched, setFetched] = useState<ZonesResult>();
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
-  const [limit, setLimit] = useState<number>(10);
+  const [selectedLimit, setSelectedLimit] = useState<number>();
+  const limit =
+    selectedLimit ?? (typeof args?.limit === "number" ? args.limit : 10);
 
   // An app-initiated callTool() does not come back through the host's
   // tool-result event, so its result is kept in state.
@@ -38,7 +41,7 @@ export default function PickupZones() {
         );
         return;
       }
-      setLimit(next);
+      setSelectedLimit(next);
       setFetched(
         (result.structuredContent as ZonesResult | undefined) ?? { zones: [] },
       );

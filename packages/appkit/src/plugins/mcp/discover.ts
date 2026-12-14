@@ -106,8 +106,8 @@ export async function loadMcpDir(
       const out: AgentTools = {};
       const add = (entries: [string, AgentTool][]) => {
         for (const [key, entry] of entries) {
-          // `out.__proto__ = …` would drop the tool, and the MCP SDK's plain-object registry rejects inherited keys.
-          if (key in Object.prototype)
+          // `out.__proto__ = …` would set the record's prototype and drop the tool.
+          if (key === "__proto__")
             throw new Error(
               `MCP tool name "${key}" is reserved: rename it in ${dir}.`,
             );
@@ -177,8 +177,14 @@ async function loadToolFiles(cwd: string): Promise<[string, AgentTool][]> {
   let names: string[];
   try {
     // Regular files only: symlinks and subfolders are skipped, as for agents.
+    // A `.d.ts` beside the sources has no runtime export, so it is not a tool.
     names = (await fs.readdir(dir, { withFileTypes: true }))
-      .filter((e) => e.isFile() && extensions.includes(path.extname(e.name)))
+      .filter(
+        (e) =>
+          e.isFile() &&
+          extensions.includes(path.extname(e.name)) &&
+          !e.name.endsWith(".d.ts"),
+      )
       .map((e) => e.name)
       .sort();
   } catch (err) {

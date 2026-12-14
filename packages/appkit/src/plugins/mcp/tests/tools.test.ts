@@ -11,6 +11,7 @@ import {
   runInCallerContext,
 } from "../../../context/execution-context";
 import { buildToolkitEntries } from "../../../core/agent/build-toolkit";
+import { executeFromRegistry } from "../../../core/agent/tools/define-tool";
 import { tool } from "../../../core/agent/tools/tool";
 import {
   createMockRequest,
@@ -229,7 +230,12 @@ describe("MCP tools", () => {
           scopes: ["genie"],
           resources: {
             required: [{ type: "volume", fields: {} }],
-            optional: [{ type: "sql_warehouse", fields: {} }],
+            optional: [
+              {
+                type: "sql_warehouse",
+                fields: { id: { env: "MCP_TEST_WAREHOUSE_ID" } },
+              },
+            ],
           },
         },
       },
@@ -258,10 +264,42 @@ describe("MCP tools", () => {
       rename: { read: "renamed" },
     });
     expect(entry.name).toBe("renamed");
-    expect(entry.scopes).toEqual(["genie", "files", "sql"]);
+    // The optional warehouse is unset, so it needs no scope.
+    expect(entry.scopes).toEqual(["genie", "files"]);
+    vi.stubEnv("MCP_TEST_WAREHOUSE_ID", "wh-1");
+    try {
+      const [bound] = resolveTools(fake.ctx, (plugins) =>
+        plugins.reports.toolkit({ only: ["read"] }),
+      );
+      expect(bound.scopes).toEqual(["genie", "files", "sql"]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
-  it("forces Lakebase to app and refuses explicit user", async () => {
+  it("refuses a runAs other than user or app at startup", () => {
+    const fake = createTestPluginContext({ sample: { read: "" } });
+    const def = fake.providers.get("sample")?.tools[0];
+    if (!def) throw new Error("Missing definition");
+    def.annotations = { effect: "read" };
+    expect(() =>
+      resolveTools(fake.ctx, () => ({
+        typo: tool({
+          description: "typo",
+          schema: z.object({}),
+          runAs: "User" as "user",
+          execute: () => "ok",
+        }),
+      })),
+    ).toThrow('MCP tool "typo": runAs must be "user" or "app" (got "User")');
+    expect(() =>
+      resolveTools(fake.ctx, (plugins) =>
+        plugins.sample.toolkit({ runAs: "App" as "app" }),
+      ),
+    ).toThrow('MCP toolkit "sample": runAs must be "user" or "app"');
+  });
+
+  it("requires an explicit app identity for Lakebase and refuses user", async () => {
     const warn = vi.spyOn(console, "warn");
     const fake = createTestPluginContext({
       lakebase: { query: () => getCallerContext()?.principal.userId ?? "app" },
@@ -269,8 +307,11 @@ describe("MCP tools", () => {
     const definition = fake.providers.get("lakebase")?.tools[0];
     if (!definition) throw new Error("Missing Lakebase definition");
     definition.annotations = { effect: "read" };
+    expect(() =>
+      resolveTools(fake.ctx, (plugins) => plugins.lakebase.toolkit()),
+    ).toThrow('must set runAs: "app". Lakebase tools run as the App');
     const [entry] = resolveTools(fake.ctx, (plugins) =>
-      plugins.lakebase.toolkit(),
+      plugins.lakebase.toolkit({ runAs: "app" }),
     );
     expect(entry.runAs).toBe("app");
     expect(entry.scopes).toEqual([]);
@@ -285,11 +326,6 @@ describe("MCP tools", () => {
       ),
     );
     expect(inside.content[0].text).toBe("app");
-    expect(
-      resolveTools(fake.ctx, (plugins) =>
-        plugins.lakebase.toolkit({ runAs: "app" }),
-      )[0].runAs,
-    ).toBe("app");
     expect(warn.mock.calls.flat().join(" ")).toContain(
       "no workspace test yet confirms",
     );
@@ -352,12 +388,174 @@ describe("MCP tools", () => {
           execute: () => "",
         }),
       })),
-    ).toThrow('MCP tool "typo" has runAs "App"; expected "user" or "app".');
+    ).toThrow('MCP tool "typo": runAs must be "user" or "app" (got "App")');
     expect(() =>
       resolveTools(fake.ctx, (plugins) =>
         plugins.sample.toolkit({ runAs: "service" as "app" }),
       ),
-    ).toThrow('MCP toolkit "sample" has runAs "service"');
+    ).toThrow(
+      'MCP toolkit "sample": runAs must be "user" or "app" (got "service")',
+    );
+  });
+
+  it("leaves a provider's cached toolkit record intact and keeps runAs per call", () => {
+    const fake = createTestPluginContext({ sample: { read: "", write: "" } });
+    const provider = fake.ctx.getToolProviders()[0].provider;
+    const [readDef, writeDef] = fake.providers.get("sample")?.tools ?? [];
+    readDef.annotations = { effect: "read" };
+    writeDef.annotations = { effect: "write" };
+    const entry = (localName: string, def: typeof readDef) => ({
+      __toolkitRef: true as const,
+      pluginName: "sample",
+      localName,
+      def,
+    });
+    const shared = entry("read", readDef);
+    const cached = {
+      "sample.read": shared,
+      "sample.write": entry("write", writeDef),
+    };
+    Object.assign(provider, {
+      toolkit: (opts?: { prefix?: string }) =>
+        opts?.prefix ? { [`${opts.prefix}read`]: shared } : cached,
+    });
+    const tools = resolveTools(fake.ctx, (plugins) => ({
+      ...plugins.sample.toolkit(),
+      ...plugins.sample.toolkit({ prefix: "app.", runAs: "app" }),
+    }));
+    expect(Object.keys(cached)).toEqual(["sample.read", "sample.write"]);
+    expect(tools.map((t) => [t.name, t.runAs])).toEqual([
+      ["sample.read", "user"],
+      ["app.read", "app"],
+    ]);
+  });
+
+  it("names only real scopes from a missing-scope error", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const fake = createTestPluginContext({});
+    const failing = (message: string) =>
+      tool({
+        description: "failing",
+        schema: z.object({}),
+        runAs: "app",
+        execute: () => {
+          throw new Error(message);
+        },
+      });
+    const tools = resolveTools(fake.ctx, () => ({
+      leak: failing("required scopes: sql PRIVATE TOKEN"),
+      list: failing("does not have required scopes: sql, files, hunter2"),
+      unknown: failing("required scopes: secret-value"),
+      punctuated: failing("required scopes: sql. [ReqId: x]"),
+      long: failing(`required scopes: ${".".repeat(200_000)}x`),
+    }));
+    const started = Date.now();
+    const texts = await Promise.all(
+      tools.map(
+        async (t) =>
+          (await t.run(createMockRequest(), {}, new AbortController().signal))
+            .content[0].text,
+      ),
+    );
+    expect(texts).toEqual([
+      'Tool "leak" requires user_api_scopes: sql.',
+      'Tool "list" requires user_api_scopes: sql, files.',
+      'Tool "unknown" failed.',
+      'Tool "punctuated" requires user_api_scopes: sql.',
+      'Tool "long" failed.',
+    ]);
+    // A quadratic trim took minutes on this input.
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
+
+  it("returns a fixed error for a thrown value with no string form", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const fake = createTestPluginContext({});
+    const [entry] = resolveTools(fake.ctx, () => ({
+      odd: tool({
+        description: "odd",
+        schema: z.object({}),
+        runAs: "app",
+        execute: () => {
+          throw Object.create(null);
+        },
+      }),
+    }));
+    expect(
+      await entry.run(createMockRequest(), {}, new AbortController().signal),
+    ).toEqual({
+      isError: true,
+      content: [{ type: "text", text: 'Tool "odd" failed.' }],
+    });
+  });
+
+  it("returns a zod-only validation failure as an error without running the tool", async () => {
+    const fake = createTestPluginContext({});
+    const execute = vi.fn(() => "ran");
+    const [entry] = resolveTools(fake.ctx, () => ({
+      even: tool({
+        description: "even",
+        schema: z.object({ count: z.number().refine((n) => n % 2 === 0) }),
+        runAs: "app",
+        execute,
+      }),
+    }));
+    const result = await entry.run(
+      createMockRequest(),
+      { count: 3 },
+      new AbortController().signal,
+    );
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain(
+      "Invalid arguments for tool: count",
+    );
+    expect(execute).not.toHaveBeenCalled();
+    expect(
+      (
+        await entry.run(
+          createMockRequest(),
+          { count: 4 },
+          new AbortController().signal,
+        )
+      ).content[0].text,
+    ).toBe("ran");
+  });
+
+  it("refuses a non-object tool schema at startup", () => {
+    const fake = createTestPluginContext({});
+    expect(() =>
+      resolveTools(fake.ctx, () => ({
+        scalar: tool({
+          description: "scalar",
+          schema: z.string(),
+          runAs: "app",
+          execute: () => "ok",
+        }),
+      })),
+    ).toThrow('MCP tool "scalar" needs an object input schema');
+    expect(() =>
+      resolveTools(fake.ctx, () => ({
+        mixed: tool({
+          description: "mixed",
+          schema: z.union([z.object({ id: z.string() }), z.string()]),
+          runAs: "app",
+          execute: () => "ok",
+        }),
+      })),
+    ).toThrow('MCP tool "mixed" needs an object input schema');
+    expect(
+      resolveTools(fake.ctx, () => ({
+        either: tool({
+          description: "either",
+          schema: z.union([
+            z.object({ id: z.string() }),
+            z.object({ name: z.string() }),
+          ]),
+          runAs: "app",
+          execute: () => "ok",
+        }),
+      }))[0].name,
+    ).toBe("either");
   });
 
   it("rejects hosted tools", () => {
@@ -511,7 +709,8 @@ describe("MCP tools", () => {
           buildToolkitEntries("analytics", registry, { prefix: "" }),
       });
       vi.spyOn(provider, "executeAgentTool").mockImplementation(
-        async (name, args, signal) => registry[name].execute(args, signal),
+        (name, args, signal) =>
+          executeFromRegistry(registry, name, args, signal),
       );
       const [wide] = resolveTools(fake.ctx, (plugins) =>
         plugins.analytics.queries(),
@@ -528,6 +727,43 @@ describe("MCP tools", () => {
         truncated: true,
       });
       expect(result.structuredContent?.rows).toHaveLength(100);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("reports a query's rejected SQL parameter as isError", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mcp-queries-"));
+    try {
+      writeFileSync(
+        join(dir, "bytes.sql"),
+        "-- @description Bytes\n-- @param data BINARY\nSELECT :data",
+      );
+      const run = vi.fn();
+      const registry = buildQueryTools(dir, undefined, run);
+      const fake = createTestPluginContext({ analytics: {} });
+      const provider = fake.ctx.getToolProviders()[0].provider;
+      Object.assign(provider, {
+        queries: () =>
+          buildToolkitEntries("analytics", registry, { prefix: "" }),
+      });
+      vi.spyOn(provider, "executeAgentTool").mockImplementation(
+        (name, args, signal) =>
+          executeFromRegistry(registry, name, args, signal),
+      );
+      const [bytes] = resolveTools(fake.ctx, (plugins) => ({
+        ...plugins.analytics.queries(),
+      }));
+      const result = await bytes.run(
+        createMockRequest(),
+        { data: "not hex" },
+        new AbortController().signal,
+      );
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toMatch(
+        /^Invalid arguments for query\.bytes: data: /,
+      );
+      expect(run).not.toHaveBeenCalled();
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

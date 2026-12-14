@@ -62,6 +62,10 @@ for (const packageDir of packageDirs) {
       const installedDir = fs.realpathSync(
         path.join(scratch, "node_modules", manifest.name),
       );
+      execFileSync(process.execPath, ["bin/appkit.js", "db", "--help"], {
+        cwd: installedDir,
+        stdio: "pipe",
+      });
       for (const name of bundled) {
         const resolved = findInstalledPackage(installedDir, name);
         if (!resolved) {

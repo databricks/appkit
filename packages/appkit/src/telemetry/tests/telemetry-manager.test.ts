@@ -6,27 +6,36 @@ import { TelemetryManager } from "../telemetry-manager";
 
 // Mock only exporters to prevent network calls
 vi.mock("@opentelemetry/exporter-trace-otlp-proto", () => ({
-  OTLPTraceExporter: vi.fn(() => ({
-    export: vi.fn((_spans, callback) => callback({ code: 0 })),
-    shutdown: vi.fn().mockResolvedValue(undefined),
-    forceFlush: vi.fn().mockResolvedValue(undefined),
-  })),
+  // Function impl: vitest 4 requires it for mocks called with `new`.
+  OTLPTraceExporter: vi.fn(function () {
+    return {
+      export: vi.fn((_spans, callback) => callback({ code: 0 })),
+      shutdown: vi.fn().mockResolvedValue(undefined),
+      forceFlush: vi.fn().mockResolvedValue(undefined),
+    };
+  }),
 }));
 
 vi.mock("@opentelemetry/exporter-metrics-otlp-proto", () => ({
-  OTLPMetricExporter: vi.fn(() => ({
-    export: vi.fn((_metrics, callback) => callback({ code: 0 })),
-    shutdown: vi.fn().mockResolvedValue(undefined),
-    forceFlush: vi.fn().mockResolvedValue(undefined),
-  })),
+  // Function impl: vitest 4 requires it for mocks called with `new`.
+  OTLPMetricExporter: vi.fn(function () {
+    return {
+      export: vi.fn((_metrics, callback) => callback({ code: 0 })),
+      shutdown: vi.fn().mockResolvedValue(undefined),
+      forceFlush: vi.fn().mockResolvedValue(undefined),
+    };
+  }),
 }));
 
 vi.mock("@opentelemetry/exporter-logs-otlp-proto", () => ({
-  OTLPLogExporter: vi.fn(() => ({
-    export: vi.fn((_logs, callback) => callback({ code: 0 })),
-    shutdown: vi.fn().mockResolvedValue(undefined),
-    forceFlush: vi.fn().mockResolvedValue(undefined),
-  })),
+  // Function impl: vitest 4 requires it for mocks called with `new`.
+  OTLPLogExporter: vi.fn(function () {
+    return {
+      export: vi.fn((_logs, callback) => callback({ code: 0 })),
+      shutdown: vi.fn().mockResolvedValue(undefined),
+      forceFlush: vi.fn().mockResolvedValue(undefined),
+    };
+  }),
 }));
 
 // Mock resource detection to avoid env complexity

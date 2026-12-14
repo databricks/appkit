@@ -43,12 +43,10 @@ import type { GenieColumnMeta } from "./genie-query-transform";
 const INFERENCE_CONFIG = {
   /** Min rows required to show any chart */
   minRows: 2,
-  /** Max unique categories for pie chart */
-  pieMaxCategories: 7,
-  /** Max unique categories for bar chart (single series) */
-  barMaxCategories: 100,
-  /** Max unique categories for grouped bar chart (multi series) */
-  groupedBarMaxCategories: 50,
+  /** Max unique categories for which pie/donut are offered (never inferred) */
+  pieMaxCategories: 5,
+  /** Max unique categories for a bar chart; past it the result stays a table */
+  barMaxCategories: 50,
 } as const;
 
 export interface ChartInference {
@@ -127,38 +125,21 @@ export function inferChartType(
     };
   }
 
-  // Rules 2–6: STRING + numeric(s)
+  // Rules 2–3: STRING + numeric(s). Categories are compared by length, which
+  // a bar shows best; a pie (Rule 2 used to pick one for up to 7 categories)
+  // is only offered as an alternative. Past 50 categories no chart is
+  // inferred and the result stays a table (a line on a nominal axis, the old
+  // rule above 100, implies an order the categories don't have).
   if (stringCols.length > 0 && numericCols.length >= 1) {
     const xKey = stringCols[0].name;
-    const uniqueCategories = countUnique(rows, xKey);
-
-    if (numericCols.length === 1) {
-      const yKey = numericCols[0].name;
-
-      // Rule 2: few categories → pie (skip if negative values)
-      if (
-        uniqueCategories <= INFERENCE_CONFIG.pieMaxCategories &&
-        !hasNegativeValues(rows, yKey)
-      ) {
-        return { chartType: "pie", xKey, yKey };
-      }
-      // Rule 3: moderate categories → bar
-      if (uniqueCategories <= INFERENCE_CONFIG.barMaxCategories) {
-        return { chartType: "bar", xKey, yKey };
-      }
-      // Rule 4: many categories → line
-      return { chartType: "line", xKey, yKey };
+    if (countUnique(rows, xKey) > INFERENCE_CONFIG.barMaxCategories) {
+      return null;
     }
-
-    // Multiple numerics
-    const yKey = numericCols.map((c) => c.name);
-
-    // Rule 5: moderate categories → bar (grouped)
-    if (uniqueCategories <= INFERENCE_CONFIG.groupedBarMaxCategories) {
-      return { chartType: "bar", xKey, yKey };
-    }
-    // Rule 6: many categories → line (multi-series)
-    return { chartType: "line", xKey, yKey };
+    const yKey =
+      numericCols.length === 1
+        ? numericCols[0].name
+        : numericCols.map((c) => c.name);
+    return { chartType: "bar", xKey, yKey };
   }
 
   // Rule 7: 2+ numerics only (no string, no date) → scatter
@@ -208,13 +189,13 @@ export function getCompatibleChartTypes(
         uniqueCategories <= INFERENCE_CONFIG.pieMaxCategories &&
         !hasNegativeValues(rows, yKey)
       ) {
-        return ["pie", "donut", "bar", "line", "area"];
+        return ["bar", "pie", "donut"];
       }
-      return ["bar", "line", "area"];
+      return ["bar"];
     }
 
     // Multiple numerics
-    return ["bar", "line", "area"];
+    return ["bar"];
   }
 
   // 2+ numerics only → scatter-compatible

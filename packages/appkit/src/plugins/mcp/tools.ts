@@ -3,7 +3,12 @@ import {
   type StandardSchemaWithJSON,
 } from "@modelcontextprotocol/server";
 import type { Request } from "express";
-import { SCOPE_BY_TYPE, type ToolAnnotations, type ToolProvider } from "shared";
+import {
+  SCOPE_BY_TYPE,
+  type ToolAnnotations,
+  type ToolProvider,
+  userApiScopeSchema,
+} from "shared";
 
 import {
   getWorkspaceClient,
@@ -15,6 +20,7 @@ import { createPluginsProxy } from "../../core/agent/plugins-map";
 import { getRequiredScopes } from "../../core/agent/scope-error";
 import { resolveToolkitFromProvider } from "../../core/agent/toolkit-resolver";
 import { isFunctionTool } from "../../core/agent/tools/function-tool";
+import { captureToolInputError } from "../../core/agent/tools/tool-input-error";
 import {
   isToolkitEntry,
   type AgentTools,
@@ -31,6 +37,23 @@ const logger = createLogger("mcp");
 const lakebaseReason =
   "Lakebase tools run as the App: no workspace test yet confirms that an Apps-forwarded user token can mint a Lakebase credential (AppKit doesn't map the postgres scope).";
 type Identity = "user" | "app";
+const knownScopes: ReadonlySet<string> = new Set(userApiScopeSchema.options);
+
+/** Scope names from a missing-scope error, limited to real scope names: the rest is exception text. */
+function missingScopes(error: unknown, declared: string[]): string[] {
+  const named = (getRequiredScopes(error) ?? "")
+    .split(/[\s,]+/)
+    // Scope names are short; skipping long pieces keeps the trim below from going quadratic on caller text.
+    .filter((piece) => piece.length <= 64)
+    .map((piece) => piece.replace(/[.;:]+$/, ""));
+  return [
+    ...new Set(
+      named.filter(
+        (scope) => knownScopes.has(scope) || declared.includes(scope),
+      ),
+    ),
+  ];
+}
 
 interface ServedTool {
   name: string;
@@ -77,22 +100,10 @@ export function mapAnnotations(annotations?: ToolAnnotations) {
 
 function pluginScopes(provider: ToolProvider): string[] {
   const manifest = (
-    provider.constructor as {
-      manifest?: {
-        scopes?: string[];
-        resources?: {
-          required?: { type: string }[];
-          optional?: { type: string }[];
-        };
-      };
-    }
+    provider.constructor as { manifest?: { scopes?: string[] } }
   ).manifest;
-  const types = [
-    ...getPluginResourceTypes(provider),
-    ...(manifest?.resources?.required ?? []).map((r) => r.type),
-    ...(manifest?.resources?.optional ?? []).map((r) => r.type),
-  ];
-  const resourceScopes = types.flatMap((type) =>
+  // Required and bound optional resources only: an unset optional resource needs no scope.
+  const resourceScopes = getPluginResourceTypes(provider).flatMap((type) =>
     Object.hasOwn(SCOPE_BY_TYPE, type)
       ? [SCOPE_BY_TYPE[type as keyof typeof SCOPE_BY_TYPE]]
       : [],
@@ -106,19 +117,33 @@ function hasQueries(provider: ToolProvider): provider is ToolProvider & {
   return "queries" in provider && typeof provider.queries === "function";
 }
 
-// A typo such as `runAs: App` must not silently run as the service principal.
-function checkRunAs(runAs: unknown, owner: string): Identity | undefined {
+function checkIdentity(label: string, runAs: unknown): Identity | undefined {
   if (runAs === undefined || runAs === "user" || runAs === "app") return runAs;
   throw new Error(
-    `${owner} has runAs ${JSON.stringify(runAs)}; expected "user" or "app".`,
+    `${label}: runAs must be "user" or "app" (got ${JSON.stringify(runAs)})`,
   );
 }
 
-function toolkitIdentity(name: string, requested?: Identity): Identity {
-  checkRunAs(requested, `MCP toolkit "${name}"`);
+/** MCP requires an object input; a union with a non-object branch would be advertised as object-only. */
+function isObjectSchema(schema: Record<string, unknown>): boolean {
+  const branches = (schema.anyOf ?? schema.oneOf) as
+    | Record<string, unknown>[]
+    | undefined;
+  return (
+    (schema.type === undefined || schema.type === "object") &&
+    (branches?.every((branch) => branch.type === "object") ?? true)
+  );
+}
+
+function toolkitIdentity(name: string, value?: unknown): Identity {
+  const requested = checkIdentity(`MCP toolkit "${name}"`, value);
   // Stopgap: remove after a workspace test confirms Apps-forwarded user tokens can mint Lakebase credentials.
   if (name === "lakebase") {
-    if (requested === "user") throw new Error(lakebaseReason);
+    // Explicit, so the service principal's database rights are never served by accident.
+    if (requested !== "app")
+      throw new Error(
+        `A Lakebase toolkit in mcp() must set runAs: "app". ${lakebaseReason}`,
+      );
     return "app";
   }
   return requested ?? "user";
@@ -138,15 +163,20 @@ export function resolveTools(
       toolkit: (options = {}) => {
         const { runAs, ...rest } = options;
         const identity = toolkitIdentity(name, runAs);
-        const entries = resolveToolkitFromProvider(name, provider, rest);
-        for (const [key, entry] of Object.entries(entries)) {
+        const entries: Record<string, ToolkitEntry> = {};
+        for (const [key, entry] of Object.entries(
+          resolveToolkitFromProvider(name, provider, rest),
+        )) {
           // Only a real list of names may publish write tools; `only: null` or a string must not.
           if (
             !Array.isArray(rest.only) &&
             (entry.annotations ?? entry.def.annotations)?.effect !== "read"
           )
-            delete entries[key];
-          else identities.set(entry, identity);
+            continue;
+          // Copy: a provider may return a cached record, and identity belongs to this call.
+          const copy = { ...entry };
+          identities.set(copy, identity);
+          entries[key] = copy;
         }
         return entries;
       },
@@ -187,7 +217,7 @@ export function resolveTools(
       throw new Error(`MCP tool "${name}" has no registered provider`);
     const runAs = toolkit
       ? (identities.get(entry) ?? toolkitIdentity(entry.pluginName))
-      : (checkRunAs(entry.runAs, `MCP tool "${name}"`) ?? "user");
+      : (checkIdentity(`MCP tool "${name}"`, entry.runAs) ?? "user");
     const scopes =
       runAs === "app"
         ? []
@@ -199,6 +229,15 @@ export function resolveTools(
     const outputSchema =
       definition.outputSchema &&
       fromJsonSchema(definition.outputSchema as Record<string, unknown>);
+    const parameters = (definition.parameters ?? {
+      type: "object",
+      properties: {},
+    }) as Record<string, unknown>;
+    // The MCP SDK rejects a non-object schema only at tools/list, which would break discovery of every tool.
+    if (!isObjectSchema(parameters))
+      throw new Error(
+        `MCP tool "${name}" needs an object input schema (got ${JSON.stringify(parameters.type ?? "a union with a non-object branch")}); wrap it in z.object({...})`,
+      );
     const annotations = toolkit
       ? (entry.annotations ?? entry.def.annotations)
       : entry.annotations;
@@ -217,10 +256,7 @@ export function resolveTools(
     tools.push({
       name,
       description: definition.description ?? name,
-      parameters: (definition.parameters ?? {
-        type: "object",
-        properties: {},
-      }) as Record<string, unknown>,
+      parameters,
       annotations: mapAnnotations(annotations),
       runAs,
       scopes,
@@ -229,31 +265,38 @@ export function resolveTools(
       visibility: fn?.visibility,
       async run(req, args, signal) {
         try {
-          let result: unknown;
-          if (toolkit) {
-            result =
-              runAs === "user"
-                ? await context.executeTool(
-                    req,
-                    entry.pluginName,
-                    entry.localName,
-                    args,
-                    signal,
-                  )
-                : await runOutsideCallerScope(() =>
-                    (provider as ToolProvider).executeAgentTool(
+          // A tool that rejects its arguments still returns text (agents show it to the model);
+          // it reports the failure explicitly, so over MCP it becomes isError.
+          const { result, inputError } = await captureToolInputError(
+            async (): Promise<unknown> => {
+              if (toolkit)
+                return runAs === "user"
+                  ? context.executeTool(
+                      req,
+                      entry.pluginName,
                       entry.localName,
                       args,
-                      AbortSignal.any([signal, AbortSignal.timeout(300_000)]),
-                    ),
-                  );
-          } else {
-            result = await (runAs === "user"
-              ? createRequestScope(req).run(() => entry.execute(args))
-              : runOutsideCallerScope(() => entry.execute(args)));
-          }
+                      signal,
+                    )
+                  : runOutsideCallerScope(() =>
+                      (provider as ToolProvider).executeAgentTool(
+                        entry.localName,
+                        args,
+                        AbortSignal.any([signal, AbortSignal.timeout(300_000)]),
+                      ),
+                    );
+              return runAs === "user"
+                ? createRequestScope(req).run(() => entry.execute(args))
+                : runOutsideCallerScope(() => entry.execute(args));
+            },
+          );
+          if (inputError !== undefined)
+            return {
+              isError: true,
+              content: [{ type: "text", text: inputError }],
+            };
           if (outputSchema) {
-            // A string from a tool with an output schema is an error message: tool() and query tools return argument errors that way.
+            // A string cannot be the structured output, so it is the tool's own error message.
             if (typeof result === "string")
               return {
                 isError: true,
@@ -290,12 +333,14 @@ export function resolveTools(
           };
         } catch (error) {
           logger.error('Tool "%s" failed: %O', name, error);
-          const missing = getRequiredScopes(error);
+          const missing = missingScopes(error, scopes);
           const text =
             error instanceof AuthenticationError
-              ? `Tool "${name}" requires a user token. Declare user_api_scopes: ${scopes.join(", ") || "(none specified)"}.`
-              : missing !== undefined
-                ? `Tool "${name}" requires user_api_scopes: ${missing}.`
+              ? req.header("x-forwarded-access-token")
+                ? `Tool "${name}" received a user token without a user ID (x-forwarded-user).`
+                : `Tool "${name}" requires a user token. Declare user_api_scopes: ${scopes.join(", ") || "(none specified)"}.`
+              : missing.length
+                ? `Tool "${name}" requires user_api_scopes: ${missing.join(", ")}.`
                 : `Tool "${name}" failed.`;
           return { isError: true, content: [{ type: "text", text }] };
         }

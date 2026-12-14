@@ -55,6 +55,7 @@ describe("AnalyticsPlugin.query agent tool — runtime enforcement", () => {
       "INSERT INTO x VALUES (1)",
       "TRUNCATE TABLE orders",
       "GRANT SELECT ON t TO u",
+      "WITH s AS (SELECT 1 AS a) INSERT INTO cat.sch.t SELECT a FROM s",
     ]) {
       await expect(
         plugin.executeAgentTool("query", { query: q }),

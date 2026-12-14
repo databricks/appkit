@@ -31,22 +31,33 @@ const {
     meterProviderShutdown,
     loggerProviderShutdown,
     tracerProviderShutdown,
-    MeterProviderMock: vi.fn(() => ({ shutdown: meterProviderShutdown })),
-    LoggerProviderMock: vi.fn(() => ({ shutdown: loggerProviderShutdown })),
-    NodeTracerProviderMock: vi.fn(() => ({
-      register: vi.fn(),
-      shutdown: tracerProviderShutdown,
-    })),
+    // Function impls: vitest 4 requires them for mocks called with `new`.
+    MeterProviderMock: vi.fn(function () {
+      return { shutdown: meterProviderShutdown };
+    }),
+    LoggerProviderMock: vi.fn(function () {
+      return { shutdown: loggerProviderShutdown };
+    }),
+    NodeTracerProviderMock: vi.fn(function () {
+      return {
+        register: vi.fn(),
+        shutdown: tracerProviderShutdown,
+      };
+    }),
   };
 });
 
 vi.mock("@opentelemetry/sdk-metrics", () => ({
   MeterProvider: MeterProviderMock,
-  PeriodicExportingMetricReader: vi.fn(() => ({})),
+  PeriodicExportingMetricReader: vi.fn(function () {
+    return {};
+  }),
 }));
 vi.mock("@opentelemetry/sdk-logs", () => ({
   LoggerProvider: LoggerProviderMock,
-  BatchLogRecordProcessor: vi.fn(() => ({})),
+  BatchLogRecordProcessor: vi.fn(function () {
+    return {};
+  }),
 }));
 vi.mock("@opentelemetry/sdk-trace-node", () => ({
   NodeTracerProvider: NodeTracerProviderMock,
@@ -57,19 +68,30 @@ vi.mock("@opentelemetry/sdk-trace-base", async () => {
   const actual = await vi.importActual<
     typeof import("@opentelemetry/sdk-trace-base")
   >("@opentelemetry/sdk-trace-base");
-  return { ...actual, BatchSpanProcessor: vi.fn(() => ({})) };
+  return {
+    ...actual,
+    BatchSpanProcessor: vi.fn(function () {
+      return {};
+    }),
+  };
 });
 vi.mock("@opentelemetry/auto-instrumentations-node", () => ({
   getNodeAutoInstrumentations: vi.fn(() => []),
 }));
 vi.mock("@opentelemetry/exporter-trace-otlp-proto", () => ({
-  OTLPTraceExporter: vi.fn(() => ({})),
+  OTLPTraceExporter: vi.fn(function () {
+    return {};
+  }),
 }));
 vi.mock("@opentelemetry/exporter-metrics-otlp-proto", () => ({
-  OTLPMetricExporter: vi.fn(() => ({})),
+  OTLPMetricExporter: vi.fn(function () {
+    return {};
+  }),
 }));
 vi.mock("@opentelemetry/exporter-logs-otlp-proto", () => ({
-  OTLPLogExporter: vi.fn(() => ({})),
+  OTLPLogExporter: vi.fn(function () {
+    return {};
+  }),
 }));
 vi.mock("@opentelemetry/resources", async () => {
   const actual = await vi.importActual<

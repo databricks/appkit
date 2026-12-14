@@ -43,6 +43,8 @@ export type ServerConfigOverrides =
 const SERVER_ENTRY = "server/server.ts";
 const AGENT_ENTRY = "server/agents/*/agent.ts";
 const MCP_TOOLS_ENTRY = "server/mcp/tools/*.ts";
+// Declaration files are not tools; discovery skips them too.
+const MCP_TOOLS_DECLARATIONS = "!server/mcp/tools/*.d.ts";
 const DATABASE_ENTRY = "server/database/routes.gen.ts";
 
 function hasDatabaseRoutes(cwd: string): boolean {
@@ -81,11 +83,11 @@ function hasCodeAgents(cwd: string): boolean {
   }
 }
 
-/** True when `server/mcp/tools/` holds at least one `.ts` tool file. */
+/** True when `server/mcp/tools/` holds at least one `.ts` tool file (not a `.d.ts`). */
 function hasMcpTools(cwd: string): boolean {
   try {
-    return readdirSync(path.join(cwd, "server", "mcp", "tools")).some((f) =>
-      f.endsWith(".ts"),
+    return readdirSync(path.join(cwd, "server", "mcp", "tools")).some(
+      (f) => f.endsWith(".ts") && !f.endsWith(".d.ts"),
     );
   } catch {
     return false;
@@ -102,7 +104,7 @@ function baseConfig(
     entry: [
       SERVER_ENTRY,
       ...(codeAgents ? [AGENT_ENTRY] : []),
-      ...(mcpTools ? [MCP_TOOLS_ENTRY] : []),
+      ...(mcpTools ? [MCP_TOOLS_ENTRY, MCP_TOOLS_DECLARATIONS] : []),
       ...(databaseRoutes ? [DATABASE_ENTRY] : []),
     ],
     unbundle: true,

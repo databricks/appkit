@@ -5,6 +5,7 @@ import { getWorkspaceClient } from "../../../context/execution-context";
 import type { WorkspaceClient } from "../../../workspace-client";
 import type { FunctionTool } from "./function-tool";
 import { toToolJSONSchema } from "./json-schema";
+import { toolInputError } from "./tool-input-error";
 
 /** Second argument of a {@link ToolConfig.execute}. */
 export interface ToolContext {
@@ -76,7 +77,11 @@ export interface ToolConfig<
    * that renders this tool's result.
    */
   view?: string;
-  /** Honoured by mcp() only. `"app"` hides the tool from the model; only the view can call it. */
+  /**
+   * Honoured by mcp() only. `"app"` asks MCP Apps hosts to hide the tool from
+   * the model so views call it. This is a hint, not access control: any MCP
+   * client can still call the tool.
+   */
   visibility?: "app";
   /**
    * Returning a non-string value is fine: the agent runtime serializes
@@ -134,7 +139,7 @@ export function tool<
     execute: async (args: Record<string, unknown>) => {
       const parsed = config.schema.safeParse(args);
       if (!parsed.success) {
-        return formatZodError(parsed.error, labelForErrors);
+        return toolInputError(formatZodError(parsed.error, labelForErrors));
       }
       // Lazy, so a tool that never reads `client` runs outside AppKit (unit tests).
       return config.execute(parsed.data as z.infer<S>, {
