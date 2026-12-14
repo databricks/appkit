@@ -346,7 +346,7 @@ describe("MCP tools", () => {
     );
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toContain(
-      "Invalid arguments for even: count",
+      "Invalid arguments for tool: count",
     );
     expect(execute).not.toHaveBeenCalled();
     expect(

@@ -3,6 +3,7 @@ import type { z } from "zod";
 
 import type { FunctionTool } from "./function-tool";
 import { toToolJSONSchema } from "./json-schema";
+import { toolInputError } from "./tool-input-error";
 
 export interface ToolConfig<S extends z.ZodType> {
   /**
@@ -53,13 +54,6 @@ export interface ToolConfig<S extends z.ZodType> {
   execute: (args: z.infer<S>) => unknown | Promise<unknown>;
 }
 
-const toolSchemas = new WeakMap<FunctionTool, z.ZodType>();
-
-/** The zod schema behind a `tool()`, so a caller can report invalid arguments as an error. */
-export function getToolSchema(tool: FunctionTool): z.ZodType | undefined {
-  return toolSchemas.get(tool);
-}
-
 /**
  * Factory for defining function tools with Zod schemas.
  *
@@ -79,7 +73,7 @@ export function tool<S extends z.ZodType>(config: ToolConfig<S>): FunctionTool {
   // legible when `name` is omitted.
   const labelForErrors = config.name ?? "tool";
 
-  const fn: FunctionTool = {
+  return {
     type: "function",
     ...(config.name !== undefined ? { name: config.name } : {}),
     description: config.description,
@@ -90,13 +84,11 @@ export function tool<S extends z.ZodType>(config: ToolConfig<S>): FunctionTool {
     execute: async (args: Record<string, unknown>) => {
       const parsed = config.schema.safeParse(args);
       if (!parsed.success) {
-        return formatZodError(parsed.error, labelForErrors);
+        return toolInputError(formatZodError(parsed.error, labelForErrors));
       }
       return config.execute(parsed.data as z.infer<S>);
     },
   };
-  toolSchemas.set(fn, config.schema);
-  return fn;
 }
 
 /**
