@@ -347,32 +347,35 @@ server runs needs a restart.
 
 A view's default export reads `useToolResult()`, which only works inside the
 `McpViewProvider` the build wraps it in: rendered outside one, the hook
-throws. A host is not the only place that wants this UI, though. Put it in a
-plain props component under `client/src/` and keep the view a thin wrapper
-that maps `useToolResult()` onto props; an app page then feeds the same
+throws. To show the same UI in the app, put it in a plain props component
+under `client/src/` and keep the view a thin wrapper that maps
+`useToolResult()` onto props. Host calls such as `callTool` stay in the view
+and reach the component as callbacks. An app page then feeds the same
 component from `useAnalyticsQuery` or a route.
 
 ```tsx
-// client/src/components/zones/zones-panel.tsx — plain props, no MCP imports
-export function ZonesPanel({ zones, limit, onLimitChange, error }: ZonesPanelProps) {
-  if (error && zones.length === 0) return <p role="alert">{error}</p>;
-  if (zones.length === 0) return <p role="status">No zones found.</p>;
+// client/src/components/zones-panel.tsx: plain props, no MCP imports
+export function ZonesPanel({ zones, error }: { zones: Zone[]; error?: string }) {
+  if (error) return <p role="alert">{error}</p>;
   return <BarChart data={zones} xKey="zip" yKey="trips" />;
 }
 
-// client/mcp/views/zones.tsx — the view maps the tool result onto props
+// client/mcp/views/zones.tsx: the view maps the tool result onto props
 export default function ZonesView() {
-  const { structuredContent, isError, callTool } = useToolResult<ZonesResult>();
-  if (isError) return <p role="alert">The tool call failed.</p>;
-  return <ZonesPanel zones={structuredContent?.zones ?? []} limit={10}
-    onLimitChange={(limit) => void callTool("top_zones", { limit })} />;
+  const { structuredContent, isError } = useToolResult<{ zones: Zone[] }>();
+  return (
+    <ZonesPanel
+      zones={structuredContent?.zones ?? []}
+      error={isError ? "The tool call failed." : undefined}
+    />
+  );
 }
 
-// client/src/routes/zones.route.tsx — the page feeds it from a query
+// client/src/routes/zones.route.tsx: the page feeds it from a query
 function ZonesRoute() {
-  const { data, loading, error } = useAnalyticsQuery("top_zones", {});
-  return <ZonesPanel zones={(data ?? []).map(toZone)} error={error ?? undefined}
-    pending={loading} />;
+  const { data, error } = useAnalyticsQuery("top_zones", {});
+  const zones = (data ?? []).map((row) => ({ zip: row.zip, trips: row.trips }));
+  return <ZonesPanel zones={zones} error={error ?? undefined} />;
 }
 ```
 
