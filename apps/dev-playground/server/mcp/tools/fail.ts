@@ -4,6 +4,13 @@ import { z } from "zod";
 export const failOutput = z.object({
   mode: z.enum(["throw", "bad_output", "string"]),
 });
+type FailOutput = z.infer<typeof failOutput>;
+
+// The deliberately wrong results. tool() types execute() with the output
+// schema, so each is `unknown` first and then cast, as the appkit tests do.
+const notAnOutput: unknown =
+  "fail tool: a string returned from a tool with an output schema.";
+const mismatched: unknown = { mode: "mismatch" };
 
 // Deliberately exercises every error shape mcp() can return, so the error
 // path is reviewable in the playground. Never call it from an agent.
@@ -27,10 +34,10 @@ export default tool({
     }
     if (mode === "string") {
       // A string from a tool with an output schema is sent as an isError text.
-      return "fail tool: a string returned from a tool with an output schema.";
+      return notAnOutput as FailOutput;
     }
     // bad_output: the value is not one of the declared modes, so the
-    // output-schema check rejects it. The cast is the deliberate lie.
-    return { mode: "mismatch" } as z.infer<typeof failOutput>;
+    // output-schema check rejects it.
+    return mismatched as FailOutput;
   },
 });
