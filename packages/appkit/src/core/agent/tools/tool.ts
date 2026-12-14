@@ -97,6 +97,13 @@ export interface ToolConfig<
   ) => ToolResult<O> | Promise<ToolResult<O>>;
 }
 
+const toolSchemas = new WeakMap<FunctionTool, z.ZodType>();
+
+/** The zod schema behind a `tool()`, so a caller can report invalid arguments as an error. */
+export function getToolSchema(tool: FunctionTool): z.ZodType | undefined {
+  return toolSchemas.get(tool);
+}
+
 /**
  * Factory for defining function tools with Zod schemas.
  *
@@ -119,7 +126,7 @@ export function tool<
   // legible when `name` is omitted.
   const labelForErrors = config.name ?? "tool";
 
-  return {
+  const fn: FunctionTool = {
     type: "function",
     ...(config.name !== undefined ? { name: config.name } : {}),
     description: config.description,
@@ -148,6 +155,8 @@ export function tool<
       });
     },
   };
+  toolSchemas.set(fn, config.schema);
+  return fn;
 }
 
 /**

@@ -9,7 +9,7 @@ const logger = createLogger("mcp");
 const EXPOSE_HEADERS = "mcp-session-id, mcp-protocol-version";
 /** Allowed on a preflight when the browser asks for none specifically. */
 const DEFAULT_ALLOW_HEADERS =
-  "content-type, authorization, mcp-protocol-version, mcp-session-id, last-event-id";
+  "content-type, accept, authorization, mcp-protocol-version, mcp-session-id, last-event-id";
 
 function setCorsHeaders(res: Response, origin: string): void {
   res.setHeader("Access-Control-Allow-Origin", origin);

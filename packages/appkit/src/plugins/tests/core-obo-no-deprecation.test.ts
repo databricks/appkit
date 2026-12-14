@@ -5,7 +5,15 @@ import {
   setupDatabricksEnv,
   useServiceContextMock,
 } from "@tools/test-helpers";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  test,
+  vi,
+  type MockInstance,
+} from "vitest";
 
 import { ServiceContext } from "../../context/service-context";
 import { GeniePlugin } from "../genie/genie";
@@ -21,7 +29,7 @@ import { ServingPlugin } from "../serving/serving";
 describe("core plugin OBO routes do not warn about deprecated asUser", () => {
   useServiceContextMock();
 
-  let warn: ReturnType<typeof vi.spyOn>;
+  let warn: MockInstance<typeof console.warn>;
   beforeEach(() => {
     setupDatabricksEnv();
     ServiceContext.reset();

@@ -119,6 +119,9 @@ Pass `tools(plugins)` to define the server in code. This turns discovery off:
 `server/mcp/` is not read. Without `tools`, `name`, `description` and
 `allowedOrigins` set in code override the matching `mcp.md` fields.
 
+`databricks apps init` does not offer this plugin yet. Add it to your server
+entry yourself:
+
 ```ts
 import { createApp, genie, server } from "@databricks/appkit";
 import { mcp, tool } from "@databricks/appkit/beta";
@@ -156,6 +159,11 @@ tools use the object key. Toolkit options `only`, `except`, `prefix` and
 `rename` work as they do for agents. Toolkit entries are read-only by default:
 write, update, destructive, and tools without an `effect` are omitted unless
 named explicitly in `only`. Developer tools are included explicitly by key.
+Each tool's schema must describe an object (`z.object(...)`, or a union of
+objects); any other schema, including a union with a non-object branch, fails
+startup. Arguments that fail a `tool()` schema, including its refinements,
+return an MCP `isError` result and the tool does not run. Any key is a valid
+tool name, including ones such as `constructor`.
 
 Named analytics queries are served the same way, with `queries()`:
 
@@ -176,12 +184,15 @@ warning. `runAs` and `scopes` are honoured by `mcp()` only: agents sharing
 these tools continue to use their own identity.
 
 For user-run developer tools, supply `scopes: ["sql", ...]`. User-run toolkit
-scopes come from the plugin manifest and resource types. At startup AppKit logs
+scopes come from the plugin manifest and its required and configured optional
+resources; an optional resource that isn't set adds no scope. At startup AppKit logs
 each tool's identity and scopes and the union to declare in the App's
 `user_api_scopes`. When running in a Databricks App it also warns if the App's
 effective scopes are missing any of them. A lookup failure only warns.
 
-Lakebase toolkit tools run as the App and add no user scopes. Explicit
+Lakebase toolkit tools run as the App and add no user scopes. The toolkit must
+say so: `plugins.lakebase.toolkit({ runAs: "app" })`. Without `runAs`, startup
+fails, so the App's database rights are never served by accident. Explicit
 `runAs: "user"` is refused at startup: no workspace test has yet confirmed
 that an Apps-forwarded user token can mint a Lakebase credential, and AppKit
 does not map the postgres scope. This stopgap does not affect developer tools
@@ -458,7 +469,13 @@ Limits:
 
 POST supports MCP. GET and DELETE return 405. Requests without Origin are
 accepted; requests with a valid same-origin host or a listed `allowedOrigins`
-origin are accepted. Other, malformed, or `null` origins return 403.
+origin are accepted. Other, malformed, or `null` origins return 403. A listed
+cross-origin request gets `Access-Control-Allow-Origin`, and its CORS preflight
+(`OPTIONS`) is answered, including on JSON-RPC errors raised before MCP runs.
+The preflight allows `content-type`, `accept`, `authorization`,
+`mcp-protocol-version`, `mcp-session-id` and `last-event-id`, never the
+`x-forwarded-*` identity headers. Cookies are not allowed cross-origin, so a
+browser client sends its token in a header.
 
 A listed origin also gets CORS headers: `Access-Control-Allow-Origin` is set
 to that origin, and its `OPTIONS` preflight returns 204. Credentials are never
@@ -466,7 +483,8 @@ allowed (no `Access-Control-Allow-Credentials`). This is what lets a browser
 host such as basic-host call `/mcp`.
 
 Tool failures return MCP `isError` content. Missing user tokens and recognizable
-missing-scope errors identify the required `user_api_scopes`; other failures
+missing-scope errors identify the required `user_api_scopes`, and a token that
+arrives without `x-forwarded-user` is reported as such; other failures
 return a fixed message and log the details. Before MCP runs, errors return
 JSON-RPC error objects with the HTTP status preserved: malformed JSON is
 `-32700`, 413 and other 4xx are `-32600`, 401 is `-32000`, and 5xx is

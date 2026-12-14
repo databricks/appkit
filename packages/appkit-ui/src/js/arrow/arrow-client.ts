@@ -6,6 +6,7 @@ import {
   NAME_FIELD_PATTERNS,
 } from "../constants";
 import {
+  ARROW_TYPE_IDS,
   getArrowModule,
   getDecimalTypeId,
   getTypeIdSets,
@@ -146,13 +147,37 @@ export class ArrowClient {
   /**
    * Extracts chart data from Arrow table.
    * Uses get(i) to properly handle complex types like Decimal128.
-   * Applies decimal scaling for DECIMAL types.
+   * Applies decimal scaling for DECIMAL types. With `keepNulls`, null cells
+   * stay `null` instead of becoming 0.
    *
    * Note: This method assumes Arrow has been loaded (via processArrowBuffer).
    *
    * @returns xData for axis, yDataMap for series data
    */
-  static extractChartData(table: Table, xKey: string, yKeys: string[]) {
+  static extractChartData(
+    table: Table,
+    xKey: string,
+    yKeys: string[],
+    opts: { keepNulls: boolean },
+  ): {
+    xData: (string | number | null)[];
+    yDataMap: Record<string, (string | number | null)[]>;
+  };
+  /** With no options, missing cells become 0. */
+  static extractChartData(
+    table: Table,
+    xKey: string,
+    yKeys: string[],
+  ): {
+    xData: (string | number)[];
+    yDataMap: Record<string, (string | number)[]>;
+  };
+  static extractChartData(
+    table: Table,
+    xKey: string,
+    yKeys: string[],
+    opts: { keepNulls: boolean } = { keepNulls: false },
+  ) {
     // Early exit for empty tables - return cached empty object
     if (table.numRows === 0) {
       return EMPTY_RESULT;
@@ -175,14 +200,22 @@ export class ArrowClient {
 
     // Extract X column using proper value extraction
     const xCol = table.getChild(xKey);
-    const xData = extractColumnValues(xCol, decimalDivisors.get(xKey));
+    const xData = extractColumnValues(
+      xCol,
+      decimalDivisors.get(xKey),
+      opts.keepNulls,
+    );
 
     // Extract Y columns using proper value extraction
-    const yDataMap: Record<string, (string | number)[]> = {};
+    const yDataMap: Record<string, (string | number | null)[]> = {};
     for (let i = 0; i < yKeys.length; i++) {
       const key = yKeys[i];
       const col = table.getChild(key);
-      yDataMap[key] = extractColumnValues(col, decimalDivisors.get(key));
+      yDataMap[key] = extractColumnValues(
+        col,
+        decimalDivisors.get(key),
+        opts.keepNulls,
+      );
     }
 
     return { xData, yDataMap };
@@ -376,6 +409,55 @@ const EMPTY_RESULT: {
 };
 
 /**
+ * Arrow rows in the shape the JSON rows have: DECIMAL scaled to its value, DATE
+ * as `YYYY-MM-DD` (the UTC day Arrow stores) and TIMESTAMP as an ISO 8601
+ * instant. `row.toJSON()` keeps DECIMAL as its unscaled integer and DATE and
+ * TIMESTAMP as epoch milliseconds, so transformers and tables read them wrong.
+ *
+ * Note: assumes Arrow has been loaded (via processArrowBuffer or a Table).
+ */
+export function arrowRowsToObjects(table: Table): Record<string, unknown>[] {
+  const decimalType = getDecimalTypeId();
+  const scaled = table.schema.fields.flatMap((field) => {
+    const decType = field.type as { scale?: number };
+    const isDecimal = field.typeId === decimalType;
+    const isDate = field.typeId === ARROW_TYPE_IDS.Date;
+    const isTimestamp = field.typeId === ARROW_TYPE_IDS.Timestamp;
+    if (!isDecimal && !isDate && !isTimestamp) return [];
+    const divisor =
+      isDecimal && typeof decType.scale === "number"
+        ? 10 ** decType.scale
+        : undefined;
+    return [
+      {
+        name: field.name,
+        column: table.getChild(field.name),
+        divisor,
+        isDate,
+        isTimestamp,
+      },
+    ];
+  });
+  if (!scaled.length) return Array.from(table, (row) => ({ ...row.toJSON() }));
+
+  return Array.from(table, (row, i) => {
+    const json: Record<string, unknown> = { ...row.toJSON() };
+    for (const { name, column, divisor, isDate, isTimestamp } of scaled) {
+      const value = column?.get(i);
+      if (value === null || value === undefined) {
+        json[name] = null;
+      } else if (divisor !== undefined) {
+        json[name] = Number(value) / divisor;
+      } else if (typeof value === "number" && Number.isFinite(value)) {
+        const iso = new Date(value).toISOString();
+        json[name] = isDate ? iso.slice(0, 10) : isTimestamp ? iso : value;
+      }
+    }
+    return json;
+  });
+}
+
+/**
  * Extracts values from an Arrow Vector properly.
  * Uses get(i) to handle complex types like Decimal128 correctly.
  * toArray() doesn't work properly for Decimal types - it returns raw bytes.
@@ -386,17 +468,18 @@ const EMPTY_RESULT: {
 function extractColumnValues(
   col: { length: number; get: (i: number) => unknown } | null | undefined,
   divisor?: number,
-): (string | number)[] {
+  keepNulls = false,
+): (string | number | null)[] {
   if (!col) return [];
 
   // Pre-allocate array for better performance with large datasets
   const len = col.length;
-  const result: (string | number)[] = new Array(len);
+  const result: (string | number | null)[] = new Array(len);
 
   for (let i = 0; i < len; i++) {
     const val = col.get(i);
     if (val === null || val === undefined) {
-      result[i] = 0;
+      result[i] = keepNulls ? null : 0;
     } else if (typeof val === "bigint") {
       // Apply decimal scaling if needed
       const num = Number(val);

@@ -1,6 +1,7 @@
 import type { AgentEvent, AgentInput } from "shared";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi, type Mock } from "vitest";
 
+import type { StreamBody } from "../../connectors/serving/client";
 import {
   fromSupervisorApi,
   isSupervisorTool,
@@ -35,7 +36,7 @@ function sseEvent(eventName: string, data: Record<string, unknown>): string {
  * chunks. Mirrors the `streamBody` test pattern used by `DatabricksAdapter`.
  */
 function makeStreamBody(chunks: string[]): {
-  streamBody: ReturnType<typeof vi.fn>;
+  streamBody: Mock<StreamBody>;
   lastBody: () => Record<string, unknown> | undefined;
 } {
   let captured: Record<string, unknown> | undefined;
