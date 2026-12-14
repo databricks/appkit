@@ -264,6 +264,24 @@ All notable changes to this project will be documented in this file.
 
 # Changelog
 
+# Changelog
+
+# Changelog
+
+## [0.112.1](https://github.com/databricks/appkit/compare/v0.112.0...v0.112.1) (2026-12-11)
+
+### appkit-ui
+
+* **appkit-ui:** restore list markers in Genie chat messages ([#789](https://github.com/databricks/appkit/issues/789)) ([3351717](https://github.com/databricks/appkit/commit/33517176fc68c15c0da33f9c7b45f9e9ea6c6639))
+
+
+## [0.112.0](https://github.com/databricks/appkit/compare/v0.111.1...v0.112.0) (2026-12-11)
+
+### appkit
+
+* **appkit:** promote the agents plugin from beta to GA ([#784](https://github.com/databricks/appkit/issues/784)) ([abb7d7e](https://github.com/databricks/appkit/commit/abb7d7ed7888707ce14559d02f3c565eb5750068))
+
+
 ## [0.111.1](https://github.com/databricks/appkit/compare/v0.111.0...v0.111.1) (2026-12-10)
 
 ### deps

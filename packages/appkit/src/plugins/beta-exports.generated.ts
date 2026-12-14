@@ -5,6 +5,5 @@
 // subpath ships each plugin. Editing this file by hand will drift it from the
 // manifests and the synced appkit.plugins.json.
 
-export { agents } from "./agents";
 export { aiSearch } from "./ai-search";
 export { design } from "./design";

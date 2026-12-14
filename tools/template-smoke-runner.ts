@@ -94,6 +94,7 @@ async function withInstalledApp(
   appDir: string,
   pm: PackageManager,
   use: (app: InstalledApp) => Promise<void>,
+  frozenLockfile = true,
 ): Promise<void> {
   const guardDir = mkdtempSync(join(tmpdir(), "appkit-smoke-pm-"));
   const unexpectedRequests: string[] = [];
@@ -163,7 +164,7 @@ async function withInstalledApp(
       // Fresh store: pnpm 11 drops bundledDependencies (appkit's patched SDKs) on store reuse.
       run("pnpm", [
         "install",
-        "--frozen-lockfile",
+        frozenLockfile ? "--frozen-lockfile" : "--no-frozen-lockfile",
         "--store-dir",
         join(guardDir, "pnpm-store"),
       ]);
@@ -372,19 +373,25 @@ const ALL_PLUGINS_LINT_FINDINGS = [
 export function checkAllPluginsTemplate(
   appDir: string,
   pm: PackageManager,
+  localSdk = false,
 ): Promise<void> {
-  return withInstalledApp(appDir, pm, async ({ env, run }) => {
-    writeQueryTypes(appDir);
-    run(pm, ["run", "typecheck"]);
-    ownGitRoot(appDir, env);
-    assert.deepEqual(
-      lintApp(appDir, env)
-        .map(({ code, filename }) => `${filename} ${ruleOf(code)}`)
-        .sort(),
-      ALL_PLUGINS_LINT_FINDINGS,
-      "oxlint findings in the scaffold with every plugin",
-    );
-    run(pm, ["run", "lint:ast-grep"]);
-    console.log(`${pm}: every plugin's code typechecks and lints`);
-  });
+  return withInstalledApp(
+    appDir,
+    pm,
+    async ({ env, run }) => {
+      writeQueryTypes(appDir);
+      run(pm, ["run", "typecheck"]);
+      ownGitRoot(appDir, env);
+      assert.deepEqual(
+        lintApp(appDir, env)
+          .map(({ code, filename }) => `${filename} ${ruleOf(code)}`)
+          .sort(),
+        ALL_PLUGINS_LINT_FINDINGS,
+        "oxlint findings in the scaffold with every plugin",
+      );
+      run(pm, ["run", "lint:ast-grep"]);
+      console.log(`${pm}: every plugin's code typechecks and lints`);
+    },
+    !localSdk,
+  );
 }
