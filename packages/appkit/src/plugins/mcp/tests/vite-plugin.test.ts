@@ -8,15 +8,25 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import type { ResolvedConfig, ViteDevServer } from "vite";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  appKitMcpViewsPlugin,
   listViews,
   removeStaleViews,
   viewEntryHtml,
   viewEntryModule,
   warnIfOversized,
 } from "../vite-plugin";
+
+const mocks = vi.hoisted(() => ({ build: vi.fn() }));
+vi.mock("vite", () => ({
+  build: mocks.build,
+  loadConfigFromFile: vi.fn().mockResolvedValue(null),
+  mergeConfig: (_base: unknown, config: unknown) => config,
+}));
+vi.mock("vite-plugin-singlefile", () => ({ viteSingleFile: () => ({}) }));
 
 const tempDirs: string[] = [];
 afterEach(() => {
@@ -131,5 +141,51 @@ describe("removeStaleViews", () => {
 
   it("does nothing when nothing was built yet", () => {
     expect(() => removeStaleViews(makeTempDir("none"), [])).not.toThrow();
+  });
+});
+
+describe("development rebuilds", () => {
+  it("continues after a view fails and retries it when its source changes", async () => {
+    const root = makeTempDir("rebuild");
+    mkdirSync(join(root, "mcp/views"), { recursive: true });
+    for (const name of ["a", "b"])
+      writeFileSync(join(root, `mcp/views/${name}.tsx`), "");
+    mocks.build
+      .mockReset()
+      .mockRejectedValueOnce(new Error("broken view"))
+      .mockResolvedValue(undefined);
+    let onChange: (file: string) => void = () => {};
+    const warn = vi.fn();
+    const plugin = appKitMcpViewsPlugin();
+    const configResolved = plugin.configResolved as (
+      config: ResolvedConfig,
+    ) => void;
+    const configureServer = plugin.configureServer as (
+      server: ViteDevServer,
+    ) => void;
+    configResolved({
+      root,
+      command: "serve",
+      plugins: [],
+    } as unknown as ResolvedConfig);
+    configureServer({
+      watcher: {
+        on: (_event: string, handler: typeof onChange) => {
+          onChange = handler;
+        },
+        add: vi.fn(),
+      },
+      config: { logger: { warn } },
+    } as unknown as ViteDevServer);
+
+    await vi.waitFor(() => expect(mocks.build).toHaveBeenCalledTimes(2));
+    const names = () =>
+      mocks.build.mock.calls.map(
+        ([config]) => Object.keys(config.build.rollupOptions.input)[0],
+      );
+    expect(names()).toEqual(["a", "b"]);
+    expect(warn).toHaveBeenCalledWith("[appkit-mcp-views] broken view");
+    onChange(join(root, "mcp/views/a.tsx"));
+    await vi.waitFor(() => expect(names()).toEqual(["a", "b", "a"]));
   });
 });

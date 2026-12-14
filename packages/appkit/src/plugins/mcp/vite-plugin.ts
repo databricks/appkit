@@ -227,22 +227,27 @@ export function appKitMcpViewsPlugin(): Plugin {
           for (const name of pending) {
             if (closed) return;
             pending.delete(name);
-            const files = await buildView(viteRoot, name);
-            filesByView.set(name, files);
-            // The dev server watches only the client folder: also watch the
-            // view's own files outside it (node_modules never changes in dev).
-            server.watcher.add(
-              [...files].filter(
-                (file) =>
-                  !file.startsWith(viteRoot + path.sep) &&
-                  !file.split(path.sep).includes("node_modules"),
-              ),
-            );
+            try {
+              const files = await buildView(viteRoot, name);
+              filesByView.set(name, files);
+              // The dev server watches only the client folder: also watch the
+              // view's own files outside it (node_modules never changes in dev).
+              server.watcher.add(
+                [...files].filter(
+                  (file) =>
+                    !file.startsWith(viteRoot + path.sep) &&
+                    !file.split(path.sep).includes("node_modules"),
+                ),
+              );
+            } catch (error) {
+              const files = filesByView.get(name) ?? new Set<string>();
+              files.add(path.join(viteRoot, VIEWS_DIR, `${name}.tsx`));
+              filesByView.set(name, files);
+              server.config.logger.warn(
+                `[appkit-mcp-views] ${error instanceof Error ? error.message : String(error)}`,
+              );
+            }
           }
-        } catch (error) {
-          server.config.logger.warn(
-            `[appkit-mcp-views] ${error instanceof Error ? error.message : String(error)}`,
-          );
         } finally {
           running = false;
         }
