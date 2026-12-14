@@ -5,9 +5,8 @@ export const greetOutput = z.object({
   message: z.string().describe("The greeting."),
 });
 
-// Served by mcp() as "greet" (the file name). The offline example: no
-// Databricks call, so schema/output/text/view are reviewable without a
-// workspace.
+// Served by mcp() as "greet" (the file name). It makes no Databricks call,
+// so schema/output/text/view are reviewable without workspace data.
 export default tool({
   description:
     "Greets a person by name. Use it whenever the user asks to say hello.",

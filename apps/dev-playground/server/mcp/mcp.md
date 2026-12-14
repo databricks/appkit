@@ -23,7 +23,7 @@ queries: [apps_list, untagged_apps]
 
 Tools for the AppKit dev playground workspace.
 
-Offline examples (no Databricks needed): `greet` says hello and renders the
+Examples that make no Databricks calls: `greet` says hello and renders the
 `greeting` view; `counter` reads a shared counter rendered by the `counter`
 view, whose buttons call the app-only `counter_increment` and `counter_reset`;
 `fail` demonstrates every error shape (`throw`, `bad_output`, `string`).

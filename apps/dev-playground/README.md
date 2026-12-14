@@ -22,7 +22,7 @@ frontmatter plus one `tool()` per file in `tools/`), with MCP App views in
 `client/mcp/views/`. See `docs/docs/plugins/mcp.md` for the API.
 
 ```bash
-# One-time: configure the app (port 8001, and a warehouse for top_pickup_zones)
+# One-time: configure the app (DATABRICKS_HOST, port 8001, a warehouse for top_pickup_zones)
 cp .env.dist .env
 
 # Start the dev server, then POST http://localhost:8001/mcp
@@ -33,10 +33,10 @@ pnpm dev
 PLAYGROUND_MCP=code pnpm dev
 ```
 
-Examples to try, offline unless noted: `greet`, `counter`,
-`counter_increment` / `counter_reset` (app-only, called by the `counter`
-view) and `fail` run without Databricks; `whoami` and `top_pickup_zones`
-need `DATABRICKS_HOST` (and a `DATABRICKS_WAREHOUSE_ID` for the latter).
+The app signs in to `DATABRICKS_HOST` at startup. After that, `greet`,
+`counter`, `counter_increment` / `counter_reset` (app-only, called by the
+`counter` view) and `fail` make no Databricks calls; `top_pickup_zones`
+also needs a `DATABRICKS_WAREHOUSE_ID`.
 Set `APPKIT_DEV_OBO=false` in `.env` to keep tool calls on the App's
 identity. To render the views locally, use the MCP Apps
 [basic-host](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/basic-host)

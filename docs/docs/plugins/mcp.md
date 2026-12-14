@@ -377,9 +377,9 @@ renders views locally:
 1. Run the playground with `pnpm dev` in the AppKit repository. Copy
    `apps/dev-playground/.env.dist` to `apps/dev-playground/.env`; it serves
    `/mcp` on `http://localhost:8001` (`DATABRICKS_APP_PORT`). Set
-   `APPKIT_DEV_OBO=false` so tool calls keep the App's identity instead of
-   emulating a signed-in user, and, for `top_pickup_zones`,
-   `DATABRICKS_HOST` and `DATABRICKS_WAREHOUSE_ID`.
+   `DATABRICKS_HOST` (the app signs in at startup), `APPKIT_DEV_OBO=false`
+   so tool calls keep the App's identity instead of emulating a signed-in
+   user, and, for `top_pickup_zones`, `DATABRICKS_WAREHOUSE_ID`.
 
    The playground exercises the whole API surface:
 
