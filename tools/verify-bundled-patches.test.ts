@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -129,6 +130,8 @@ test(
       npm_config_offline: "true",
       pnpm_config_offline: "true",
       npm_config_cache: join(scratch, "npm-cache"),
+      // Keep the scratch packs out of the developer's global pnpm store.
+      pnpm_config_store_dir: join(scratch, "pnpm-store"),
       TMPDIR: join(scratch, "tmp"),
     };
     writeTmp("appkit", {
@@ -176,5 +179,6 @@ test(
       "✓ pnpm: patched resolves to the bundled patched copy",
     );
     expect(status).toBe(0);
+    expect(existsSync(join(scratch, "pnpm-store"))).toBe(true);
   },
 );
