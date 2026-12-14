@@ -9,9 +9,10 @@ import topPickupZones from "./mcp/tools/top_pickup_zones";
 import whoami from "./mcp/tools/whoami";
 
 // The same tools as the server/mcp/ discovery form, configured in code.
-// Served when PLAYGROUND_MCP=code (see index.ts), so the two forms can be
-// compared side by side. Code mode turns discovery off: mcp.md is not read,
-// so name and description live here.
+// Served when PLAYGROUND_MCP=code (see index.ts). Each toolkit/queries call
+// below mirrors exactly one mcp.md `tools:`/`queries:` entry, so the two
+// forms can be compared side by side. Code mode turns discovery off:
+// mcp.md is not read, so name and description live here.
 export const mcpCodeConfig: McpPluginConfig = {
   name: "dev-playground-code",
   description: "dev-playground tools, declared in code",
@@ -24,15 +25,18 @@ export const mcpCodeConfig: McpPluginConfig = {
       fail,
       top_pickup_zones: topPickupZones,
       whoami,
-      // only: the demo space's tools, under the default "genie." prefix.
+      // mcp.md: - plugin:genie
+      ...plugins.genie.toolkit(),
+      // mcp.md: - plugin:files: [obo_demo.list, obo_demo.upload]
+      ...plugins.files.toolkit({ only: ["obo_demo.list", "obo_demo.upload"] }),
+      // mcp.md: - plugin:genie: { prefix: taxi., except: [...], rename: {...}, runAs: app }
       ...plugins.genie.toolkit({
-        only: ["demo.sendMessage", "demo.getConversation"],
+        prefix: "taxi.",
+        except: ["agent.sendMessage", "agent.getConversation"],
+        rename: { "demo.sendMessage": "taxi.ask" },
+        runAs: "app",
       }),
-      // prefix, and naming the write tool in only publishes it.
-      ...plugins.files.toolkit({
-        prefix: "v.",
-        only: ["files.list", "files.upload"],
-      }),
+      // mcp.md: queries: [apps_list, untagged_apps]
       ...plugins.analytics.queries({ only: ["apps_list", "untagged_apps"] }),
     };
   },
