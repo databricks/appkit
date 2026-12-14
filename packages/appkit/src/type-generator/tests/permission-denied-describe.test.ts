@@ -36,6 +36,8 @@ vi.mock("../cache", async (importOriginal) => {
 const { generateFromEntryPoint, TypegenFatalError, TypegenSyntaxError } =
   await import("../index");
 
+// Messages as a live warehouse returns them (HTTP 200, FAILED, BAD_REQUEST),
+// with made-up names. PERMISSION_DENIED is the documented class, not seen live.
 const selectDenied =
   "[INSUFFICIENT_PERMISSIONS] Insufficient privileges:\nPrincipal 'app-sp' does not have SELECT on Table 'main.default.orders'. SQLSTATE: 42501";
 const catalogDenied =
