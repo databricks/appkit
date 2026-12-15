@@ -60,7 +60,7 @@ entries retain their names (for example `genie.sales.sendMessage`); developer
 tools use the object key. Toolkit options `only`, `except`, `prefix` and
 `rename` work as they do for agents. Toolkit entries are read-only by default:
 write, update, destructive, and tools without an `effect` are omitted unless
-named explicitly in `only`. So is a `read` tool whose legacy flags say
+named explicitly in `only`, whatever a plugin's own `toolkit()` returns. So is a `read` tool whose legacy flags say
 `destructive: true` or `readOnly: false`. Developer tools are included explicitly by key.
 Each tool's schema must describe an object: `z.object(...)`, or a union or
 `allOf`, nested or not, whose every branch resolves to an object. Local `$ref`s

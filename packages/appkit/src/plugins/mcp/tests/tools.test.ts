@@ -612,6 +612,55 @@ describe("MCP tools", () => {
     ]);
   });
 
+  it("serves a write tool only when only names it, even if the provider's toolkit ignores only", () => {
+    const fake = createTestPluginContext({
+      sample: { read: "", listed: "", unlisted: "" },
+    });
+    const provider = fake.ctx.getToolProviders()[0].provider;
+    const defs = fake.providers.get("sample")?.tools ?? [];
+    for (const [i, effect] of (
+      ["read", "write", "destructive"] as const
+    ).entries())
+      defs[i].annotations = { effect };
+    // A custom toolkit() that ignores its options and returns every tool.
+    Object.assign(provider, {
+      toolkit: () =>
+        Object.fromEntries(
+          defs.map((def) => [
+            `sample.${def.name}`,
+            {
+              __toolkitRef: true as const,
+              pluginName: "sample",
+              localName: def.name,
+              def,
+            },
+          ]),
+        ),
+    });
+    expect(
+      resolveTools(fake.ctx, (plugins) =>
+        plugins.sample.toolkit({ only: ["listed"] }),
+      ).map((t) => t.name),
+    ).toEqual(["sample.read", "sample.listed"]);
+  });
+
+  it("keeps a toolkit's runAs on copies of its entries", () => {
+    const fake = createTestPluginContext({ sample: { read: "" } });
+    const def = fake.providers.get("sample")?.tools[0];
+    if (!def) throw new Error("Missing definition");
+    def.annotations = { effect: "read" };
+    const tools = resolveTools(fake.ctx, (plugins) =>
+      Object.fromEntries(
+        Object.entries(plugins.sample.toolkit({ runAs: "app" })).map(
+          ([key, entry]) => [key, { ...entry }],
+        ),
+      ),
+    );
+    expect(tools.map((t) => [t.name, t.runAs, t.scopes])).toEqual([
+      ["sample.read", "app", []],
+    ]);
+  });
+
   it("names only real scopes from a missing-scope error", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const fake = createTestPluginContext({});
@@ -883,6 +932,27 @@ describe("MCP tools", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("keeps a non-read queries() entry behind the write filter", () => {
+    const fake = createTestPluginContext({ analytics: {} });
+    const provider = fake.ctx.getToolProviders()[0].provider;
+    Object.assign(provider, {
+      queries: () => ({
+        "query.w": {
+          __toolkitRef: true,
+          pluginName: "analytics",
+          localName: "query.w",
+          def: { name: "query.w", description: "w", parameters: {} },
+          annotations: { effect: "write" },
+        },
+      }),
+    });
+    expect(
+      resolveTools(fake.ctx, (plugins) => ({
+        ...plugins.analytics.queries(),
+      })),
+    ).toEqual([]);
   });
 
   it("does not expose queries on providers without it", () => {
