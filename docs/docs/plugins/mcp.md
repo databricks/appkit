@@ -106,8 +106,9 @@ the tool runs as: the caller by default, the App with `runAs: "app"`. Use it
 for Databricks calls instead of `getCallerContext()`.
 
 In production, compile the tool files: the `@databricks/appkit/tsdown` preset
-adds each regular `.ts` file in `server/mcp/tools/` as an entry; a custom
-tsdown command needs them as entries. Compiled `dist/mcp/tools` or
+adds each regular `.ts` file in `server/mcp/tools/` as an entry. A custom
+tsdown config must list the files the same way rather than use a glob, which
+would follow a symlink that development skips. Compiled `dist/mcp/tools` or
 `build/mcp/tools` (`.js`, `.mjs`) wins over the `.ts` sources, and a `.ts` file
 that the runtime cannot import fails startup. `mcp.md` is always read from
 source. Declaration files (`.d.ts`) and symlinks are not tools: discovery skips
