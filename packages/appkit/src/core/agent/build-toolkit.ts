@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { randomUUID } from "node:crypto";
 
 import type { AgentToolDefinition } from "shared";
 
@@ -59,7 +60,10 @@ export function buildToolkitEntries(
   return out;
 }
 
-const standIns = new AsyncLocalStorage<Map<string, string>>();
+const standIns = new AsyncLocalStorage<{
+  keys: Map<string, string>;
+  tag: string;
+}>();
 
 /**
  * Run `fn` so the shared toolkit builders keep every tool rather than refuse a
@@ -74,7 +78,7 @@ export function keepEveryToolkitTool<T>(fn: () => T): {
   keyOf: (recordKey: string) => string;
 } {
   const keys = new Map<string, string>();
-  const result = standIns.run(keys, fn);
+  const result = standIns.run({ keys, tag: randomUUID() }, fn);
   return { result, keyOf: (recordKey) => keys.get(recordKey) ?? recordKey };
 }
 
@@ -85,14 +89,16 @@ export function placeToolkitKey(
   localName: string,
   key: string,
 ): string {
-  const keys = standIns.getStore();
-  if (!keys) {
+  const scope = standIns.getStore();
+  if (!scope) {
     assertToolkitKey(out, pluginName, localName, key);
     return key;
   }
   if (key !== "__proto__" && !Object.hasOwn(out, key)) return key;
-  // Any free key will do: the map records what it stands for, so no key is ever parsed.
-  let standIn = `${key}#${localName}`;
+  // Any free key will do: the map records what it stands for, so no key is ever parsed. The random
+  // tag keeps a real key from another build (a provider composing several records) from matching it.
+  const { keys, tag } = scope;
+  let standIn = `${key}#${localName}#${tag}`;
   while (Object.hasOwn(out, standIn) || keys.has(standIn)) standIn += "#";
   keys.set(standIn, key);
   return standIn;
