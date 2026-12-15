@@ -64,8 +64,8 @@ export function buildToolkitEntries(
   return out;
 }
 
-// The random tag of the active keepEveryToolkitTool scope, part of every stand-in key it places.
-const keepAll = new AsyncLocalStorage<string>();
+// The active keepEveryToolkitTool scope: its random tag, and how many stand-ins it has placed.
+const keepAll = new AsyncLocalStorage<{ tag: string; placed: number }>();
 // On an entry placed under a stand-in key: that key and the real key it stands for. Carried by the
 // entry (spreads and copies keep it), so no other entry under the same string can be taken for it.
 const standIn = Symbol("toolkit.standIn");
@@ -86,7 +86,7 @@ export function keepEveryToolkitTool<T>(fn: () => T): {
   keyOf: (recordKey: string, entry: ToolkitEntry) => string;
 } {
   return {
-    result: keepAll.run(randomUUID(), fn),
+    result: keepAll.run({ tag: randomUUID(), placed: 0 }, fn),
     keyOf: (recordKey, entry) => {
       const placed = (entry as Marked)[standIn];
       return placed?.recordKey === recordKey ? placed.key : recordKey;
@@ -101,17 +101,16 @@ export function placeToolkitKey(
   localName: string,
   key: string,
 ): string {
-  const tag = keepAll.getStore();
-  if (tag === undefined) {
+  const scope = keepAll.getStore();
+  if (scope === undefined) {
     assertToolkitKey(out, pluginName, localName, key);
     return key;
   }
   if (key !== "__proto__" && !Object.hasOwn(out, key)) return key;
-  // The mark on the entry decides what the key stands for; the random tag keeps it from colliding
-  // with (and, in a composed record, overwriting) a real key that another build produced.
-  let recordKey = `${key}#${localName}#${tag}`;
-  while (Object.hasOwn(out, recordKey)) recordKey += "#";
-  return recordKey;
+  // Unique per placement in this resolution (the counter), so a later build can't reuse an earlier
+  // build's stand-in, and unlike any real key another build produced (the random tag). The mark on
+  // the entry decides what the key stands for.
+  return `${key}#${localName}#${scope.tag}#${scope.placed++}`;
 }
 
 /** `entry`, marked with the real key when {@link placeToolkitKey} gave it a stand-in `recordKey`. */

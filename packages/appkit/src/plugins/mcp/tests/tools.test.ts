@@ -354,6 +354,40 @@ describe("MCP tools", () => {
     ).toEqual(["x#beta"]);
   });
 
+  it("gives each build's stand-in its own key, so a later build can't drop an earlier served tool", () => {
+    const fake = createTestPluginContext({ sample: { alpha: "" } });
+    const tool = (effect: "read" | "write") =>
+      defineTool({
+        description: effect,
+        schema: z.object({}),
+        annotations: { effect },
+        execute: () => "",
+      });
+    const clash = { rename: { alpha: "x", beta: "x" } };
+    Object.assign(fake.ctx.getToolProviders()[0].provider, {
+      toolkit: () => ({
+        // beta (read) gets a stand-in for "x"...
+        ...buildToolkitEntries(
+          "sample",
+          { alpha: tool("write"), beta: tool("read") },
+          clash,
+        ),
+        // ...and so does this build's beta (write): its stand-in must not replace the first.
+        ...buildToolkitEntries(
+          "sample",
+          { alpha: tool("write"), beta: tool("write") },
+          clash,
+        ),
+      }),
+    });
+    expect(
+      resolveTools(fake.ctx, (plugins) => plugins.sample.toolkit()).map((t) => [
+        t.name,
+        t.annotations.readOnlyHint,
+      ]),
+    ).toEqual([["x", true]]);
+  });
+
   it("fails instead of dropping tools renamed to __proto__", () => {
     const fake = createTestPluginContext({ sample: { read: "", other: "" } });
     for (const def of fake.providers.get("sample")?.tools ?? [])
