@@ -406,7 +406,8 @@ The MCP Apps repository's
 [basic-host](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/basic-host)
 renders views locally:
 
-1. Run the playground with `pnpm dev` in the AppKit repository. It serves
+1. Run the playground with `MCP_ALLOWED_ORIGINS=http://localhost:8080 pnpm dev`
+   in the AppKit repository. It serves
    `/mcp` on `http://localhost:8000`. `top_pickup_zones` runs a SQL query, so
    set `DATABRICKS_HOST` and `DATABRICKS_WAREHOUSE_ID` in
    `apps/dev-playground/server/.env`.
@@ -419,9 +420,10 @@ renders views locally:
 
 3. Open `http://localhost:8080`, select `top_pickup_zones` and call it.
 
-basic-host calls `/mcp` from the browser, so in development the playground
-passes `allowedOrigins: ["http://localhost:8080"]` to `mcp()`. Do the same for
-your own App, and keep that local origin out of production.
+basic-host calls `/mcp` from the browser, so in development the playground reads
+its allowed origins from the comma-separated `MCP_ALLOWED_ORIGINS` variable.
+For your own App, allow only the origins you need and keep local origins out of
+production.
 
 #### Claude
 
