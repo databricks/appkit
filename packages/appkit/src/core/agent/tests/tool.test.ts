@@ -1,7 +1,5 @@
 import { EventEmitter } from "node:events";
 
-import { context as otelContext } from "@opentelemetry/api";
-import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import { describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 
@@ -214,21 +212,17 @@ describe("tool()", () => {
       workspaceId: Promise.resolve("ws"),
     });
     expect(await runInCallerContext(alice, () => t.execute({}))).toBe("alice");
-    // Development without a forwarded token runs as the App on purpose (an OTel context flag).
+    // Development without a forwarded token runs as the App on purpose, with or
+    // without an OpenTelemetry context manager (none is registered here).
     const services = mockServiceContext({
       serviceDatabricksClient: { name: "app" },
     });
-    otelContext.disable();
-    otelContext.setGlobalContextManager(
-      new AsyncLocalStorageContextManager().enable(),
-    );
     vi.stubEnv("NODE_ENV", "development");
     try {
       const scope = createRequestScope(createMockRequest({}));
       expect(await scope.run(() => t.execute({}))).toBe("app");
     } finally {
       vi.unstubAllEnvs();
-      otelContext.disable();
       services.restore();
     }
   });
