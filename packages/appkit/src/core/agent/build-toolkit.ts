@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
-import type { AgentToolDefinition, ToolAnnotations } from "shared";
+import type { AgentToolDefinition } from "shared";
 
 import { applyToolkitOptions } from "./toolkit-options";
 import type { ToolRegistry } from "./tools/define-tool";
@@ -30,8 +30,8 @@ export function buildToolkitEntries(
 
   for (const [localName, entry] of Object.entries(registry)) {
     const key = applyToolkitOptions(localName, pluginName, opts);
-    if (key === null || leftOut(entry.annotations)) continue;
-    assertToolkitKey(out, pluginName, localName, key);
+    if (key === null) continue;
+    const slot = placeToolkitKey(out, pluginName, localName, key);
 
     const parameters = toToolJSONSchema(
       entry.schema,
@@ -46,7 +46,7 @@ export function buildToolkitEntries(
       def.annotations = entry.annotations;
     }
 
-    out[key] = {
+    out[slot] = {
       __toolkitRef: true,
       pluginName,
       localName,
@@ -59,26 +59,40 @@ export function buildToolkitEntries(
   return out;
 }
 
-const toolkitFilter = new AsyncLocalStorage<
-  (annotations?: ToolAnnotations) => boolean
->();
+const keepAll = new AsyncLocalStorage<true>();
+// Joins a tool's real key and its local name in a stand-in record key; never part of a tool name.
+const STAND_IN = "\u0000";
 
 /**
- * Run `fn` so the shared toolkit builders leave out every tool `keep` rejects,
- * judged by the annotations its toolkit entry gets. The tool is skipped before
- * its name is checked or its schema converted, so a tool the caller won't serve
- * can't fail the build. mcp() uses it to serve only some of a toolkit's tools.
+ * Run `fn` so the shared toolkit builders keep every tool rather than refuse a
+ * key: a tool whose key another tool already holds, or that is `"__proto__"`,
+ * goes in under a stand-in key that {@link toolkitKeyOf} maps back. mcp()
+ * builds this way because it decides which tools it serves from the entries
+ * the provider returns, so a clash with a tool it won't serve must not fail.
  */
-export function withToolkitFilter<T>(
-  keep: (annotations?: ToolAnnotations) => boolean,
-  fn: () => T,
-): T {
-  return toolkitFilter.run(keep, fn);
+export function keepEveryToolkitTool<T>(fn: () => T): T {
+  return keepAll.run(true, fn);
 }
 
-/** True when a {@link withToolkitFilter} filter is active and rejects these annotations. */
-export function leftOut(annotations?: ToolAnnotations): boolean {
-  return toolkitFilter.getStore()?.(annotations) === false;
+/** The key a toolkit record key stands for: itself, or the real key behind a {@link keepEveryToolkitTool} stand-in. */
+export function toolkitKeyOf(recordKey: string): string {
+  const at = recordKey.indexOf(STAND_IN);
+  return at === -1 ? recordKey : recordKey.slice(0, at);
+}
+
+/** The record key for `localName`'s entry under `key`: `key`, a stand-in (see {@link keepEveryToolkitTool}), or a throw. */
+export function placeToolkitKey(
+  out: Record<string, ToolkitEntry>,
+  pluginName: string,
+  localName: string,
+  key: string,
+): string {
+  if (keepAll.getStore())
+    return key === "__proto__" || Object.hasOwn(out, key)
+      ? `${key}${STAND_IN}${localName}`
+      : key;
+  assertToolkitKey(out, pluginName, localName, key);
+  return key;
 }
 
 /**
@@ -86,7 +100,7 @@ export function leftOut(annotations?: ToolAnnotations): boolean {
  * already maps to it (via `rename`), or it is `__proto__`, which an
  * assignment would turn into the record's prototype and drop the tool.
  */
-export function assertToolkitKey(
+function assertToolkitKey(
   out: Record<string, ToolkitEntry>,
   pluginName: string,
   localName: string,

@@ -150,31 +150,40 @@ describe("MCP tools", () => {
     ).toEqual(["public.read"]);
   });
 
-  it("does not convert the schema of a tool it won't serve", () => {
-    const fake = createTestPluginContext({ sample: { read: "", write: "" } });
+  it("judges tools by the entries the provider returns, after it changes them", () => {
+    const fake = createTestPluginContext({ sample: { lookup: "", save: "" } });
     const registry = {
-      read: defineTool({
-        description: "read",
+      lookup: defineTool({
+        description: "lookup",
         schema: z.object({}),
-        annotations: { effect: "read" },
         execute: () => "",
       }),
-      // JSON Schema can't represent z.custom(), so converting it throws.
-      write: defineTool({
-        description: "write",
-        schema: z.object({ value: z.custom<Buffer>(() => true) }),
+      save: defineTool({
+        description: "save",
+        schema: z.object({}),
         annotations: { effect: "write" },
         execute: () => "",
       }),
     };
+    // This provider marks lookup read-only on the entry only after building it.
     Object.assign(fake.ctx.getToolProviders()[0].provider, {
-      toolkit: (opts?: object) => buildToolkitEntries("sample", registry, opts),
+      toolkit: (opts?: object) => {
+        const entries = buildToolkitEntries("sample", registry, opts);
+        for (const entry of Object.values(entries))
+          if (entry.localName === "lookup")
+            entry.annotations = { effect: "read" };
+        return entries;
+      },
     });
-    expect(
-      resolveTools(fake.ctx, (plugins) => plugins.sample.toolkit()).map(
+    const names = (opts: object) =>
+      resolveTools(fake.ctx, (plugins) => plugins.sample.toolkit(opts)).map(
         (t) => t.name,
-      ),
-    ).toEqual(["sample.read"]);
+      );
+    expect(names({ prefix: "public." })).toEqual(["public.lookup"]);
+    // A clash with the unserved write tool doesn't hide it either.
+    expect(
+      names({ prefix: "public.", rename: { lookup: "find", save: "find" } }),
+    ).toEqual(["find"]);
   });
 
   it("fails instead of dropping tools renamed to __proto__", () => {
