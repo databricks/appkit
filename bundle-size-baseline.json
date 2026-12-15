@@ -399,18 +399,38 @@
         },
         {
           "id": "./react/beta",
-          "gzip": 5566,
+          "gzip": 6527,
           "composition": {
-            "initialGzip": 13629,
-            "lazyGzip": 0,
-            "totalGzip": 13629,
-            "own": 13233,
-            "nodeModules": 25372,
+            "initialGzip": 14114,
+            "lazyGzip": 169312,
+            "totalGzip": 183426,
+            "own": 14485,
+            "nodeModules": 755954,
             "chunks": [
               {
                 "label": "beta.js",
-                "gzip": 13629,
+                "gzip": 13704,
                 "kind": "initial"
+              },
+              {
+                "label": "use-tool-result.js",
+                "gzip": 290,
+                "kind": "initial"
+              },
+              {
+                "label": "chunk",
+                "gzip": 120,
+                "kind": "initial"
+              },
+              {
+                "label": "view-provider.js",
+                "gzip": 150002,
+                "kind": "lazy"
+              },
+              {
+                "label": "jose",
+                "gzip": 19310,
+                "kind": "lazy"
               }
             ]
           }
