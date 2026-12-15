@@ -893,6 +893,7 @@ export function normalizeHeatmapData(
   yAxisKey?: string,
   valueKey?: string | string[],
   opts: {
+    /** @deprecated No effect: missing values are always left out of the grid. */
     keepNulls?: boolean;
     xOrder?: readonly (string | number)[];
     yOrder?: readonly (string | number)[];
@@ -971,8 +972,9 @@ export function normalizeHeatmapData(
     const xVal = jsonValueToChartValue(row[resolvedXKey], false, false);
     const yVal = jsonValueToChartValue(row[resolvedYAxisKey], false, false);
     const rawValue = row[resolvedValueKey];
-    // v3: a missing value is an empty cell, not a 0 that skews the scale.
-    if (opts.keepNulls && isMissing(rawValue)) continue;
+    // A missing value (SQL NULL) is an empty cell: it used to be drawn as 0,
+    // with the lowest color, a "0" label and a tooltip saying 0.
+    if (isMissing(rawValue)) continue;
     const value = jsonValueToChartValue(rawValue, true, false);
 
     const xIdx = xIndexMap.get(xVal);
@@ -980,8 +982,6 @@ export function normalizeHeatmapData(
     let numValue: number;
     if (typeof value === "number" && Number.isFinite(value)) {
       numValue = value;
-    } else if (isMissing(rawValue)) {
-      numValue = 0;
     } else {
       // Text such as "high", booleans or "1,234.5" are not values: leave the
       // cell empty instead of drawing 0 and dragging the color scale to 0.
