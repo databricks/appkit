@@ -95,8 +95,10 @@ function mcpToolEntries(cwd: string): string[] {
       )
       .map((e) => `${MCP_TOOLS_DIR}/${e.name}`)
       .sort();
-  } catch {
-    return [];
+  } catch (err) {
+    // No folder means no tools; any other failure (e.g. no permission) must fail the build, not drop them.
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw err;
   }
 }
 
