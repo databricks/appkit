@@ -29,9 +29,15 @@ const executeStatement = vi.fn(
 const getStatementResult = vi.fn(
   async (_req?: unknown): Promise<object> => fixtureResponse,
 );
+const getResultData = vi.fn(async (_req?: unknown): Promise<object> => ({}));
 const cancelStatement = vi.fn(async (_req?: unknown) => ({}));
 const fakeClient = {
-  statementExecution: { executeStatement, getStatementResult, cancelStatement },
+  statementExecution: {
+    executeStatement,
+    getStatementResult,
+    getResultData,
+    cancelStatement,
+  },
 } as unknown as WorkspaceClient;
 
 // The tool runs as the App, so tool() hands it the service client.
@@ -58,6 +64,7 @@ const topPickupZones = (await import("./mcp/tools/top_pickup_zones")).default;
 beforeEach(() => {
   executeStatement.mockClear();
   getStatementResult.mockClear();
+  getResultData.mockClear();
   cancelStatement.mockClear();
 });
 
@@ -80,6 +87,36 @@ describe("top_pickup_zones", () => {
         parameters: [{ name: "limit", value: "2", type: "INT" }],
       }),
     );
+  });
+
+  test("returns every row of a multi-chunk result", async () => {
+    executeStatement.mockResolvedValueOnce({
+      statementId: "s3",
+      status: { state: "SUCCEEDED" },
+      manifest: {
+        schema: {
+          columns: [{ name: "zip" }, { name: "trips" }, { name: "avgFare" }],
+        },
+        totalChunkCount: 2,
+      },
+      result: { dataArray: [["10001", "12", "13.5"]], nextChunkIndex: 1 },
+    });
+    getResultData.mockResolvedValueOnce({
+      dataArray: [["10003", "8", "9.25"]],
+    });
+
+    const result = await topPickupZones.execute({ limit: 2 });
+
+    expect(getResultData).toHaveBeenCalledWith({
+      statementId: "s3",
+      chunkIndex: 1,
+    });
+    expect(result).toEqual({
+      zones: [
+        { zip: "10001", trips: 12, avgFare: 13.5 },
+        { zip: "10003", trips: 8, avgFare: 9.25 },
+      ],
+    });
   });
 
   test("defaults the limit to 10", async () => {
