@@ -18,6 +18,8 @@ marked.setOptions({ breaks: true, gfm: true });
 const markdownStyles = cn(
   "text-sm break-words",
   "[&_p]:my-1 [&_ul]:my-1 [&_ol]:my-1 [&_li]:my-0",
+  // Tailwind preflight strips list markers and indent; restore them.
+  "[&_ul]:list-disc [&_ul_ul]:list-[circle] [&_ol]:list-decimal [&_ul]:pl-5 [&_ol]:pl-5",
   "[&_pre]:bg-background/50 [&_pre]:p-2 [&_pre]:rounded [&_pre]:text-xs [&_pre]:overflow-x-auto",
   "[&_code]:text-xs [&_code]:bg-background/50 [&_code]:px-1 [&_code]:rounded",
   "[&_table]:text-xs [&_table]:block [&_table]:overflow-x-auto [&_table]:max-w-full",

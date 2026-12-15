@@ -1,5 +1,6 @@
 import "reflect-metadata";
 import {
+  agents,
   analytics,
   createApp,
   createWorkspaceClient,
@@ -12,7 +13,7 @@ import {
   serving,
   WRITE_ACTIONS,
 } from "@databricks/appkit";
-import { agents, aiSearch, database } from "@databricks/appkit/beta";
+import { aiSearch, database } from "@databricks/appkit/beta";
 
 import { lakebaseExamples } from "./lakebase-examples-plugin";
 import { reconnect } from "./reconnect-plugin";

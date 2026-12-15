@@ -1,0 +1,41 @@
+---
+sidebar_position: 7
+---
+
+# Register an app as an MCP Service
+
+:::caution Stopgap
+`appkit mcp register` exists only until Asset Bundles can declare an App-backed MCP Service. When that lands, declare the service in `databricks.yml` and this command will be removed.
+:::
+
+`appkit mcp register` registers an AppKit app's `/mcp` endpoint as a Unity Catalog MCP Service, so Unity Gateway serves it at `<workspace host>/ai-gateway/mcp-services/<catalog.schema.name>`. It shells out to the Databricks CLI (`databricks api`) and uses its authentication, so it needs no credentials of its own.
+
+```bash
+npx @databricks/appkit mcp register main.default.my_app --app my-app \
+  --grant data-team --grant someone@example.com --profile my-profile
+```
+
+- `<catalog.schema.name>`: the MCP Service to create, or update if it already exists.
+- `--app <name>`: the app to register. Defaults to the `name` of the single app declared in `databricks.yml`; an app entry without a `name` is rejected.
+- `--grant <principal>` (repeatable): grants `EXECUTE` on the MCP Service and `CAN_USE` on the app. A principal containing `@` is a user, a UUID is a service principal (application ID), anything else is a group. Existing app permissions are kept: a principal that already has any level on the app, such as `CAN_MANAGE` or `CAN_BUILD`, keeps it, and `CAN_USE` is only added for principals with none. The app's permissions are read just before each principal's change; the Permissions API has no conditional update, so if someone changes that principal's app permission at the same moment, the `CAN_USE` can still overwrite it.
+- `--profile <profile>`: Databricks CLI profile, passed to every `databricks` call.
+
+The command prints the Unity Gateway URL to give MCP clients. A new service is created without `include_tool_selectors`. Re-registering an existing service only changes its source to the app and keeps every other field of its config, such as tool selectors, rate limits and policy attachments (`service_policies`). A connection-backed service's `source_connection` is replaced by the app source. If the service changes between the command reading it and updating it, the update fails instead of overwriting that change: run the command again. If its current config or etag can't be read, the service is left unchanged.
+
+## Requirements
+
+- **The app must serve an MCP server at `/mcp`.** AppKit doesn't add one: the app template and the built-in plugins serve no `/mcp` route. Add it to your app yourself, for example a Streamable HTTP endpoint built with the [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) in a custom plugin or route. Without it, the service registers but Unity Gateway has no MCP server to reach.
+- `CAN_MANAGE` on the app, to point a service at it (create and update).
+- To create the service: ownership of the schema, or `CREATE_SERVICE` and `USE_SCHEMA` on it, plus `USE_CATALOG` on the catalog.
+- To update an existing service (re-registering), or to unregister it: ownership of the service or `MANAGE` on it, plus `USE_CATALOG` and `USE_SCHEMA` on its catalog and schema.
+- For `--grant`: ownership of the service or `MANAGE` on it, to give `EXECUTE`, and `CAN_MANAGE` on the app, to give `CAN_USE`.
+- A workspace where the flag `databricks.unitycatalog.aigov.enableMcpAppSource` is on. Otherwise the command fails saying the workspace does not support App sources.
+- Callers need `EXECUTE` on the MCP Service and, today, `CAN_USE` on the app (both given by `--grant`), plus `USE CATALOG` and `USE SCHEMA` on the parent catalog and schema, which `--grant` does not give.
+
+## Unregister
+
+```bash
+npx @databricks/appkit mcp unregister main.default.my_app
+```
+
+Deletes the MCP Service; it needs ownership of the service or `MANAGE` on it (see [Requirements](#requirements)). The app keeps running, and the `CAN_USE` permissions that `--grant` gave on the app stay: remove them from the app's permissions if those principals should no longer use it.
