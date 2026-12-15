@@ -1,8 +1,10 @@
 import type { ToolAnnotations } from "shared";
 import type { z } from "zod";
 
-import { getCallerContext } from "../../../context/execution-context";
-import { inDevNoTokenFallback } from "../../../context/request-scope";
+import {
+  getCallerContext,
+  inDevNoTokenFallback,
+} from "../../../context/execution-context";
 import { ServiceContext } from "../../../context/service-context";
 import type { WorkspaceClient } from "../../../workspace-client";
 import type { FunctionTool } from "./function-tool";

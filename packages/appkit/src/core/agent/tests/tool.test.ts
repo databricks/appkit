@@ -4,7 +4,10 @@ import { describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 
 import { snapshotCallerContext } from "../../../context/caller-context";
-import { runInCallerContext } from "../../../context/execution-context";
+import {
+  runInCallerContext,
+  runOutsideCallerScope,
+} from "../../../context/execution-context";
 import { createRequestScope } from "../../../context/request-scope";
 import {
   createMockRequest,
@@ -216,6 +219,7 @@ describe("tool()", () => {
     // without an OpenTelemetry context manager (none is registered here).
     const services = mockServiceContext({
       serviceDatabricksClient: { name: "app" },
+      userDatabricksClient: { name: "user" },
     });
     vi.stubEnv("NODE_ENV", "development");
     try {
@@ -225,6 +229,15 @@ describe("tool()", () => {
       await expect(t.execute({})).rejects.toThrow(
         'declares runAs: "user", but no caller is in scope',
       );
+      // Nor is the fallback inherited: a nested request that carries a token gets its caller,
+      // and leaving that caller's scope there fails closed instead of reaching the App.
+      await scope.run(async () => {
+        const nested = createRequestScope(createMockRequest({ obo: true }));
+        expect(await nested.run(() => t.execute({}))).toBe("user");
+        await expect(
+          nested.run(() => runOutsideCallerScope(() => t.execute({}))),
+        ).rejects.toThrow('declares runAs: "user", but no caller is in scope');
+      });
     } finally {
       vi.unstubAllEnvs();
       services.restore();

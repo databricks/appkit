@@ -1,5 +1,3 @@
-import { AsyncLocalStorage } from "node:async_hooks";
-
 import { createContextKey, context as otelContext } from "@opentelemetry/api";
 import type { Request } from "express";
 
@@ -7,6 +5,7 @@ import { AuthenticationError } from "../errors";
 import { createLogger } from "../logging/logger";
 import {
   runInCallerContext,
+  runInDevNoTokenFallback,
   runInLegacyCallerContext,
 } from "./execution-context";
 import { hasOboResource } from "./resource-capabilities";
@@ -14,16 +13,6 @@ import { ServiceContext } from "./service-context";
 
 const logger = createLogger("execution-context");
 const DEV_OBO_FALLBACK_KEY = createContextKey("appkit.devOboFallback");
-// The same fact as DEV_OBO_FALLBACK_KEY, readable without an OpenTelemetry context manager.
-const devNoTokenFallback = new AsyncLocalStorage<true>();
-
-/**
- * @internal True only inside createRequestScope's development fallback for a
- * request without a forwarded token, which deliberately runs as the App.
- */
-export function inDevNoTokenFallback(): boolean {
-  return devNoTokenFallback.getStore() === true;
-}
 
 /** Internal scope shared by shorthand calls and the whole run block. */
 export interface RequestScope {
@@ -54,7 +43,7 @@ export function createRequestScope(
     );
     return {
       run: (fn) =>
-        devNoTokenFallback.run(true, () =>
+        runInDevNoTokenFallback(() =>
           otelContext.with(
             otelContext.active().setValue(DEV_OBO_FALLBACK_KEY, true),
             fn,
