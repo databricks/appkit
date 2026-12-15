@@ -221,6 +221,10 @@ describe("tool()", () => {
     try {
       const scope = createRequestScope(createMockRequest({}));
       expect(await scope.run(() => t.execute({}))).toBe("app");
+      // Development alone isn't enough: a call outside any request scope still fails closed.
+      await expect(t.execute({})).rejects.toThrow(
+        'declares runAs: "user", but no caller is in scope',
+      );
     } finally {
       vi.unstubAllEnvs();
       services.restore();

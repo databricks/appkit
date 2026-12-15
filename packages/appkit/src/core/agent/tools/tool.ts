@@ -2,6 +2,7 @@ import type { ToolAnnotations } from "shared";
 import type { z } from "zod";
 
 import { getCallerContext } from "../../../context/execution-context";
+import { inDevNoTokenFallback } from "../../../context/request-scope";
 import { ServiceContext } from "../../../context/service-context";
 import type { WorkspaceClient } from "../../../workspace-client";
 import type { FunctionTool } from "./function-tool";
@@ -55,8 +56,8 @@ export interface ToolConfig<S extends z.ZodType> {
   /**
    * Honoured by mcp() only; agents use their own identity. A tool that declares
    * `"user"` never gets the App's client from `ctx.client`: read without a caller
-   * in scope (e.g. in an agent that isn't on-behalf-of-user), it throws. In
-   * development a request without a forwarded token runs as the App, as elsewhere.
+   * in scope (e.g. in an agent that isn't on-behalf-of-user), it throws. Only a
+   * development request without a forwarded token runs it as the App, as elsewhere.
    */
   runAs?: "user" | "app";
   /** User API scopes required when served by mcp(); ignored by agents. */
@@ -109,11 +110,9 @@ export function tool<S extends z.ZodType>(config: ToolConfig<S>): FunctionTool {
       // request fires) can't pick up that request's identity. The service client
       // stays lazy, so a tool that never reads `client` runs outside AppKit.
       const caller = getCallerContext();
-      // Development without a forwarded token runs as the App on purpose, as createRequestScope does.
+      // Only createRequestScope's development fallback for a tokenless request runs a user tool as the App.
       const asApp =
-        !caller &&
-        config.runAs === "user" &&
-        process.env.NODE_ENV !== "development";
+        !caller && config.runAs === "user" && !inDevNoTokenFallback();
       return config.execute(parsed.data as z.infer<S>, {
         get client() {
           if (asApp)
