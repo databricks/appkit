@@ -494,8 +494,8 @@ your own App, and keep that local origin out of production.
 
 #### Claude
 
-Claude cannot reach `localhost`, so trying a view in Claude means making your
-local App public.
+Claude cannot reach `localhost`, so trying a view in Claude needs an App it
+can reach over HTTPS.
 
 :::warning
 A tunnel exposes every route of the local App, not just `/mcp`. In local
@@ -505,14 +505,13 @@ call its tools. Tunnel only an App that serves the tools you are testing, keep
 the tunnel up only while you test, and do not share the URL.
 :::
 
-Prefer testing against a deployed App, or protect your tunnel hostname with
-authentication, for example [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/).
-
-The simplest option is a public quick tunnel, with the risks above. Expose the
-App over HTTPS, for example with Cloudflare's
-[`cloudflared`](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/)
-binary: `cloudflared tunnel --url http://localhost:8000`. Then add
-`https://<tunnel host>/mcp` as a custom connector. See
+Use a deployed App and add `https://<app host>/mcp` as a custom connector. If
+you must try a local App, expose it only through a tunnel that requires
+authentication, for example one protected by
+[Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/),
+and add `https://<tunnel host>/mcp`. Never use an open tunnel, such as a
+`cloudflared` quick tunnel: it serves the dev server's tools, with your
+credentials, to anyone who has the URL. See
 [Get started with custom connectors using remote MCP](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
 and [Add a connector that isn't in the directory](https://claude.com/docs/connectors/custom/add-unlisted).
 Stop the tunnel when you are done.
