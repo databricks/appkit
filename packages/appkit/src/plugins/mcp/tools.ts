@@ -217,24 +217,41 @@ export function resolveTools(
         // Only a real list in `only` may publish write tools; `only: null` or a string must not.
         const served = (annotations?: ToolAnnotations) =>
           Array.isArray(rest.only) || isReadOnly(annotations);
-        const defs = provider.getAgentTools();
         const refuse = (tool: string) => {
           throw new Error(
             `MCP toolkit "${name}": tool "${tool}" would be named "__proto__", which can't be served; give it another name with toolkit({ rename })`,
           );
         };
-        // A record built as {} drops a "__proto__" key (it sets the prototype); refuse a served one instead.
-        const servedProto = defs.find(
-          (def) =>
-            served(def.annotations) &&
-            applyToolkitOptions(def.name, name, rest) === "__proto__",
+        // Whether a tool is served goes by its toolkit entry's annotations, as in the loop below. Read
+        // them from a build under the default keys, which are unique and never "__proto__"; tools the
+        // toolkit doesn't return fall back to their definition.
+        const annotationsOf = new Map(
+          provider.getAgentTools().map((def) => [def.name, def.annotations]),
         );
-        if (servedProto) refuse(servedProto.name);
+        if (!Array.isArray(rest.only))
+          for (const entry of Object.values(
+            resolveToolkitFromProvider(name, provider, {
+              only: rest.only,
+              except: rest.except,
+            }),
+          ))
+            annotationsOf.set(
+              entry.localName,
+              entry.annotations ?? entry.def.annotations,
+            );
+        const tools = [...annotationsOf];
+        // A record built as {} drops a "__proto__" key (it sets the prototype); refuse a served one instead.
+        const servedProto = tools.find(
+          ([local, annotations]) =>
+            served(annotations) &&
+            applyToolkitOptions(local, name, rest) === "__proto__",
+        );
+        if (servedProto) refuse(servedProto[0]);
         // Leave unserved tools out before building: the shared builders refuse a "__proto__" key or a
         // name two tools share, which must not stop a tool that isn't served from being skipped.
-        const unserved = defs
-          .filter((def) => !served(def.annotations))
-          .map((def) => def.name);
+        const unserved = tools
+          .filter(([, annotations]) => !served(annotations))
+          .map(([local]) => local);
         const resolved = resolveToolkitFromProvider(
           name,
           provider,
