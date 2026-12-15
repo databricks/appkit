@@ -320,6 +320,21 @@ describe("MCP HTTP", () => {
           {
             origin: "https://public.example",
             "x-forwarded-host": "public.example",
+            "x-forwarded-proto": "https",
+          },
+        )
+      ).response.status,
+    ).toBe(200);
+    // A chain of proxies: the first X-Forwarded-Host is the one the browser saw.
+    expect(
+      (
+        await rpc(
+          "tools/list",
+          {},
+          {
+            origin: "https://public.example",
+            "x-forwarded-host": "public.example, inner.proxy",
+            "x-forwarded-proto": "https",
           },
         )
       ).response.status,
@@ -362,8 +377,40 @@ describe("MCP HTTP", () => {
     const allowHeaders = preflight.headers.get("access-control-allow-headers");
     expect(allowHeaders).toContain("content-type");
     expect(allowHeaders).toContain("mcp-protocol-version");
+    // Sent by the pinned SDK's modern requests.
+    expect(allowHeaders).toContain("mcp-method");
+    expect(allowHeaders).toContain("mcp-name");
     // Identity headers are never allowed, whatever the preflight asks for.
     expect(allowHeaders).not.toContain("x-forwarded");
+    // Same host as the request but another scheme: cross-origin, so a listed one gets CORS.
+    const otherScheme = {
+      origin: allowed,
+      "x-forwarded-host": "allowed.example",
+      "x-forwarded-proto": "http",
+    };
+    expect(
+      (await rpc("tools/list", {}, otherScheme)).response.headers.get(
+        "access-control-allow-origin",
+      ),
+    ).toBe(allowed);
+    const otherSchemePreflight = await fetch(url, {
+      method: "OPTIONS",
+      headers: { ...otherScheme, "access-control-request-method": "POST" },
+    });
+    expect(otherSchemePreflight.status).toBe(204);
+    expect(
+      otherSchemePreflight.headers.get("access-control-allow-origin"),
+    ).toBe(allowed);
+    // Truly same origin (scheme included) needs no CORS headers.
+    expect(
+      (
+        await rpc(
+          "tools/list",
+          {},
+          { ...otherScheme, "x-forwarded-proto": "https" },
+        )
+      ).response.headers.get("access-control-allow-origin"),
+    ).toBeNull();
     const foreignPreflight = await fetch(url, {
       method: "OPTIONS",
       headers: {

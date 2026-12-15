@@ -139,6 +139,7 @@ describe("loadMcpDir", () => {
   it("prefers dist/ then build/ over source", async () => {
     write("server/mcp/tools/whoami.ts", toolFile("source"));
     write("build/mcp/tools/whoami.mjs", toolFile("build"));
+    write("build/mcp/tools/whoami.d.mjs", "export {};\n");
     const run = async () => {
       const tools = (await loadMcpDir(cwd))?.tools({} as Plugins) ?? {};
       return (tools.whoami as { description: string }).description;

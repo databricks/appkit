@@ -1,7 +1,8 @@
 import type { ToolAnnotations } from "shared";
 import type { z } from "zod";
 
-import { getWorkspaceClient } from "../../../context/execution-context";
+import { getCallerContext } from "../../../context/execution-context";
+import { ServiceContext } from "../../../context/service-context";
 import type { WorkspaceClient } from "../../../workspace-client";
 import type { FunctionTool } from "./function-tool";
 import { toToolJSONSchema } from "./json-schema";
@@ -141,10 +142,13 @@ export function tool<
       if (!parsed.success) {
         return toolInputError(formatZodError(parsed.error, labelForErrors));
       }
-      // Lazy, so a tool that never reads `client` runs outside AppKit (unit tests).
+      // The caller is captured now, so a `client` read later (in a callback another
+      // request fires) can't pick up that request's identity. The service client
+      // stays lazy, so a tool that never reads `client` runs outside AppKit.
+      const caller = getCallerContext();
       return config.execute(parsed.data as z.infer<S>, {
         get client() {
-          return getWorkspaceClient();
+          return (caller ?? ServiceContext.get()).client;
         },
       });
     },

@@ -1,6 +1,11 @@
+import { EventEmitter } from "node:events";
+
 import { describe, expect, test } from "vitest";
 import { z } from "zod";
 
+import { snapshotCallerContext } from "../../../context/caller-context";
+import { runInCallerContext } from "../../../context/execution-context";
+import type { WorkspaceClient } from "../../../workspace-client";
 import { formatZodError, tool } from "../tools/tool";
 
 describe("tool()", () => {
@@ -158,6 +163,30 @@ describe("tool()", () => {
       execute: (_args, ctx) => ctx.client,
     });
     await expect(reads.execute({})).rejects.toThrow();
+  });
+
+  test("ctx.client keeps the caller of the call, even when read in another caller's scope", async () => {
+    const caller = (name: string) =>
+      snapshotCallerContext({
+        client: { name } as unknown as WorkspaceClient,
+        principal: { type: "user", userId: name },
+        tokenFingerprint: name,
+        workspaceId: Promise.resolve("ws"),
+      });
+    const emitter = new EventEmitter();
+    const t = tool({
+      description: "reads ctx.client in a callback",
+      schema: z.object({}),
+      execute: (_args, ctx) =>
+        new Promise((resolve) =>
+          emitter.once("free", () =>
+            resolve((ctx.client as unknown as { name: string }).name),
+          ),
+        ),
+    });
+    const pending = runInCallerContext(caller("alice"), () => t.execute({}));
+    runInCallerContext(caller("bob"), () => emitter.emit("free"));
+    expect(await pending).toBe("alice");
   });
 });
 
