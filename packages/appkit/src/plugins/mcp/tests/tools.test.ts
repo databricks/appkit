@@ -322,6 +322,38 @@ describe("MCP tools", () => {
     expect(names).toEqual(["x", standIn]);
   });
 
+  it("keeps a real key that a later record's stand-in would have overwritten", () => {
+    const fake = createTestPluginContext({ sample: { alpha: "" } });
+    const tool = (effect: "read" | "write") =>
+      defineTool({
+        description: effect,
+        schema: z.object({}),
+        annotations: { effect },
+        execute: () => "",
+      });
+    Object.assign(fake.ctx.getToolProviders()[0].provider, {
+      toolkit: () => ({
+        // A read tool whose real key happens to look like a stand-in...
+        ...buildToolkitEntries(
+          "sample",
+          { gamma: tool("read") },
+          { rename: { gamma: "x#beta" } },
+        ),
+        // ...followed by a record where beta clashes with alpha on "x" and gets a stand-in.
+        ...buildToolkitEntries(
+          "sample",
+          { alpha: tool("write"), beta: tool("write") },
+          { rename: { alpha: "x", beta: "x" } },
+        ),
+      }),
+    });
+    expect(
+      resolveTools(fake.ctx, (plugins) => plugins.sample.toolkit()).map(
+        (t) => t.name,
+      ),
+    ).toEqual(["x#beta"]);
+  });
+
   it("fails instead of dropping tools renamed to __proto__", () => {
     const fake = createTestPluginContext({ sample: { read: "", other: "" } });
     for (const def of fake.providers.get("sample")?.tools ?? [])

@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { randomUUID } from "node:crypto";
 
 import type { AgentToolDefinition } from "shared";
 
@@ -63,7 +64,8 @@ export function buildToolkitEntries(
   return out;
 }
 
-const keepAll = new AsyncLocalStorage<true>();
+// The random tag of the active keepEveryToolkitTool scope, part of every stand-in key it places.
+const keepAll = new AsyncLocalStorage<string>();
 // On an entry placed under a stand-in key: that key and the real key it stands for. Carried by the
 // entry (spreads and copies keep it), so no other entry under the same string can be taken for it.
 const standIn = Symbol("toolkit.standIn");
@@ -84,7 +86,7 @@ export function keepEveryToolkitTool<T>(fn: () => T): {
   keyOf: (recordKey: string, entry: ToolkitEntry) => string;
 } {
   return {
-    result: keepAll.run(true, fn),
+    result: keepAll.run(randomUUID(), fn),
     keyOf: (recordKey, entry) => {
       const placed = (entry as Marked)[standIn];
       return placed?.recordKey === recordKey ? placed.key : recordKey;
@@ -99,12 +101,15 @@ export function placeToolkitKey(
   localName: string,
   key: string,
 ): string {
-  if (!keepAll.getStore()) {
+  const tag = keepAll.getStore();
+  if (tag === undefined) {
     assertToolkitKey(out, pluginName, localName, key);
     return key;
   }
   if (key !== "__proto__" && !Object.hasOwn(out, key)) return key;
-  let recordKey = `${key}#${localName}`;
+  // The mark on the entry decides what the key stands for; the random tag keeps it from colliding
+  // with (and, in a composed record, overwriting) a real key that another build produced.
+  let recordKey = `${key}#${localName}#${tag}`;
   while (Object.hasOwn(out, recordKey)) recordKey += "#";
   return recordKey;
 }
