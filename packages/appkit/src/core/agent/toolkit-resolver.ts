@@ -1,6 +1,6 @@
 import type { ToolProvider } from "shared";
 
-import { assertToolkitKey } from "./build-toolkit";
+import { assertToolkitKey, leftOut } from "./build-toolkit";
 import { applyToolkitOptions } from "./toolkit-options";
 import type { ToolkitEntry, ToolkitOptions } from "./types";
 
@@ -44,7 +44,7 @@ export function resolveToolkitFromProvider(
   const out: Record<string, ToolkitEntry> = {};
   for (const tool of provider.getAgentTools()) {
     const key = applyToolkitOptions(tool.name, pluginName, opts);
-    if (key === null) continue;
+    if (key === null || leftOut(tool.annotations)) continue;
     assertToolkitKey(out, pluginName, tool.name, key);
 
     out[key] = {

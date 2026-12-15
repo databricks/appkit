@@ -12,6 +12,7 @@ import {
 } from "../../context/execution-context";
 import { createRequestScope } from "../../context/request-scope";
 import { getPluginResourceTypes } from "../../context/resource-capabilities";
+import { withToolkitFilter } from "../../core/agent/build-toolkit";
 import { createPluginsProxy } from "../../core/agent/plugins-map";
 import { getRequiredScopes } from "../../core/agent/scope-error";
 import { applyToolkitOptions } from "../../core/agent/toolkit-options";
@@ -222,42 +223,19 @@ export function resolveTools(
             `MCP toolkit "${name}": tool "${tool}" would be named "__proto__", which can't be served; give it another name with toolkit({ rename })`,
           );
         };
-        // Whether a tool is served goes by its toolkit entry's annotations, as in the loop below. Read
-        // them from a build under the default keys, which are unique and never "__proto__"; tools the
-        // toolkit doesn't return fall back to their definition.
-        const annotationsOf = new Map(
-          provider.getAgentTools().map((def) => [def.name, def.annotations]),
-        );
-        if (!Array.isArray(rest.only))
-          for (const entry of Object.values(
-            resolveToolkitFromProvider(name, provider, {
-              only: rest.only,
-              except: rest.except,
-            }),
-          ))
-            annotationsOf.set(
-              entry.localName,
-              entry.annotations ?? entry.def.annotations,
-            );
-        const tools = [...annotationsOf];
         // A record built as {} drops a "__proto__" key (it sets the prototype); refuse a served one instead.
-        const servedProto = tools.find(
-          ([local, annotations]) =>
-            served(annotations) &&
-            applyToolkitOptions(local, name, rest) === "__proto__",
-        );
-        if (servedProto) refuse(servedProto[0]);
-        // Leave unserved tools out before building: the shared builders refuse a "__proto__" key or a
-        // name two tools share, which must not stop a tool that isn't served from being skipped.
-        const unserved = tools
-          .filter(([, annotations]) => !served(annotations))
-          .map(([local]) => local);
-        const resolved = resolveToolkitFromProvider(
-          name,
-          provider,
-          unserved.length
-            ? { ...rest, except: [...(rest.except ?? []), ...unserved] }
-            : rest,
+        const proto = provider
+          .getAgentTools()
+          .find(
+            (def) =>
+              served(def.annotations) &&
+              applyToolkitOptions(def.name, name, rest) === "__proto__",
+          )?.name;
+        if (proto !== undefined) refuse(proto);
+        // Build with the requested options, leaving unserved tools out as it goes: the shared builders
+        // refuse a "__proto__" key or a name two tools share, which must not stop an unserved tool.
+        const resolved = withToolkitFilter(served, () =>
+          resolveToolkitFromProvider(name, provider, rest),
         );
         const own = Object.hasOwn(resolved, "__proto__")
           ? resolved.__proto__

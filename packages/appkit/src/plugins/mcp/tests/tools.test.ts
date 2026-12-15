@@ -124,6 +124,59 @@ describe("MCP tools", () => {
     ]);
   });
 
+  it("judges tools by the entries built for the requested options", () => {
+    const fake = createTestPluginContext({ sample: { read: "" } });
+    const registry = (annotations?: { effect: "read" }) => ({
+      read: defineTool({
+        description: "read",
+        schema: z.object({}),
+        annotations,
+        execute: () => "",
+      }),
+    });
+    // This provider marks the tool read-only only under the "public." prefix.
+    Object.assign(fake.ctx.getToolProviders()[0].provider, {
+      toolkit: (opts?: { prefix?: string }) =>
+        buildToolkitEntries(
+          "sample",
+          registry(opts?.prefix === "public." ? { effect: "read" } : undefined),
+          opts,
+        ),
+    });
+    expect(
+      resolveTools(fake.ctx, (plugins) =>
+        plugins.sample.toolkit({ prefix: "public." }),
+      ).map((t) => t.name),
+    ).toEqual(["public.read"]);
+  });
+
+  it("does not convert the schema of a tool it won't serve", () => {
+    const fake = createTestPluginContext({ sample: { read: "", write: "" } });
+    const registry = {
+      read: defineTool({
+        description: "read",
+        schema: z.object({}),
+        annotations: { effect: "read" },
+        execute: () => "",
+      }),
+      // JSON Schema can't represent z.custom(), so converting it throws.
+      write: defineTool({
+        description: "write",
+        schema: z.object({ value: z.custom<Buffer>(() => true) }),
+        annotations: { effect: "write" },
+        execute: () => "",
+      }),
+    };
+    Object.assign(fake.ctx.getToolProviders()[0].provider, {
+      toolkit: (opts?: object) => buildToolkitEntries("sample", registry, opts),
+    });
+    expect(
+      resolveTools(fake.ctx, (plugins) => plugins.sample.toolkit()).map(
+        (t) => t.name,
+      ),
+    ).toEqual(["sample.read"]);
+  });
+
   it("fails instead of dropping tools renamed to __proto__", () => {
     const fake = createTestPluginContext({ sample: { read: "", other: "" } });
     for (const def of fake.providers.get("sample")?.tools ?? [])
