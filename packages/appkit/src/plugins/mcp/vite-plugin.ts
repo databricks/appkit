@@ -212,6 +212,8 @@ export function appKitMcpViewsPlugin(): Plugin {
       viteRoot = config.root;
       command = config.command;
       nested = config.plugins.some((plugin) => plugin.name === NESTED_PLUGIN);
+      // A reused instance serves a new dev server after the last one closed.
+      closed = false;
     },
 
     configureServer(server) {

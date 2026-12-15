@@ -212,6 +212,36 @@ describe("development rebuilds", () => {
     await vi.waitFor(() => expect(mocks.build).toHaveBeenCalledTimes(2));
   });
 
+  it("builds views again when the same plugin instance serves a new dev server", async () => {
+    const root = makeTempDir("reuse");
+    mkdirSync(join(root, "mcp/views"), { recursive: true });
+    writeFileSync(join(root, "mcp/views/a.tsx"), "");
+    mocks.build.mockReset().mockResolvedValue(undefined);
+    const plugin = appKitMcpViewsPlugin();
+    const configResolved = plugin.configResolved as (
+      config: ResolvedConfig,
+    ) => void;
+    const configureServer = plugin.configureServer as (
+      server: ViteDevServer,
+    ) => void;
+    const closeBundle = plugin.closeBundle as () => void;
+    const serve = () =>
+      configResolved({
+        root,
+        command: "serve",
+        plugins: [],
+      } as unknown as ResolvedConfig);
+
+    serve();
+    configureServer(makeServer().server);
+    await vi.waitFor(() => expect(mocks.build).toHaveBeenCalledTimes(1));
+    closeBundle();
+
+    serve();
+    configureServer(makeServer().server);
+    await vi.waitFor(() => expect(mocks.build).toHaveBeenCalledTimes(2));
+  });
+
   it("continues after a view fails and retries it when its source changes", async () => {
     const root = makeTempDir("rebuild");
     mkdirSync(join(root, "mcp/views"), { recursive: true });
