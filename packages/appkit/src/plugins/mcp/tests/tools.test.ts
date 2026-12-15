@@ -73,6 +73,26 @@ describe("MCP tools", () => {
     }
   });
 
+  it("serves a read tool that shares a renamed name with an unserved write tool", () => {
+    const fake = createTestPluginContext({ sample: { read: "", write: "" } });
+    const [read, write] = fake.providers.get("sample")?.tools ?? [];
+    read.annotations = { effect: "read" };
+    write.annotations = { effect: "write" };
+    const rename = { read: "lookup", write: "lookup" };
+    const tools = resolveTools(fake.ctx, (plugins) =>
+      plugins.sample.toolkit({ rename }),
+    );
+    expect(tools.map((t) => [t.name, t.annotations.readOnlyHint])).toEqual([
+      ["lookup", true],
+    ]);
+    // Serving both is still a name clash.
+    expect(() =>
+      resolveTools(fake.ctx, (plugins) =>
+        plugins.sample.toolkit({ rename, only: ["read", "write"] }),
+      ),
+    ).toThrow('both map to "lookup"');
+  });
+
   it("fails instead of dropping tools renamed to __proto__", () => {
     const fake = createTestPluginContext({ sample: { read: "", other: "" } });
     for (const def of fake.providers.get("sample")?.tools ?? [])
