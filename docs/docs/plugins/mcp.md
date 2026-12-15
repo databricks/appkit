@@ -25,8 +25,8 @@ direct calls exists. Restrict access to the App accordingly.
 entry yourself:
 
 ```ts
-import { createApp, genie, server } from "@databricks/appkit";
-import { mcp, tool } from "@databricks/appkit/beta";
+import { createApp, genie, server, tool } from "@databricks/appkit";
+import { mcp } from "@databricks/appkit/beta";
 import { z } from "zod";
 
 await createApp({
