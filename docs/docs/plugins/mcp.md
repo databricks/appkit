@@ -112,9 +112,9 @@ would follow a symlink that development skips. Compiled `dist/mcp/tools` or
 `build/mcp/tools` (`.js`, `.mjs`) wins over the `.ts` sources, and a `.ts` file
 that the runtime cannot import fails startup. `mcp.md` is always read from
 source. Declaration files (`.d.ts`) and symlinks are not tools and are skipped.
-When the `.ts` sources ship with the build, a compiled tool is served only while
-its source exists as a regular file, so stale output of a deleted tool, or of a
-symlink a glob build followed, is not served. Tool files load once; restart to
+Deploy `server/mcp/` with the build: a compiled tool is served only while its
+`.ts` source in `server/mcp/tools/` exists as a regular file, so stale output of
+a deleted tool, or of a symlink a glob build followed, is not served. Tool files load once; restart to
 pick up changes.
 
 ## Configure in code

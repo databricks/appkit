@@ -119,8 +119,14 @@ export async function loadMcpDir(
         }
       };
       add(fileTools);
-      for (const { pluginName, opts } of toolkits)
+      for (const { pluginName, opts } of toolkits) {
+        // Own keys only: a typo would read undefined, and "constructor" Object.prototype.
+        if (!Object.hasOwn(plugins, pluginName))
+          throw new Error(
+            `MCP server (${mdPath}) references 'plugin:${pluginName}', but plugin '${pluginName}' is not registered. Available: ${Object.keys(plugins).join(", ") || "<none>"}`,
+          );
         add(Object.entries(plugins[pluginName].toolkit(opts)));
+      }
       if (queries?.length) {
         if (!("analytics" in plugins))
           throw new Error(
@@ -192,9 +198,9 @@ async function loadToolFiles(cwd: string): Promise<[string, AgentTool][]> {
     throw err;
   }
   const sourceDir = path.resolve(cwd, TOOLS_DIR);
-  // When the sources ship with the build, serve what development would: a compiled
-  // tool whose source is gone (stale output) or a symlink (a glob build follows it) is not.
-  const checkSource = dir !== sourceDir && existsSync(sourceDir);
+  // server/mcp/ ships with the build (mcp.md is read from it), so serve what development would:
+  // a compiled tool whose source is gone (stale output) or a symlink (a glob build follows it) is not.
+  const checkSource = dir !== sourceDir;
   const tools: [string, AgentTool][] = [];
   for (const name of names) {
     const file = path.join(dir, name);
