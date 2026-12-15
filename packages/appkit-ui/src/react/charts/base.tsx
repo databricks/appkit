@@ -51,8 +51,15 @@ import {
   identifyChartComponents,
   mergeChartOptions,
   type OptionBuilderContext,
+  PIE_MAX_SLICES,
 } from "./options";
-import { useChartUITokens, useResolvedColors, useThemeColors } from "./theme";
+import {
+  useChartUITokens,
+  useResolvedColors,
+  sampleRampForSeries,
+  useThemeColors,
+  withThemeFallback,
+} from "./theme";
 import type {
   ChartClickDatum,
   ChartColorPalette,
@@ -193,14 +200,21 @@ function pieValueError(normalized: {
   return `yKey "${field}" has negative values (such as ${negative}). A pie shows parts of a whole; use a BarChart for values that can be negative.`;
 }
 
-/** True when a pie has nothing to draw: every value is 0, null or missing. */
-function pieIsEmpty(normalized: {
+/**
+ * Slices a pie draws: the renderer keeps finite values above 0, so zero, null,
+ * missing, negative and non-finite values have none.
+ */
+function countPieSlices(normalized: {
   yFields: string[];
   yDataMap?: Record<string, (string | number | null)[]>;
-}): boolean {
+}): number {
   const field = normalized.yFields[0];
   const values = field ? (normalized.yDataMap?.[field] ?? []) : [];
-  return !values.some((v) => v !== null && Number(v) > 0);
+  let count = 0;
+  for (const v of values) {
+    if (v !== null && Number.isFinite(Number(v)) && Number(v) > 0) count++;
+  }
+  return count;
 }
 
 /**
@@ -274,8 +288,19 @@ function toSparkline(opt: Record<string, unknown>): Record<string, unknown> {
     ...extra,
   });
   const { legend: _legend, title: _title, dataZoom: _zoom, ...rest } = opt;
+  // The y axis fits the data (scale), so its zero line is hidden mid-tile: an
+  // area that crossed zero filled a detached band between the line and 0.
+  // Unstacked areas fill down to the bottom of the tile instead.
+  const series = Array.isArray(opt.series)
+    ? opt.series.map((s: Record<string, unknown>) =>
+        s.areaStyle && !s.stack
+          ? { ...s, areaStyle: { ...(s.areaStyle as object), origin: "start" } }
+          : s,
+      )
+    : opt.series;
   return {
     ...rest,
+    series,
     grid: { left: 2, right: 2, top: 4, bottom: 4, containLabel: false },
     xAxis: hidden(opt.xAxis),
     yAxis: Array.isArray(opt.yAxis)
@@ -551,7 +576,15 @@ export function BaseChart({
   const themeColors = useThemeColors(resolvedPalette);
   // Theme tokens such as var(--chart-cat-1) are resolved before ECharts.
   const resolvedCustomColors = useResolvedColors(customColors);
-  const colors = resolvedCustomColors ?? themeColors;
+  const paletteColors = useMemo(
+    () =>
+      withThemeFallback(
+        resolvedCustomColors,
+        themeColors,
+        chartType === "heatmap",
+      ),
+    [resolvedCustomColors, themeColors, chartType],
+  );
 
   // Radar polygons keep their color by name: a series' color used to follow
   // its index, so removing the first series recolored the rest.
@@ -665,7 +698,6 @@ export function BaseChart({
   const normalized = useMemo(() => {
     if (chartType === "heatmap") {
       return normalizeHeatmapData(data, xKey, yAxisKey, yKey, {
-        keepNulls: v3,
         xOrder,
         yOrder,
       });
@@ -721,12 +753,22 @@ export function BaseChart({
               : null),
     [keyError, chartType, isPieChart, isRadarChart, normalized],
   );
+  // Slices that are drawn: zero, null and missing values have none.
+  const pieSliceCount = useMemo(
+    () =>
+      !isPieChart
+        ? 0
+        : "yDataMap" in normalized
+          ? countPieSlices(normalized)
+          : normalized.xData.length,
+    [isPieChart, normalized],
+  );
   // All-zero pies used to draw a full ring of equal "0%" slices, and an
   // all-zero radar a dot.
   const pieEmpty =
     (isPieChart || isRadarChart) &&
     "yDataMap" in normalized &&
-    (isPieChart ? pieIsEmpty(normalized) : allZero(normalized));
+    (isPieChart ? pieSliceCount === 0 : allZero(normalized));
   useEffect(() => {
     if (chartError) {
       console.error(`[appkit-ui] ${chartType} chart: ${chartError}`);
@@ -738,10 +780,28 @@ export function BaseChart({
     chartType === "pie" || chartType === "donut"
       ? v3
         ? 0
-        : normalized.xData.length
+        : pieSliceCount
       : chartType === "heatmap"
         ? 0
         : normalized.yFields.length;
+  // colorPalette="sequential" on series or slices: spread them over the ramp.
+  const sampleRamp =
+    resolvedPalette === "sequential" &&
+    chartType !== "heatmap" &&
+    !resolvedCustomColors?.some((color) => color !== undefined);
+  const rampCount =
+    colorCount ||
+    (chartType === "pie" || chartType === "donut"
+      ? Math.min(pieSliceCount, PIE_MAX_SLICES)
+      : normalized.xData.length);
+  const colors = useMemo(
+    () =>
+      sampleRamp
+        ? sampleRampForSeries(paletteColors, rampCount)
+        : paletteColors,
+    [sampleRamp, paletteColors, rampCount],
+  );
+
   useEffect(() => {
     if (colorCount > MAX_DISTINCT_COLORS) {
       console.warn(

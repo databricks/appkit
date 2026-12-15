@@ -565,7 +565,7 @@ describe("normalizeHeatmapData", () => {
     expect(result.heatmapData).toHaveLength(4);
   });
 
-  test("handles null values as zero", () => {
+  test("leaves null values out (an empty cell, not 0)", () => {
     const data = [
       { x: "A", y: "1", value: 100 },
       { x: "B", y: "1", value: null },
@@ -574,8 +574,8 @@ describe("normalizeHeatmapData", () => {
     const result = normalizeHeatmapData(data, "x", "y", "value");
 
     const values = result.heatmapData.map((d) => d[2]);
-    expect(values).toContain(100);
-    expect(values).toContain(0); // null converted to 0
+    expect(values).toEqual([100]);
+    expect(result.min).toBe(100);
   });
 
   test("handles negative values for min/max", () => {
@@ -788,7 +788,7 @@ describe("missing measures", () => {
     expect(result.yDataMapWithNulls?.value).toEqual([1, null]);
   });
 
-  test("heatmap: a missing value is an empty cell with keepNulls", () => {
+  test("heatmap: a missing value is an empty cell, with or without keepNulls", () => {
     const rows = [
       { x: "a", y: "r", v: 2 },
       { x: "b", y: "r", v: null },
@@ -797,7 +797,6 @@ describe("missing measures", () => {
     const legacy = normalizeHeatmapData(rows, "x", "y", "v");
     expect(legacy.heatmapData).toEqual([
       [0, 0, 2],
-      [1, 0, 0],
       [2, 0, 8],
     ]);
     const v3 = normalizeHeatmapData(rows, "x", "y", "v", { keepNulls: true });

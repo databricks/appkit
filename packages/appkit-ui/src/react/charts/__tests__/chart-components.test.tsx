@@ -4,7 +4,9 @@ import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { useAnalyticsQuery } from "../../hooks/use-analytics-query";
 import { AreaChart } from "../area";
 import { BarChart } from "../bar";
+import { FALLBACK_COLORS_SEQUENTIAL } from "../constants";
 import { LineChart } from "../line";
+import { PieChart } from "../pie";
 import { RadarChart } from "../radar";
 import { chartOption, installEChartsEnv } from "./helpers/echarts-env";
 
@@ -378,5 +380,60 @@ describe("many series", () => {
       warn.mock.calls.some(([m]) => String(m).includes("colors repeat")),
     ).toBe(true);
     warn.mockRestore();
+  });
+});
+
+describe('colorPalette="sequential" on pies', () => {
+  test("sampling counts the drawn slices, not the input rows", async () => {
+    const rows = Array.from({ length: 10 }, (_, i) => ({
+      c: `s${i}`,
+      v: i < 2 ? 5 : 0,
+    }));
+    const { container } = render(
+      <PieChart data={rows} xKey="c" yKey="v" colorPalette="sequential" />,
+    );
+    await waitFor(() => expect(chartOption(container)).toBeDefined());
+    const option = chartOption<{ color: string[] }>(container);
+    expect(option?.color).toEqual([
+      FALLBACK_COLORS_SEQUENTIAL[2],
+      FALLBACK_COLORS_SEQUENTIAL[7],
+    ]);
+  });
+
+  test("a non-finite value is not a slice", async () => {
+    const rows = [
+      { c: "a", v: Infinity },
+      { c: "b", v: 5 },
+      { c: "c", v: 5 },
+    ];
+    const { container } = render(
+      <PieChart data={rows} xKey="c" yKey="v" colorPalette="sequential" />,
+    );
+    await waitFor(() => expect(chartOption(container)).toBeDefined());
+    const option = chartOption<{ color: string[] }>(container);
+    expect(option?.color).toEqual([
+      FALLBACK_COLORS_SEQUENTIAL[2],
+      FALLBACK_COLORS_SEQUENTIAL[7],
+    ]);
+  });
+});
+
+describe('colorPalette="sequential" on series', () => {
+  test("series skip the ramp steps next to the background", async () => {
+    const { container } = render(
+      <BarChart
+        data={[{ c: "A", a: 1, b: 2, d: 3 }]}
+        xKey="c"
+        yKey={["a", "b", "d"]}
+        colorPalette="sequential"
+      />,
+    );
+    await waitFor(() => expect(chartOption(container)).toBeDefined());
+    const option = chartOption<{ color: string[] }>(container);
+    expect(option?.color).toEqual([
+      FALLBACK_COLORS_SEQUENTIAL[2],
+      FALLBACK_COLORS_SEQUENTIAL[5],
+      FALLBACK_COLORS_SEQUENTIAL[7],
+    ]);
   });
 });

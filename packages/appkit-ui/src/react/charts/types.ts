@@ -105,18 +105,23 @@ export interface ChartBaseProps {
   /**
    * Color palette to use. Auto-selected based on chart type if not specified.
    * - "categorical": Distinct colors for different categories (bar, pie, line)
-   * - "sequential": Gradient for magnitude/intensity (heatmap)
+   * - "sequential": Gradient for magnitude/intensity (heatmap). On series and
+   *   slices the colors are spread over the ramp, skipping the light steps
+   *   next to the background
    * - "diverging": Two-tone for positive/negative values
    */
   colorPalette?: ChartColorPalette;
   /**
-   * Custom colors for series (overrides colorPalette): hex, `rgb()` or `hsl()`
-   * strings, or theme tokens such as `var(--chart-cat-1)`, which are resolved
-   * against the root element before drawing (and again on theme change).
-   * Without it, series colors are the CSS variables `--chart-cat-1` to
-   * `--chart-cat-8` on `:root` (`--chart-seq-*` and `--chart-div-*` for the
-   * sequential and diverging palettes). ECharts can't parse `oklch()`, so the
-   * variables must hold hex, rgb or hsl values.
+   * Custom colors for series (overrides colorPalette): any CSS color (hex,
+   * `rgb()`, `hsl()`, `oklch()`, `color-mix()` …) or theme tokens such as
+   * `var(--chart-cat-1)`, which are resolved against the root element before
+   * drawing (and again on theme change). Without it, series colors are the CSS
+   * variables `--chart-cat-1` to `--chart-cat-8` on `:root` (`--chart-seq-*`
+   * and `--chart-div-*` for the sequential and diverging palettes). Colors
+   * ECharts can't parse are converted to `rgba()` in the browser. An empty
+   * array uses the theme palette; an invalid or unresolved entry takes the
+   * theme color for its slot (a heatmap drops it), with a console warning.
+   * Series past the end of a short array take the theme's colors.
    */
   colors?: string[];
   /**

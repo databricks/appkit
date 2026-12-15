@@ -157,7 +157,7 @@ import {
   agents,
   DatabricksAdapter,
   supervisorTools,
-} from "@databricks/appkit/beta";
+} from "@databricks/appkit";
 
 const assistant = createAgent({
   instructions: "You are a helpful assistant.",
