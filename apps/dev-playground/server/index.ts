@@ -19,6 +19,7 @@ import { lakebaseExamples } from "./lakebase-examples-plugin";
 import { mcpCodeConfig } from "./mcp-code";
 import { reconnect } from "./reconnect-plugin";
 import { telemetryExamples } from "./telemetry-example-plugin";
+import { readInsideVolume } from "./volume-policies";
 
 function createMockClient() {
   const client = createWorkspaceClient({
@@ -84,8 +85,9 @@ createApp({
         files: { policy: files.policy.allowAll() },
         // baseline: everything allowed
         allow_all: { policy: files.policy.allowAll() },
-        // read-only: uploads/mkdir/delete return 403
-        public_read: { policy: files.policy.publicRead() },
+        // read-only: uploads/mkdir/delete return 403, and paths stay inside
+        // the volume (the MCP example lists it as files.public_read.list)
+        public_read: { policy: readInsideVolume },
         // locked: every action returns 403 (yes, even list)
         deny_all: { policy: files.policy.denyAll() },
         // SP can do everything, users can only read (docs example)

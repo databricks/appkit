@@ -1,10 +1,12 @@
 import type { ToolAnnotations } from "shared";
 import type { z } from "zod";
 
-import { getWorkspaceClient } from "../../../context/execution-context";
+import { getCallerContext } from "../../../context/execution-context";
+import { ServiceContext } from "../../../context/service-context";
 import type { WorkspaceClient } from "../../../workspace-client";
 import type { FunctionTool } from "./function-tool";
 import { toToolJSONSchema } from "./json-schema";
+import { toolInputError } from "./tool-input-error";
 
 /** Second argument of a {@link ToolConfig.execute}. */
 export interface ToolContext {
@@ -97,13 +99,6 @@ export interface ToolConfig<
   ) => ToolResult<O> | Promise<ToolResult<O>>;
 }
 
-const toolSchemas = new WeakMap<FunctionTool, z.ZodType>();
-
-/** The zod schema behind a `tool()`, so a caller can report invalid arguments as an error. */
-export function getToolSchema(tool: FunctionTool): z.ZodType | undefined {
-  return toolSchemas.get(tool);
-}
-
 /**
  * Factory for defining function tools with Zod schemas.
  *
@@ -126,7 +121,7 @@ export function tool<
   // legible when `name` is omitted.
   const labelForErrors = config.name ?? "tool";
 
-  const fn: FunctionTool = {
+  return {
     type: "function",
     ...(config.name !== undefined ? { name: config.name } : {}),
     description: config.description,
@@ -145,18 +140,19 @@ export function tool<
     execute: async (args: Record<string, unknown>) => {
       const parsed = config.schema.safeParse(args);
       if (!parsed.success) {
-        return formatZodError(parsed.error, labelForErrors);
+        return toolInputError(formatZodError(parsed.error, labelForErrors));
       }
-      // Lazy, so a tool that never reads `client` runs outside AppKit (unit tests).
+      // The caller is captured now, so a `client` read later (in a callback another
+      // request fires) can't pick up that request's identity. The service client
+      // stays lazy, so a tool that never reads `client` runs outside AppKit.
+      const caller = getCallerContext();
       return config.execute(parsed.data as z.infer<S>, {
         get client() {
-          return getWorkspaceClient();
+          return (caller ?? ServiceContext.get()).client;
         },
       });
     },
   };
-  toolSchemas.set(fn, config.schema);
-  return fn;
 }
 
 /**

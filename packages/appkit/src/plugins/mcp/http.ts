@@ -1,20 +1,42 @@
-import type { ErrorRequestHandler, RequestHandler, Response } from "express";
+import type {
+  ErrorRequestHandler,
+  Request,
+  RequestHandler,
+  Response,
+} from "express";
 
 import { AppKitError } from "../../errors/base";
 import { createLogger } from "../../logging/logger";
 
 const logger = createLogger("mcp");
 
-/** Response headers the MCP SDK client reads back on a cross-origin response. */
-const EXPOSE_HEADERS = "mcp-session-id, mcp-protocol-version";
-/** What a browser MCP client sends; never echoed from the preflight, so identity headers such as x-forwarded-access-token stay out. */
-const ALLOW_HEADERS =
-  "content-type, accept, authorization, mcp-protocol-version, mcp-session-id, last-event-id";
+// What a browser MCP client sends; identity headers such as x-forwarded-access-token are never allowed.
+const allowedHeaders =
+  "content-type, accept, authorization, mcp-protocol-version, mcp-session-id, mcp-method, mcp-name, last-event-id";
 
-function setCorsHeaders(res: Response, origin: string): void {
+/** Let a listed cross-origin browser client read the response. */
+function allowListedOrigin(
+  req: Request,
+  res: Response,
+  allowedOrigins: string[],
+): void {
+  const origin = req.header("origin");
+  if (origin === undefined || !allowedOrigins.includes(origin)) return;
   res.setHeader("Access-Control-Allow-Origin", origin);
-  res.setHeader("Vary", "Origin");
-  res.setHeader("Access-Control-Expose-Headers", EXPOSE_HEADERS);
+  res.vary("Origin");
+}
+
+/** The origin the browser saw for this request: scheme and host from the proxy headers when present. */
+function requestOrigin(req: Request): string | undefined {
+  const proto =
+    req.header("x-forwarded-proto")?.split(",")[0].trim() ?? req.protocol;
+  const host =
+    req.header("x-forwarded-host")?.split(",")[0].trim() ?? req.header("host");
+  try {
+    return new URL(`${proto}://${host}`).origin;
+  } catch {
+    return undefined;
+  }
 }
 
 export function originGuard(allowedOrigins: string[] = []): RequestHandler {
@@ -26,14 +48,13 @@ export function originGuard(allowedOrigins: string[] = []): RequestHandler {
       const parsed = new URL(origin);
       valid =
         (parsed.protocol === "http:" || parsed.protocol === "https:") &&
-        parsed.origin === origin &&
-        (parsed.host ===
-          (req.header("x-forwarded-host") ?? req.header("host")) ||
-          allowedOrigins.includes(origin));
+        parsed.origin === origin;
     } catch {
       /* invalid Origin */
     }
-    if (!valid) {
+    // Same origin means scheme, host and port; a different scheme is cross-origin and needs CORS.
+    if (valid && origin === requestOrigin(req)) return next();
+    if (!valid || !allowedOrigins.includes(origin)) {
       res.status(403).json({
         jsonrpc: "2.0",
         id: null,
@@ -41,32 +62,19 @@ export function originGuard(allowedOrigins: string[] = []): RequestHandler {
       });
       return;
     }
-    // Same host and not listed: a same-origin call, which needs no CORS headers.
-    // A listed origin always gets them, also on the same host with another scheme.
-    if (!allowedOrigins.includes(origin)) return next();
-
-    // Allowed cross-origin browser client: answer CORS for it. No
-    // Access-Control-Allow-Credentials — tokens never ride on these calls.
-    setCorsHeaders(res, origin);
-    if (req.method === "OPTIONS") {
-      res.setHeader("Access-Control-Allow-Methods", "POST");
-      res.setHeader("Access-Control-Allow-Headers", ALLOW_HEADERS);
-      res.setHeader("Access-Control-Max-Age", "600");
-      res.status(204).end();
-      return;
-    }
-    next();
+    allowListedOrigin(req, res, allowedOrigins);
+    if (req.method !== "OPTIONS") return next();
+    res.setHeader("Access-Control-Allow-Methods", "POST");
+    res.setHeader("Access-Control-Allow-Headers", allowedHeaders);
+    res.status(204).end();
   };
 }
 
-export function mcpErrorHandler(
-  allowedOrigins: string[] = [],
-): ErrorRequestHandler {
-  return (error, req, res, next) => {
+export const mcpErrorHandler =
+  (allowedOrigins: string[] = []): ErrorRequestHandler =>
+  (error, req, res, next) => {
     if (res.headersSent) return next(error);
-    const origin = req.header("origin");
-    if (origin !== undefined && allowedOrigins.includes(origin))
-      setCorsHeaders(res, origin);
+    allowListedOrigin(req, res, allowedOrigins);
     const status =
       error instanceof AppKitError
         ? error.statusCode
@@ -94,4 +102,3 @@ export function mcpErrorHandler(
       .status(status)
       .json({ jsonrpc: "2.0", id: null, error: { code, message } });
   };
-}

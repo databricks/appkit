@@ -24,7 +24,18 @@ export const queryMetadataBundleSchema = z
         "Bundle format version. Compared against QUERY_METADATA_BUNDLE_VERSION.",
       ),
     queries: z
-      .record(z.string(), z.object({ columns: z.array(queryColumnSchema) }))
+      .record(
+        z.string(),
+        z.object({
+          columns: z.array(queryColumnSchema),
+          sqlHash: z
+            .string()
+            .optional()
+            .describe(
+              "Fingerprint of the SQL text the columns were described from. Absent in bundles written before fingerprints existed; such entries are treated as stale.",
+            ),
+        }),
+      )
       .describe("Result columns, keyed by query name."),
   })
   .describe(

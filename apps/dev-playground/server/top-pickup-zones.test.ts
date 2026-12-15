@@ -34,12 +34,18 @@ const fakeClient = {
   statementExecution: { executeStatement, getStatementResult, cancelStatement },
 } as unknown as WorkspaceClient;
 
+// The tool runs as the App, so tool() hands it the service client.
 vi.mock(
-  "../../../packages/appkit/src/context/execution-context",
-  async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
-    getWorkspaceClient: () => fakeClient,
-  }),
+  "../../../packages/appkit/src/context/service-context",
+  async (importOriginal) => {
+    const actual = await importOriginal<Record<string, any>>();
+    return {
+      ...actual,
+      ServiceContext: Object.assign(Object.create(actual.ServiceContext), {
+        get: () => ({ client: fakeClient }),
+      }),
+    };
+  },
 );
 // getWarehouseId needs an initialized app; the test binds a fixture warehouse instead.
 vi.mock("@databricks/appkit", async (importOriginal) => ({

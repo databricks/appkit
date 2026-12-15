@@ -18,6 +18,7 @@ import { Route as ServingRouteRouteImport } from './routes/serving.route'
 import { Route as ReconnectRouteRouteImport } from './routes/reconnect.route'
 import { Route as QueryDedupRouteRouteImport } from './routes/query-dedup.route'
 import { Route as PolicyMatrixRouteRouteImport } from './routes/policy-matrix.route'
+import { Route as PickupZonesRouteRouteImport } from './routes/pickup-zones.route'
 import { Route as MetricViewsRouteRouteImport } from './routes/metric-views.route'
 import { Route as LakebaseRouteRouteImport } from './routes/lakebase.route'
 import { Route as JobsRouteRouteImport } from './routes/jobs.route'
@@ -76,6 +77,11 @@ const QueryDedupRouteRoute = QueryDedupRouteRouteImport.update({
 const PolicyMatrixRouteRoute = PolicyMatrixRouteRouteImport.update({
   id: '/policy-matrix',
   path: '/policy-matrix',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PickupZonesRouteRoute = PickupZonesRouteRouteImport.update({
+  id: '/pickup-zones',
+  path: '/pickup-zones',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MetricViewsRouteRoute = MetricViewsRouteRouteImport.update({
@@ -164,6 +170,7 @@ export interface FileRoutesByFullPath {
   '/jobs': typeof JobsRouteRoute
   '/lakebase': typeof LakebaseRouteRoute
   '/metric-views': typeof MetricViewsRouteRoute
+  '/pickup-zones': typeof PickupZonesRouteRoute
   '/policy-matrix': typeof PolicyMatrixRouteRoute
   '/query-dedup': typeof QueryDedupRouteRoute
   '/reconnect': typeof ReconnectRouteRoute
@@ -189,6 +196,7 @@ export interface FileRoutesByTo {
   '/jobs': typeof JobsRouteRoute
   '/lakebase': typeof LakebaseRouteRoute
   '/metric-views': typeof MetricViewsRouteRoute
+  '/pickup-zones': typeof PickupZonesRouteRoute
   '/policy-matrix': typeof PolicyMatrixRouteRoute
   '/query-dedup': typeof QueryDedupRouteRoute
   '/reconnect': typeof ReconnectRouteRoute
@@ -215,6 +223,7 @@ export interface FileRoutesById {
   '/jobs': typeof JobsRouteRoute
   '/lakebase': typeof LakebaseRouteRoute
   '/metric-views': typeof MetricViewsRouteRoute
+  '/pickup-zones': typeof PickupZonesRouteRoute
   '/policy-matrix': typeof PolicyMatrixRouteRoute
   '/query-dedup': typeof QueryDedupRouteRoute
   '/reconnect': typeof ReconnectRouteRoute
@@ -242,6 +251,7 @@ export interface FileRouteTypes {
     | '/jobs'
     | '/lakebase'
     | '/metric-views'
+    | '/pickup-zones'
     | '/policy-matrix'
     | '/query-dedup'
     | '/reconnect'
@@ -267,6 +277,7 @@ export interface FileRouteTypes {
     | '/jobs'
     | '/lakebase'
     | '/metric-views'
+    | '/pickup-zones'
     | '/policy-matrix'
     | '/query-dedup'
     | '/reconnect'
@@ -292,6 +303,7 @@ export interface FileRouteTypes {
     | '/jobs'
     | '/lakebase'
     | '/metric-views'
+    | '/pickup-zones'
     | '/policy-matrix'
     | '/query-dedup'
     | '/reconnect'
@@ -318,6 +330,7 @@ export interface RootRouteChildren {
   JobsRouteRoute: typeof JobsRouteRoute
   LakebaseRouteRoute: typeof LakebaseRouteRoute
   MetricViewsRouteRoute: typeof MetricViewsRouteRoute
+  PickupZonesRouteRoute: typeof PickupZonesRouteRoute
   PolicyMatrixRouteRoute: typeof PolicyMatrixRouteRoute
   QueryDedupRouteRoute: typeof QueryDedupRouteRoute
   ReconnectRouteRoute: typeof ReconnectRouteRoute
@@ -392,6 +405,13 @@ declare module '@tanstack/react-router' {
       path: '/policy-matrix'
       fullPath: '/policy-matrix'
       preLoaderRoute: typeof PolicyMatrixRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pickup-zones': {
+      id: '/pickup-zones'
+      path: '/pickup-zones'
+      fullPath: '/pickup-zones'
+      preLoaderRoute: typeof PickupZonesRouteRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/metric-views': {
@@ -510,6 +530,7 @@ const rootRouteChildren: RootRouteChildren = {
   JobsRouteRoute: JobsRouteRoute,
   LakebaseRouteRoute: LakebaseRouteRoute,
   MetricViewsRouteRoute: MetricViewsRouteRoute,
+  PickupZonesRouteRoute: PickupZonesRouteRoute,
   PolicyMatrixRouteRoute: PolicyMatrixRouteRoute,
   QueryDedupRouteRoute: QueryDedupRouteRoute,
   ReconnectRouteRoute: ReconnectRouteRoute,

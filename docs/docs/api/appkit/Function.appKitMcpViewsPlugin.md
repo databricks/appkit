@@ -1,7 +1,7 @@
 # Function: appKitMcpViewsPlugin()
 
 ```ts
-function appKitMcpViewsPlugin(): Plugin$1;
+function appKitMcpViewsPlugin(): Plugin;
 ```
 
 Builds every `client/mcp/views/<name>.tsx` into a single-file
@@ -12,4 +12,4 @@ this one line covers both.
 
 ## Returns
 
-`Plugin$1`
+`Plugin`

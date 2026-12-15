@@ -106,8 +106,8 @@ export async function loadMcpDir(
       const out: AgentTools = {};
       const add = (entries: [string, AgentTool][]) => {
         for (const [key, entry] of entries) {
-          // `out.__proto__ = …` would drop the tool, and the MCP SDK's plain-object registry rejects inherited keys.
-          if (key in Object.prototype)
+          // `out.__proto__ = …` would set the record's prototype and drop the tool.
+          if (key === "__proto__")
             throw new Error(
               `MCP tool name "${key}" is reserved: rename it in ${dir}.`,
             );
@@ -177,17 +177,33 @@ async function loadToolFiles(cwd: string): Promise<[string, AgentTool][]> {
   let names: string[];
   try {
     // Regular files only: symlinks and subfolders are skipped, as for agents.
+    // A declaration (`.d.ts`, or the `.d.mjs` a build emits for one) has no tool export.
     names = (await fs.readdir(dir, { withFileTypes: true }))
-      .filter((e) => e.isFile() && extensions.includes(path.extname(e.name)))
+      .filter(
+        (e) =>
+          e.isFile() &&
+          extensions.includes(path.extname(e.name)) &&
+          !/\.d\.[cm]?[jt]s$/.test(e.name),
+      )
       .map((e) => e.name)
       .sort();
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw err;
   }
+  const sourceDir = path.resolve(cwd, TOOLS_DIR);
+  // When the sources ship with the build, serve what development would: a compiled
+  // tool whose source is gone (stale output) or a symlink (a glob build follows it) is not.
+  const checkSource = dir !== sourceDir && existsSync(sourceDir);
   const tools: [string, AgentTool][] = [];
   for (const name of names) {
     const file = path.join(dir, name);
+    const stem = path.basename(name, path.extname(name));
+    if (
+      checkSource &&
+      !(await isRegularFile(path.join(sourceDir, `${stem}.ts`)))
+    )
+      continue;
     const mod = await importCodeModule(file, "MCP tool");
     // Agents only warn here; a tool that silently goes missing is worse.
     if (!mod)
@@ -197,7 +213,16 @@ async function loadToolFiles(cwd: string): Promise<[string, AgentTool][]> {
       );
     if (!isFunctionTool(mod.default))
       throw new Error(`MCP tool file '${file}' must default-export a tool().`);
-    tools.push([path.basename(name, path.extname(name)), mod.default]);
+    tools.push([stem, mod.default]);
   }
   return tools;
+}
+
+async function isRegularFile(file: string): Promise<boolean> {
+  try {
+    return (await fs.lstat(file)).isFile();
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw err;
+  }
 }

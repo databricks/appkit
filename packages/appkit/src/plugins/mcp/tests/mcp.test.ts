@@ -9,10 +9,23 @@ import { z } from "zod";
 
 import { AppKitMcpClient } from "../../../connectors/mcp/client";
 import { getCallerContext } from "../../../context/execution-context";
+import {
+  defineTool,
+  executeFromRegistry,
+} from "../../../core/agent/tools/define-tool";
 import { tool } from "../../../core/agent/tools/tool";
 import { AuthenticationError } from "../../../errors";
 import { createTestPluginContext } from "../../../testing/test-plugin-context";
 import { McpPlugin } from "../mcp";
+
+// A plugin tool registry whose schema check fails only in zod (the JSON Schema allows odd numbers).
+const reportsRegistry = {
+  count: defineTool({
+    description: "count",
+    schema: z.object({ n: z.number().refine((n) => n % 2 === 0) }),
+    execute: ({ n }) => `even ${n}`,
+  }),
+};
 
 const token = {
   "x-forwarded-access-token": "token",
@@ -33,6 +46,10 @@ describe("MCP HTTP", () => {
       {
         lakebase: {
           query: () => getCallerContext()?.principal.userId ?? "app",
+        },
+        reports: {
+          count: (args: unknown) =>
+            executeFromRegistry(reportsRegistry, "count", args),
         },
       },
       {
@@ -66,6 +83,23 @@ describe("MCP HTTP", () => {
       allowedOrigins: ["https://allowed.example"],
       tools: (plugins: any) => ({
         ...plugins.lakebase.toolkit({ runAs: "app" }),
+        ...plugins.reports.toolkit({ only: ["count"], runAs: "app" }),
+        even: tool({
+          description: "even",
+          schema: z.object({ n: z.number().refine((n) => n % 2 === 0) }),
+          runAs: "app",
+          annotations: { effect: "read" },
+          execute: ({ n }) => `even ${n}`,
+        }),
+        // Legitimate output that happens to read like a validation failure.
+        echo: tool({
+          description: "echo",
+          schema: z.object({}),
+          runAs: "app",
+          annotations: { effect: "read" },
+          execute: () =>
+            "Invalid arguments for nothing: this is the tool's real output",
+        }),
         user: tool({
           description: "user",
           schema: z.object({}),
@@ -171,10 +205,35 @@ describe("MCP HTTP", () => {
     expect(failure.content[0].text).toBe('Tool "failure" failed.');
     expect(log.mock.calls.flat().join(" ")).toContain("private detail");
   });
+  it("returns a tool's own argument rejection as isError, without guessing from text", async () => {
+    const run = async (name: string, args: object) =>
+      (await rpc("tools/call", { name, arguments: args })).body.result;
+    // tool(): the zod refinement fails after the JSON Schema check passed.
+    const developer = await run("even", { n: 3 });
+    expect(developer.isError).toBe(true);
+    expect(developer.content[0].text).toContain(
+      "Invalid arguments for tool: n",
+    );
+    expect(await run("even", { n: 4 })).toEqual({
+      content: [{ type: "text", text: "even 4" }],
+    });
+    // A plugin toolkit tool validated by executeFromRegistry.
+    const plugin = await run("reports.count", { n: 3 });
+    expect(plugin.isError).toBe(true);
+    expect(plugin.content[0].text).toContain("Invalid arguments for count: n");
+    expect((await run("reports.count", { n: 2 })).isError).toBeUndefined();
+    // Text alone never makes a result an error.
+    const echo = await run("echo", {});
+    expect(echo.isError).toBeUndefined();
+    expect(echo.content[0].text).toContain("this is the tool's real output");
+  });
   it("lists names and annotations", async () => {
     const { body } = await rpc("tools/list");
     expect(body.result.tools.map((t: any) => t.name)).toEqual([
       "lakebase.query",
+      "reports.count",
+      "even",
+      "echo",
       "user",
       "app",
       "scope",
@@ -248,12 +307,8 @@ describe("MCP HTTP", () => {
       expect(
         response.headers.get("access-control-allow-credentials"),
       ).toBeNull();
-      if (origin === "https://allowed.example") {
+      if (origin === "https://allowed.example")
         expect(response.headers.get("vary")).toContain("Origin");
-        expect(response.headers.get("access-control-expose-headers")).toBe(
-          "mcp-session-id, mcp-protocol-version",
-        );
-      }
     }
   });
   it("applies Origin policy and GET/DELETE return 405", async () => {
@@ -265,6 +320,21 @@ describe("MCP HTTP", () => {
           {
             origin: "https://public.example",
             "x-forwarded-host": "public.example",
+            "x-forwarded-proto": "https",
+          },
+        )
+      ).response.status,
+    ).toBe(200);
+    // A chain of proxies: the first X-Forwarded-Host is the one the browser saw.
+    expect(
+      (
+        await rpc(
+          "tools/list",
+          {},
+          {
+            origin: "https://public.example",
+            "x-forwarded-host": "public.example, inner.proxy",
+            "x-forwarded-proto": "https",
           },
         )
       ).response.status,
@@ -307,8 +377,40 @@ describe("MCP HTTP", () => {
     const allowHeaders = preflight.headers.get("access-control-allow-headers");
     expect(allowHeaders).toContain("content-type");
     expect(allowHeaders).toContain("mcp-protocol-version");
+    // Sent by the pinned SDK's modern requests.
+    expect(allowHeaders).toContain("mcp-method");
+    expect(allowHeaders).toContain("mcp-name");
     // Identity headers are never allowed, whatever the preflight asks for.
     expect(allowHeaders).not.toContain("x-forwarded");
+    // Same host as the request but another scheme: cross-origin, so a listed one gets CORS.
+    const otherScheme = {
+      origin: allowed,
+      "x-forwarded-host": "allowed.example",
+      "x-forwarded-proto": "http",
+    };
+    expect(
+      (await rpc("tools/list", {}, otherScheme)).response.headers.get(
+        "access-control-allow-origin",
+      ),
+    ).toBe(allowed);
+    const otherSchemePreflight = await fetch(url, {
+      method: "OPTIONS",
+      headers: { ...otherScheme, "access-control-request-method": "POST" },
+    });
+    expect(otherSchemePreflight.status).toBe(204);
+    expect(
+      otherSchemePreflight.headers.get("access-control-allow-origin"),
+    ).toBe(allowed);
+    // Truly same origin (scheme included) needs no CORS headers.
+    expect(
+      (
+        await rpc(
+          "tools/list",
+          {},
+          { ...otherScheme, "x-forwarded-proto": "https" },
+        )
+      ).response.headers.get("access-control-allow-origin"),
+    ).toBeNull();
     const foreignPreflight = await fetch(url, {
       method: "OPTIONS",
       headers: {
@@ -328,27 +430,6 @@ describe("MCP HTTP", () => {
   });
 
   it("answers CORS for allowedOrigins and leaves same-origin alone", async () => {
-    const preflight = await fetch(url, {
-      method: "OPTIONS",
-      headers: {
-        origin: "https://allowed.example",
-        "access-control-request-method": "POST",
-        "access-control-request-headers": "content-type, mcp-session-id",
-      },
-    });
-    expect(preflight.status).toBe(204);
-    expect(preflight.headers.get("access-control-allow-origin")).toBe(
-      "https://allowed.example",
-    );
-    expect(preflight.headers.get("access-control-allow-methods")).toBe("POST");
-    expect(preflight.headers.get("access-control-allow-headers")).toBe(
-      "content-type, accept, authorization, mcp-protocol-version, mcp-session-id, last-event-id",
-    );
-    expect(preflight.headers.get("access-control-max-age")).toBe("600");
-    expect(
-      preflight.headers.get("access-control-allow-credentials"),
-    ).toBeNull();
-
     const posted = await rpc(
       "tools/list",
       {},
@@ -359,9 +440,6 @@ describe("MCP HTTP", () => {
       "https://allowed.example",
     );
     expect(posted.response.headers.get("vary")).toContain("Origin");
-    expect(posted.response.headers.get("access-control-expose-headers")).toBe(
-      "mcp-session-id, mcp-protocol-version",
-    );
     expect(
       posted.response.headers.get("access-control-allow-credentials"),
     ).toBeNull();

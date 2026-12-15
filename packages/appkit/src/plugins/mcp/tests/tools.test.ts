@@ -11,6 +11,10 @@ import {
   runInCallerContext,
 } from "../../../context/execution-context";
 import { buildToolkitEntries } from "../../../core/agent/build-toolkit";
+import {
+  defineTool,
+  executeFromRegistry,
+} from "../../../core/agent/tools/define-tool";
 import { tool } from "../../../core/agent/tools/tool";
 import {
   createMockRequest,
@@ -19,6 +23,7 @@ import {
 } from "../../../testing/fixtures";
 import { createMockWorkspaceClient } from "../../../testing/mock-workspace-client";
 import { createTestPluginContext } from "../../../testing/test-plugin-context";
+import { hashSQL } from "../../../type-generator/cache";
 import { buildQueryTools } from "../../analytics/query-tools";
 import { checkScopes, mapAnnotations, resolveTools } from "../tools";
 
@@ -71,6 +76,118 @@ describe("MCP tools", () => {
     }
   });
 
+  it("serves a read tool that shares a renamed name with an unserved write tool", () => {
+    const fake = createTestPluginContext({ sample: { read: "", write: "" } });
+    const [read, write] = fake.providers.get("sample")?.tools ?? [];
+    read.annotations = { effect: "read" };
+    write.annotations = { effect: "write" };
+    const rename = { read: "lookup", write: "lookup" };
+    const tools = resolveTools(fake.ctx, (plugins) =>
+      plugins.sample.toolkit({ rename }),
+    );
+    expect(tools.map((t) => [t.name, t.annotations.readOnlyHint])).toEqual([
+      ["lookup", true],
+    ]);
+    // Serving both is still a name clash.
+    expect(() =>
+      resolveTools(fake.ctx, (plugins) =>
+        plugins.sample.toolkit({ rename, only: ["read", "write"] }),
+      ),
+    ).toThrow('both map to "lookup"');
+  });
+
+  it("serves a read tool whose annotations are only on its toolkit entry", () => {
+    // The definitions carry no annotations; the provider's toolkit entries do.
+    const fake = createTestPluginContext({ sample: { read: "", write: "" } });
+    const registry = {
+      read: defineTool({
+        description: "read",
+        schema: z.object({}),
+        annotations: { effect: "read" },
+        execute: () => "",
+      }),
+      write: defineTool({
+        description: "write",
+        schema: z.object({}),
+        annotations: { effect: "write" },
+        execute: () => "",
+      }),
+    };
+    Object.assign(fake.ctx.getToolProviders()[0].provider, {
+      toolkit: (opts?: object) => buildToolkitEntries("sample", registry, opts),
+    });
+    const names = (opts: object) =>
+      resolveTools(fake.ctx, (plugins) => plugins.sample.toolkit(opts)).map(
+        (t) => t.name,
+      );
+    expect(names({})).toEqual(["sample.read"]);
+    expect(names({ rename: { read: "lookup", write: "lookup" } })).toEqual([
+      "lookup",
+    ]);
+  });
+
+  it("judges tools by the entries built for the requested options", () => {
+    const fake = createTestPluginContext({ sample: { read: "" } });
+    const registry = (annotations?: { effect: "read" }) => ({
+      read: defineTool({
+        description: "read",
+        schema: z.object({}),
+        annotations,
+        execute: () => "",
+      }),
+    });
+    // This provider marks the tool read-only only under the "public." prefix.
+    Object.assign(fake.ctx.getToolProviders()[0].provider, {
+      toolkit: (opts?: { prefix?: string }) =>
+        buildToolkitEntries(
+          "sample",
+          registry(opts?.prefix === "public." ? { effect: "read" } : undefined),
+          opts,
+        ),
+    });
+    expect(
+      resolveTools(fake.ctx, (plugins) =>
+        plugins.sample.toolkit({ prefix: "public." }),
+      ).map((t) => t.name),
+    ).toEqual(["public.read"]);
+  });
+
+  it("judges tools by the entries the provider returns, after it changes them", () => {
+    const fake = createTestPluginContext({ sample: { lookup: "", save: "" } });
+    const registry = {
+      lookup: defineTool({
+        description: "lookup",
+        schema: z.object({}),
+        execute: () => "",
+      }),
+      save: defineTool({
+        description: "save",
+        schema: z.object({}),
+        annotations: { effect: "write" },
+        execute: () => "",
+      }),
+    };
+    // This provider marks lookup read-only on the entry only after building it.
+    Object.assign(fake.ctx.getToolProviders()[0].provider, {
+      toolkit: (opts?: object) => {
+        const entries = buildToolkitEntries("sample", registry, opts);
+        for (const entry of Object.values(entries))
+          if (entry.localName === "lookup")
+            entry.annotations = { effect: "read" };
+        return entries;
+      },
+    });
+    const names = (opts: object) =>
+      resolveTools(fake.ctx, (plugins) => plugins.sample.toolkit(opts)).map(
+        (t) => t.name,
+      );
+    expect(names({ prefix: "public." })).toEqual(["public.lookup"]);
+    // A clash with the unserved write tool doesn't hide it either.
+    expect(
+      names({ prefix: "public.", rename: { lookup: "find", save: "find" } }),
+    ).toEqual(["find"]);
+  });
+
   it("fails instead of dropping tools renamed to __proto__", () => {
     const fake = createTestPluginContext({ sample: { read: "", other: "" } });
     for (const def of fake.providers.get("sample")?.tools ?? [])
@@ -81,7 +198,7 @@ describe("MCP tools", () => {
           rename: { read: "__proto__", other: "__proto__" },
         }),
       ),
-    ).toThrow('can\'t be named "__proto__"');
+    ).toThrow('tool "read" would be named "__proto__"');
   });
 
   it("maps effects, legacy hints and idempotency", () => {
@@ -183,6 +300,348 @@ describe("MCP tools", () => {
       structuredContent: { count: 1 },
     });
     expect(plain).toEqual({ content: [{ type: "text", text: '{"count":1}' }] });
+  });
+
+  it("lets a legacy not-read-only flag win over effect", () => {
+    // Never advertised read-only, whatever effect says.
+    expect(mapAnnotations({ effect: "read", destructive: true })).toEqual({
+      readOnlyHint: false,
+      destructiveHint: true,
+    });
+    expect(mapAnnotations({ effect: "write", destructive: true })).toEqual({
+      readOnlyHint: false,
+      destructiveHint: true,
+    });
+    expect(mapAnnotations({ effect: "read", readOnly: false })).toEqual({
+      readOnlyHint: false,
+      destructiveHint: true,
+    });
+    expect(mapAnnotations({ readOnly: false })).toEqual({
+      readOnlyHint: false,
+      destructiveHint: true,
+    });
+    // An explicit non-destructive legacy write stays non-destructive.
+    expect(mapAnnotations({ readOnly: false, destructive: false })).toEqual({
+      readOnlyHint: false,
+      destructiveHint: false,
+    });
+    // A destructive effect is not softened by a legacy read-only flag.
+    expect(mapAnnotations({ effect: "destructive", readOnly: true })).toEqual({
+      readOnlyHint: false,
+      destructiveHint: true,
+    });
+  });
+
+  it("leaves out a read-effect tool flagged destructive or not read-only unless only names it", () => {
+    const fake = createTestPluginContext({
+      sample: { read: "", flagged: "", writes: "" },
+    });
+    const [read, flagged, writes] = fake.providers.get("sample")?.tools ?? [];
+    read.annotations = { effect: "read" };
+    flagged.annotations = { effect: "read", destructive: true };
+    writes.annotations = { effect: "read", readOnly: false };
+    expect(
+      resolveTools(fake.ctx, (plugins) => plugins.sample.toolkit()).map(
+        (t) => t.name,
+      ),
+    ).toEqual(["sample.read"]);
+    const named = resolveTools(fake.ctx, (plugins) =>
+      plugins.sample.toolkit({ only: ["flagged", "writes"] }),
+    );
+    expect(named.map((t) => [t.name, t.annotations])).toEqual([
+      ["sample.flagged", { readOnlyHint: false, destructiveHint: true }],
+      ["sample.writes", { readOnlyHint: false, destructiveHint: true }],
+    ]);
+  });
+
+  it('refuses a toolkit tool that would be named "__proto__" at startup', () => {
+    const fake = createTestPluginContext({ sample: { ["__proto__"]: "" } });
+    const [def] = fake.providers.get("sample")?.tools ?? [];
+    def.annotations = { effect: "read" };
+    for (const options of [
+      { prefix: "" },
+      { rename: { ["__proto__"]: "__proto__" } },
+    ])
+      expect(() =>
+        resolveTools(fake.ctx, (plugins) => plugins.sample.toolkit(options)),
+      ).toThrow(
+        'MCP toolkit "sample": tool "__proto__" would be named "__proto__"',
+      );
+    // A provider toolkit whose record really has the key is refused too.
+    const own = createTestPluginContext({ other: { read: "" } });
+    const [ownDef] = own.providers.get("other")?.tools ?? [];
+    ownDef.annotations = { effect: "read" };
+    Object.assign(own.ctx.getToolProviders()[0].provider, {
+      toolkit: () =>
+        Object.defineProperty({}, "__proto__", {
+          value: {
+            __toolkitRef: true,
+            pluginName: "other",
+            localName: "read",
+            def: ownDef,
+          },
+          enumerable: true,
+        }),
+    });
+    expect(() =>
+      resolveTools(own.ctx, (plugins) => plugins.other.toolkit()),
+    ).toThrow('MCP toolkit "other": tool "read" would be named "__proto__"');
+    // The usual prefixed name is an ordinary key and is served.
+    expect(
+      resolveTools(fake.ctx, (plugins) => plugins.sample.toolkit())[0].name,
+    ).toBe("sample.__proto__");
+  });
+
+  it('starts when a toolkit only contains an unserved "__proto__" tool', () => {
+    const fake = createTestPluginContext({
+      sample: { read: "", ["__proto__"]: "" },
+    });
+    const [read, proto] = fake.providers.get("sample")?.tools ?? [];
+    read.annotations = { effect: "read" };
+    proto.annotations = { effect: "write" };
+    // Not read-only, so a toolkit without `only` would not serve it.
+    expect(
+      resolveTools(fake.ctx, (plugins) =>
+        plugins.sample.toolkit({ prefix: "" }),
+      ).map((t) => t.name),
+    ).toEqual(["read"]);
+    // `only` leaves it out.
+    expect(
+      resolveTools(fake.ctx, (plugins) =>
+        plugins.sample.toolkit({ prefix: "", only: ["read"] }),
+      ).map((t) => t.name),
+    ).toEqual(["read"]);
+    // Selecting it still fails with its name.
+    expect(() =>
+      resolveTools(fake.ctx, (plugins) =>
+        plugins.sample.toolkit({ prefix: "", only: ["__proto__"] }),
+      ),
+    ).toThrow('tool "__proto__" would be named "__proto__"');
+    // The same for a provider's own record that holds an unserved "__proto__" entry.
+    Object.assign(fake.ctx.getToolProviders()[0].provider, {
+      toolkit: () =>
+        Object.defineProperty(
+          {
+            read: {
+              __toolkitRef: true,
+              pluginName: "sample",
+              localName: "read",
+              def: read,
+            },
+          },
+          "__proto__",
+          {
+            value: {
+              __toolkitRef: true,
+              pluginName: "sample",
+              localName: "__proto__",
+              def: proto,
+            },
+            enumerable: true,
+          },
+        ),
+    });
+    expect(
+      resolveTools(fake.ctx, (plugins) => plugins.sample.toolkit()).map(
+        (t) => t.name,
+      ),
+    ).toEqual(["read"]);
+  });
+
+  it("checks real zod schemas, resolving local $ref", () => {
+    const shared = z.object({ id: z.string() }).meta({ id: "McpTestShared" });
+    const selfUnion: z.ZodType = z.lazy(() =>
+      z.union([z.object({ a: z.string() }), selfUnion]),
+    );
+    const tree: z.ZodType = z.lazy(() =>
+      z.union([
+        z.object({ leaf: z.string() }),
+        z.object({ kids: z.array(tree) }),
+      ]),
+    );
+    const expr: z.ZodType = z
+      .lazy(() => z.union([z.object({ lit: z.number() }), expr]))
+      .meta({ id: "McpTestExpr" });
+    const cases: [string, z.ZodType, boolean][] = [
+      ["object", z.object({ a: z.string() }), true],
+      [
+        "union of objects",
+        z.union([z.object({ a: z.string() }), z.object({ b: z.string() })]),
+        true,
+      ],
+      [
+        "discriminated union of objects",
+        z.discriminatedUnion("kind", [
+          z.object({ kind: z.literal("a") }),
+          z.object({ kind: z.literal("b") }),
+        ]),
+        true,
+      ],
+      [
+        "intersection of objects",
+        z.intersection(
+          z.object({ a: z.string() }),
+          z.object({ b: z.string() }),
+        ),
+        true,
+      ],
+      // A branch that refers back to the schema being checked ($ref "#").
+      ["recursive z.lazy union", selfUnion, true],
+      ["recursive z.lazy tree", tree, true],
+      // A root $ref into $defs whose union refers back to itself.
+      ["recursive registered union", expr, true],
+      // zod emits a registered sub-schema used twice as $ref into $defs.
+      ["shared sub-schema", z.object({ left: shared, right: shared }), true],
+      [
+        "union with a $ref branch",
+        z.union([shared, z.object({ b: z.string() })]),
+        true,
+      ],
+      ["string", z.string(), false],
+      ["any", z.any(), false],
+      [
+        "union with a non-object branch",
+        z.union([z.object({ a: z.string() }), z.string()]),
+        false,
+      ],
+      [
+        "union whose $ref branch is not an object",
+        z.union([
+          z.string().meta({ id: "McpTestString" }),
+          z.object({ b: z.string() }),
+        ]),
+        false,
+      ],
+    ];
+    const fake = createTestPluginContext({});
+    for (const [label, schema, accepted] of cases) {
+      const resolve = () =>
+        resolveTools(fake.ctx, () => ({
+          probe: tool({
+            description: label,
+            schema,
+            runAs: "app",
+            execute: () => "ok",
+          }),
+        }));
+      if (accepted) expect(resolve()[0].name, label).toBe("probe");
+      else
+        expect(resolve, label).toThrow(
+          'MCP tool "probe" needs an object input schema',
+        );
+    }
+    // An unresolvable ref is refused too.
+    const refs = createTestPluginContext({ sample: { missing: "" } });
+    const [missing] = refs.providers.get("sample")?.tools ?? [];
+    missing.annotations = { effect: "read" };
+    missing.parameters = { $ref: "#/$defs/Missing", $defs: {} } as never;
+    expect(() =>
+      resolveTools(refs.ctx, (plugins) => plugins.sample.toolkit()),
+    ).toThrow('MCP tool "sample.missing" needs an object input schema');
+  });
+
+  it("accepts nested unions of objects and type-less schemas with properties only", () => {
+    const fake = createTestPluginContext({
+      sample: { nested: "", props: "", bare: "", deep: "" },
+    });
+    const defs = fake.providers.get("sample")?.tools ?? [];
+    const object = (key: string) => ({
+      type: "object",
+      properties: { [key]: { type: "string" } },
+    });
+    const schemas = [
+      { anyOf: [{ oneOf: [object("a"), object("b")] }, object("c")] },
+      { properties: { a: { type: "string" } } },
+      {},
+      { anyOf: [{ allOf: [object("a"), { type: "string" }] }, object("c")] },
+    ];
+    defs.forEach((def, i) => {
+      def.annotations = { effect: "read" };
+      def.parameters = schemas[i] as never;
+    });
+    const serve = (only: string) => () =>
+      resolveTools(fake.ctx, (plugins) =>
+        plugins.sample.toolkit({ only: [only] }),
+      );
+    expect(serve("nested")()[0].name).toBe("sample.nested");
+    expect(serve("props")()[0].name).toBe("sample.props");
+    expect(serve("bare")).toThrow(
+      'MCP tool "sample.bare" needs an object input schema',
+    );
+    expect(serve("deep")).toThrow(
+      'MCP tool "sample.deep" needs an object input schema',
+    );
+    // A tool() built from a nested zod union of objects is served; z.any() is not.
+    expect(
+      resolveTools(fake.ctx, () => ({
+        either: tool({
+          description: "either",
+          schema: z.union([
+            z.union([z.object({ a: z.string() }), z.object({ b: z.string() })]),
+            z.object({ c: z.string() }),
+          ]),
+          runAs: "app",
+          execute: () => "ok",
+        }),
+      }))[0].name,
+    ).toBe("either");
+    expect(() =>
+      resolveTools(fake.ctx, () => ({
+        anything: tool({
+          description: "anything",
+          schema: z.any(),
+          runAs: "app",
+          execute: () => "ok",
+        }),
+      })),
+    ).toThrow('MCP tool "anything" needs an object input schema');
+  });
+
+  it("accepts an allOf of objects and refuses any other allOf at startup", () => {
+    const fake = createTestPluginContext({ sample: { both: "", mixed: "" } });
+    const [both, mixed] = fake.providers.get("sample")?.tools ?? [];
+    const object = (key: string) => ({
+      type: "object",
+      properties: { [key]: { type: "string" } },
+    });
+    both.annotations = { effect: "read" };
+    both.parameters = { allOf: [object("a"), object("b")] } as never;
+    mixed.annotations = { effect: "read" };
+    mixed.parameters = { allOf: [object("a"), { type: "string" }] } as never;
+    expect(
+      resolveTools(fake.ctx, (plugins) =>
+        plugins.sample.toolkit({ only: ["both"] }),
+      ).map((t) => t.name),
+    ).toEqual(["sample.both"]);
+    expect(() =>
+      resolveTools(fake.ctx, (plugins) =>
+        plugins.sample.toolkit({ only: ["mixed"] }),
+      ),
+    ).toThrow('MCP tool "sample.mixed" needs an object input schema');
+    // A tool() whose zod intersection can't merge into one object emits allOf too.
+    expect(() =>
+      resolveTools(fake.ctx, () => ({
+        joined: tool({
+          description: "joined",
+          schema: z.intersection(z.object({ a: z.string() }), z.string()),
+          runAs: "app",
+          execute: () => "ok",
+        }),
+      })),
+    ).toThrow('MCP tool "joined" needs an object input schema');
+  });
+
+  it("refuses a tools(plugins) result whose prototype was replaced", () => {
+    const fake = createTestPluginContext({});
+    const hello = tool({
+      description: "hello",
+      schema: z.object({}),
+      runAs: "app",
+      execute: () => "hi",
+    });
+    expect(() =>
+      resolveTools(fake.ctx, () => ({ __proto__: hello }) as never),
+    ).toThrow("must return a plain object");
   });
 
   it("records user scopes and logs their union and app identity", async () => {
@@ -376,6 +835,27 @@ describe("MCP tools", () => {
     }
   });
 
+  it("rejects a runAs other than user or app", () => {
+    const fake = createTestPluginContext({ sample: { read: "" } });
+    expect(() =>
+      resolveTools(fake.ctx, () => ({
+        typo: tool({
+          description: "typo",
+          schema: z.object({}),
+          runAs: "App" as "app",
+          execute: () => "",
+        }),
+      })),
+    ).toThrow('MCP tool "typo": runAs must be "user" or "app" (got "App")');
+    expect(() =>
+      resolveTools(fake.ctx, (plugins) =>
+        plugins.sample.toolkit({ runAs: "service" as "app" }),
+      ),
+    ).toThrow(
+      'MCP toolkit "sample": runAs must be "user" or "app" (got "service")',
+    );
+  });
+
   it("leaves a provider's cached toolkit record intact and keeps runAs per call", () => {
     const fake = createTestPluginContext({ sample: { read: "", write: "" } });
     const provider = fake.ctx.getToolProviders()[0].provider;
@@ -485,7 +965,7 @@ describe("MCP tools", () => {
     );
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toContain(
-      "Invalid arguments for even: count",
+      "Invalid arguments for tool: count",
     );
     expect(execute).not.toHaveBeenCalled();
     expect(
@@ -662,6 +1142,7 @@ describe("MCP tools", () => {
                 { name: "day", type: "DATE" },
                 { name: "tags", type: "ARRAY<STRING>" },
               ],
+              sqlHash: hashSQL("-- @description Wide\nSELECT 1"),
             },
           },
         }),
@@ -687,7 +1168,8 @@ describe("MCP tools", () => {
           buildToolkitEntries("analytics", registry, { prefix: "" }),
       });
       vi.spyOn(provider, "executeAgentTool").mockImplementation(
-        async (name, args, signal) => registry[name].execute(args, signal),
+        (name, args, signal) =>
+          executeFromRegistry(registry, name, args, signal),
       );
       const [wide] = resolveTools(fake.ctx, (plugins) =>
         plugins.analytics.queries(),
@@ -704,6 +1186,43 @@ describe("MCP tools", () => {
         truncated: true,
       });
       expect(result.structuredContent?.rows).toHaveLength(100);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("reports a query's rejected SQL parameter as isError", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mcp-queries-"));
+    try {
+      writeFileSync(
+        join(dir, "bytes.sql"),
+        "-- @description Bytes\n-- @param data BINARY\nSELECT :data",
+      );
+      const run = vi.fn();
+      const registry = buildQueryTools(dir, undefined, run);
+      const fake = createTestPluginContext({ analytics: {} });
+      const provider = fake.ctx.getToolProviders()[0].provider;
+      Object.assign(provider, {
+        queries: () =>
+          buildToolkitEntries("analytics", registry, { prefix: "" }),
+      });
+      vi.spyOn(provider, "executeAgentTool").mockImplementation(
+        (name, args, signal) =>
+          executeFromRegistry(registry, name, args, signal),
+      );
+      const [bytes] = resolveTools(fake.ctx, (plugins) => ({
+        ...plugins.analytics.queries(),
+      }));
+      const result = await bytes.run(
+        createMockRequest(),
+        { data: "not hex" },
+        new AbortController().signal,
+      );
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toMatch(
+        /^Invalid arguments for query\.bytes: data: /,
+      );
+      expect(run).not.toHaveBeenCalled();
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -379,3 +379,15 @@ describe("DataTable maxHeight", () => {
     expect(scroller().style.maxHeight).toBe("50vh");
   });
 });
+
+describe("DataTable data source", () => {
+  test("requires a query key or data, not both", () => {
+    const validQuery = <DataTable queryKey="q" parameters={{}} />;
+    const validData = <DataTable data={[]} />;
+    // @ts-expect-error A data source is required.
+    const missing = <DataTable />;
+    // @ts-expect-error Query and direct data cannot be combined.
+    const mixed = <DataTable queryKey="q" parameters={{}} data={[]} />;
+    expect([validQuery, validData, missing, mixed]).toHaveLength(4);
+  });
+});

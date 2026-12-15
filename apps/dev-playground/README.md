@@ -39,11 +39,19 @@ The app signs in to `DATABRICKS_HOST` at startup. After that, `greet`,
 also needs a `DATABRICKS_WAREHOUSE_ID`.
 Set `APPKIT_DEV_OBO=false` in `.env`: no request is then signed in as a
 user, so tools that run as the user (`whoami`, `genie.*`, `taxi.*`,
-`query.untagged_apps`) fall back to the App's identity (locally, your own
-credentials) and `files.obo_demo.*` refuse. Send `x-forwarded-access-token`
-and `x-forwarded-user` with a request to call them as a user. To render the views locally, use the MCP Apps
+`files.public_read.*`, `query.untagged_apps`) fall back to the App's identity
+(locally, your own credentials). Send `x-forwarded-access-token` and
+`x-forwarded-user` with a request (not possible from a browser host such as
+basic-host) to call them as a user. `files.public_read.list` needs
+`DATABRICKS_VOLUME_PUBLIC_READ` set to a volume path. With dev OBO
+off, the dev server (on `0.0.0.0`) no longer refuses tokenless requests from
+other machines, so also set `FLASK_RUN_HOST=127.0.0.1`; a page in your own
+browser can still reach `localhost`, so run it only while you test. To render the views
+locally, use the MCP Apps
 [basic-host](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/basic-host)
-on `http://localhost:8080` (an allowed origin in development).
+on `http://localhost:8080` (an allowed origin in development). The
+`/pickup-zones` page renders the same component as the `top_pickup_zones`
+view, fed from `useAnalyticsQuery` instead.
 
 ## Integration Tests
 

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { QUERY_METADATA_FILE } from "../../../../../shared/src/schemas/query-metadata-bundle";
 import { buildToolkitEntries } from "../../../core/agent/build-toolkit";
 import { executeFromRegistry } from "../../../core/agent/tools/define-tool";
+import { hashSQL } from "../../../type-generator/cache";
 import { buildQueryTools } from "../query-tools";
 
 describe("named query tools", () => {
@@ -33,6 +34,7 @@ describe("named query tools", () => {
               { name: "id", type: "BIGINT" },
               { name: "tags", type: "ARRAY<STRING>" },
             ],
+            sqlHash: hashSQL("-- @description Top\nSELECT 1"),
           },
         },
       }),
@@ -63,6 +65,43 @@ describe("named query tools", () => {
     const bare = buildQueryTools(dir, undefined, vi.fn());
     expect(bare["query.top"].outputSchema).toBeUndefined();
     expect(warn.mock.calls.flat().join(" ")).toContain(QUERY_METADATA_FILE);
+  });
+
+  test("a bundle entry without a fingerprint gives no outputSchema", () => {
+    write("top.sql", "-- @description Top\nSELECT 1");
+    writeFileSync(
+      join(dir, QUERY_METADATA_FILE),
+      JSON.stringify({
+        version: 1,
+        queries: {
+          top: { columns: [{ name: "id", type: "BIGINT" }] },
+        },
+      }),
+    );
+    const registry = buildQueryTools(dir, undefined, vi.fn());
+    expect(registry["query.top"].outputSchema).toBeUndefined();
+  });
+
+  test("changed SQL makes the metadata stale: no outputSchema and one warning", () => {
+    write("top.sql", "-- @description Top\nSELECT 2");
+    writeFileSync(
+      join(dir, QUERY_METADATA_FILE),
+      JSON.stringify({
+        version: 1,
+        queries: {
+          top: {
+            columns: [{ name: "id", type: "BIGINT" }],
+            sqlHash: hashSQL("-- @description Top\nSELECT 1"),
+          },
+        },
+      }),
+    );
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const registry = buildQueryTools(dir, undefined, vi.fn());
+    expect(registry["query.top"].outputSchema).toBeUndefined();
+    const stale = warn.mock.calls.flat().join(" ").match(/stale/g);
+    expect(stale).toHaveLength(1);
+    expect(warn.mock.calls.flat().join(" ")).toContain("Rerun type generation");
   });
 
   test("an invalid bundle warns and gives no outputSchema", () => {

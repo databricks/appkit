@@ -104,7 +104,18 @@ export default defineConfig({
         },
       },
       {
-        plugins: [tsconfigPaths()],
+        plugins: [
+          // Each file's `@/` comes from its own tsconfig: the playground
+          // client's for client components, appkit-ui's for its sources.
+          tsconfigPaths({
+            root: __dirname,
+            projects: [
+              "apps/dev-playground/tsconfig.json",
+              "apps/dev-playground/client/tsconfig.app.json",
+              "packages/appkit-ui/tsconfig.json",
+            ],
+          }),
+        ],
         test: {
           ...clearMocks,
           name: "dev-playground",
@@ -116,6 +127,27 @@ export default defineConfig({
           // Test did not expect test.describe() to be called here". They run
           // via `pnpm test:integration`.
           exclude: ["**/node_modules/**", "**/dist/**", "tests/**"],
+        },
+        // The client's own node_modules does not link the workspace UI
+        // package, so client component tests import it from source: CI runs
+        // unit tests without building packages. React is pinned to the copy
+        // appkit-ui resolves: the client ships its own npm react, and two
+        // instances break hooks.
+        resolve: {
+          alias: {
+            react: path.resolve(
+              __dirname,
+              "./packages/appkit-ui/node_modules/react",
+            ),
+            "react-dom": path.resolve(
+              __dirname,
+              "./packages/appkit-ui/node_modules/react-dom",
+            ),
+            "@databricks/appkit-ui": path.resolve(
+              __dirname,
+              "./packages/appkit-ui/src",
+            ),
+          },
         },
       },
     ],

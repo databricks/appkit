@@ -114,6 +114,11 @@ export interface QuerySchema {
   degraded?: boolean;
   /** Result columns from DESCRIBE QUERY; absent when the query was not described. */
   columns?: QueryColumn[];
+  /**
+   * Fingerprint of the SQL text the columns were described from; set whenever
+   * columns are present so the metadata bundle can detect stale entries.
+   */
+  sqlHash?: string;
 }
 
 /** One result column of a described query, as DESCRIBE QUERY reports it. */

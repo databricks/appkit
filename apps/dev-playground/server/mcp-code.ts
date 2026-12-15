@@ -16,6 +16,8 @@ import whoami from "./mcp/tools/whoami";
 export const mcpCodeConfig: McpPluginConfig = {
   name: "dev-playground-code",
   description: "dev-playground tools, declared in code",
+  // mcp.md: allowedOrigins (index.ts swaps in basic-host's origin in development)
+  allowedOrigins: ["https://dev-playground.example"],
   tools(plugins) {
     return {
       greet,
@@ -27,8 +29,10 @@ export const mcpCodeConfig: McpPluginConfig = {
       whoami,
       // mcp.md: - plugin:genie
       ...plugins.genie.toolkit(),
-      // mcp.md: - plugin:files: [obo_demo.list, obo_demo.upload]
-      ...plugins.files.toolkit({ only: ["obo_demo.list", "obo_demo.upload"] }),
+      // mcp.md: - plugin:files: [public_read.list, public_read.upload]
+      ...plugins.files.toolkit({
+        only: ["public_read.list", "public_read.upload"],
+      }),
       // mcp.md: - plugin:genie: { prefix: taxi., only: [...], except: [...], rename: {...}, runAs: user }
       ...plugins.genie.toolkit({
         prefix: "taxi.",

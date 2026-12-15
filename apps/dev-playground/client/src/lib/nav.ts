@@ -10,6 +10,7 @@ import {
   LayoutDashboardIcon,
   LineChartIcon,
   type LucideIcon,
+  MapPinIcon,
   MessageCircleIcon,
   RadioIcon,
   SearchIcon,
@@ -102,6 +103,13 @@ export const NAV_GROUPS: ReadonlyArray<NavGroup> = [
         description:
           "Many components, one request: identical analytics queries share a single in-flight fetch.",
         icon: LayersIcon,
+      },
+      {
+        to: "/pickup-zones",
+        label: "Pickup Zones",
+        description:
+          "Top NYC taxi pickup zones — the same component the top_pickup_zones MCP view renders.",
+        icon: MapPinIcon,
       },
     ],
   },

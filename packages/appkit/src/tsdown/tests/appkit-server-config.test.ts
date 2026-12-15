@@ -90,15 +90,21 @@ describe("appkitServerConfig", () => {
       ]);
     });
 
-    it("adds the MCP tools glob only when server/mcp/tools has a .ts file", () => {
+    it("adds each regular server/mcp/tools .ts file, skipping symlinks and declarations", () => {
       mk("server/mcp/mcp.md");
+      mk("server/mcp/tools/whoami.d.ts");
+      mk("elsewhere/linked.ts");
+      fs.symlinkSync(
+        path.join(tmp, "elsewhere/linked.ts"),
+        path.join(tmp, "server/mcp/tools/linked.ts"),
+      );
       expect(appkitServerConfig({}, { cwd: tmp }).entry).toEqual([
         "server/server.ts",
       ]);
       mk("server/mcp/tools/whoami.ts");
       expect(appkitServerConfig({}, { cwd: tmp }).entry).toEqual([
         "server/server.ts",
-        "server/mcp/tools/*.ts",
+        "server/mcp/tools/whoami.ts",
       ]);
     });
 

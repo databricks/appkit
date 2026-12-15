@@ -106,12 +106,17 @@ the tool runs as: the caller by default, the App with `runAs: "app"`. Use it
 for Databricks calls instead of `getCallerContext()`.
 
 In production, compile the tool files: the `@databricks/appkit/tsdown` preset
-adds `server/mcp/tools/*.ts` when that folder has `.ts` files; a custom tsdown
-command needs the glob as an entry. Compiled `dist/mcp/tools` or
+adds each regular `.ts` file in `server/mcp/tools/` as an entry. A custom
+tsdown config must list the files the same way rather than use a glob, which
+would follow a symlink that development skips. Compiled `dist/mcp/tools` or
 `build/mcp/tools` (`.js`, `.mjs`) wins over the `.ts` sources, and a `.ts` file
 that the runtime cannot import fails startup. `mcp.md` is always read from
-source. Tool files load once; restart to pick up changes. Every file in that
-folder is loaded as a tool, so keep tests for a tool somewhere else.
+source. Declaration files (`.d.ts`) and symlinks are not tools and are skipped.
+When the `.ts` sources ship with the build, a compiled tool is served only while
+its source exists as a regular file, so stale output of a deleted tool, or of a
+symlink a glob build followed, is not served. Tool files load once; restart to
+pick up changes. Every other file in that folder is loaded as a tool, so keep
+tests for a tool somewhere else.
 
 ## Configure in code
 
@@ -158,12 +163,23 @@ entries retain their names (for example `genie.sales.sendMessage`); developer
 tools use the object key. Toolkit options `only`, `except`, `prefix` and
 `rename` work as they do for agents. Toolkit entries are read-only by default:
 write, update, destructive, and tools without an `effect` are omitted unless
-named explicitly in `only`. Developer tools are included explicitly by key.
-Each tool's schema must describe an object (`z.object(...)`, or a union of
-objects); any other schema, including a union with a non-object branch, fails
-startup. Arguments that fail a `tool()` schema, including its refinements,
-return an MCP `isError` result and the tool does not run. Any key is a valid
-tool name, including ones such as `constructor`.
+named explicitly in `only`. So is a `read` tool whose legacy flags say
+`destructive: true` or `readOnly: false`. Developer tools are included explicitly by key.
+Each tool's schema must describe an object: `z.object(...)`, or a union or
+`allOf`, nested or not, whose every branch resolves to an object. Local `$ref`s
+(`#`, `#/$defs/...`, `#/definitions/...`) are followed, so recursive `z.lazy`
+schemas and sub-schemas registered with `.meta({ id })` work. A schema with no
+`type` counts as an object only if it has `properties` or branches. Anything
+else, including `z.any()`, a branch that isn't an object or a `$ref` that can't
+be resolved, fails startup with the tool's name. Arguments that a tool rejects itself, such as a `tool()` or plugin
+tool schema refinement the JSON Schema can't express, return an MCP `isError`
+result with the validation message, and the tool does not run. The tool reports
+the rejection explicitly; ordinary text output is never treated as an error. Any key is a valid
+tool name, including ones such as `constructor`, except `__proto__`: a toolkit
+tool that would be served under that name fails startup (rename it with
+`toolkit({ rename })`), while one the toolkit leaves out doesn't. A
+`tools(plugins)` result whose prototype a `__proto__:` key replaced fails
+startup too.
 
 Named analytics queries are served the same way, with `queries()`:
 
@@ -207,7 +223,11 @@ that query Lakebase themselves.
 | `destructive` | `false` | `true` |
 
 Legacy `readOnly` and `destructive` flags map to their corresponding hints;
-`idempotent` maps to `idempotentHint`.
+`idempotent` maps to `idempotentHint`. The more cautious reading always wins: a
+legacy `destructive: true`, or `readOnly: false` on a `read` tool, gives
+`readOnlyHint: false` and `destructiveHint: true` (`readOnly: false` with an
+explicit `destructive: false` gives `destructiveHint: false`), and a legacy
+`readOnly: true` never softens a `destructive` effect.
 
 ## Views and structured output
 
@@ -354,6 +374,47 @@ AppKit dev server loads the same config, so in development a view is rebuilt
 when it or anything it imports changes. A view file added while the dev
 server runs needs a restart.
 
+### Reuse a view's UI in the app
+
+A view's default export reads `useToolResult()`, which only works inside the
+`McpViewProvider` the build wraps it in: rendered outside one, the hook
+throws. To show the same UI in the app, put it in a plain props component
+under `client/src/` and keep the view a thin wrapper that maps
+`useToolResult()` onto props. Host calls such as `callTool` stay in the view
+and reach the component as callbacks. An app page then feeds the same
+component from `useAnalyticsQuery` or a route.
+
+```tsx
+// client/src/components/zones-panel.tsx: plain props, no MCP imports
+export function ZonesPanel({ zones, error }: { zones: Zone[]; error?: string }) {
+  if (error) return <p role="alert">{error}</p>;
+  return <BarChart data={zones} xKey="zip" yKey="trips" />;
+}
+
+// client/mcp/views/zones.tsx: the view maps the tool result onto props
+export default function ZonesView() {
+  const { structuredContent, isError } = useToolResult<{ zones: Zone[] }>();
+  return (
+    <ZonesPanel
+      zones={structuredContent?.zones ?? []}
+      error={isError ? "The tool call failed." : undefined}
+    />
+  );
+}
+
+// client/src/routes/zones.route.tsx: the page feeds it from a query
+function ZonesRoute() {
+  const { data, error } = useAnalyticsQuery("top_zones", {});
+  const zones = (data ?? []).map((row) => ({ zip: row.zip, trips: row.trips }));
+  return <ZonesPanel zones={zones} error={error ?? undefined} />;
+}
+```
+
+The playground does this end to end: the panel
+(`apps/dev-playground/client/src/components/pickup-zones/pickup-zones-panel.tsx`),
+the `top_pickup_zones` view (`client/mcp/views/pickup-zones.tsx`) and the
+`/pickup-zones` page (`client/src/routes/pickup-zones.route.tsx`).
+
 ### Serving
 
 `mcp()` serves each view as the resource `ui://<server name>/<view>.html`,
@@ -374,8 +435,9 @@ The columns come from `config/queries/metadata.generated.json`, which the
 same [type generation](../development/type-generation.md) that writes
 `shared/appkit-types/analytics.d.ts` writes next to the queries. Commit it
 with the generated types. Without it, query tools have no `outputSchema` and
-a warning is logged. Regenerate after changing a query: a stale file can make
-the new results fail the check.
+a warning is logged. Regenerate after changing a query: stale metadata (the
+bundle's SQL fingerprint no longer matches the query file) gives that tool no
+`outputSchema` and a warning.
 
 ### Try it
 
@@ -389,13 +451,20 @@ renders views locally:
    `apps/dev-playground/.env.dist` to `apps/dev-playground/.env`; it serves
    `/mcp` on `http://localhost:8001` (`DATABRICKS_APP_PORT`). Set
    `DATABRICKS_HOST` (the app signs in at startup), `APPKIT_DEV_OBO=false`,
-   and, for `top_pickup_zones`, `DATABRICKS_WAREHOUSE_ID`. With
-   `APPKIT_DEV_OBO=false` no request is signed in as a user: tools that run
-   as the user (`whoami`, `genie.*`, `taxi.*`, `query.untagged_apps`) fall
-   back to the App's identity, which in local development is your own
-   credentials, and `files.obo_demo.*` refuse. To call them as a user, send
-   `x-forwarded-access-token` and `x-forwarded-user` with the request, as the
-   Databricks Apps proxy does.
+   `DATABRICKS_WAREHOUSE_ID` for `top_pickup_zones`, and
+   `DATABRICKS_VOLUME_PUBLIC_READ` (a `/Volumes/<catalog>/<schema>/<volume>`
+   path) for `files.public_read.list`. With `APPKIT_DEV_OBO=false` no request
+   is signed in as a user: tools that run as the user (`whoami`, `genie.*`,
+   `taxi.*`, `files.public_read.*`, `query.untagged_apps`) fall back to the
+   App's identity, which in local development is your own credentials. To
+   call them as a user, send `x-forwarded-access-token` and
+   `x-forwarded-user` with the request, as the Databricks Apps proxy does; a
+   browser host such as basic-host can't send them. The dev server listens on `0.0.0.0`, and with
+   dev OBO off it no longer refuses tokenless requests from other machines:
+   set `FLASK_RUN_HOST=127.0.0.1` so other machines can't call tools with
+   your credentials. That does not stop a web page in your own browser from
+   reaching `localhost` (for example through DNS rebinding), so run the dev
+   server only while you test.
 
    The playground exercises the whole API surface:
 
@@ -408,6 +477,7 @@ renders views locally:
    | `whoami` | the default `runAs: "user"`, `scopes`, a tool with no `output` |
    | `server/mcp/mcp.md` | full frontmatter: bare, list and object `tools:` syntaxes, `queries`, `allowedOrigins` |
    | `PLAYGROUND_MCP=code pnpm dev` | the same tools with the code form: `mcp({ name, description, tools })`, `toolkit()`, `queries()` |
+   | `http://localhost:8001/pickup-zones` | the `/pickup-zones` page: the same panel the `top_pickup_zones` view renders, fed from `useAnalyticsQuery` |
 2. Clone [ext-apps](https://github.com/modelcontextprotocol/ext-apps), run
    `npm install`, then in `examples/basic-host`:
 
@@ -468,17 +538,19 @@ Limits:
 ## HTTP behavior and errors
 
 POST supports MCP. GET and DELETE return 405. Requests without Origin are
-accepted; requests with a valid same-origin host or a listed `allowedOrigins`
-origin are accepted. Other, malformed, or `null` origins return 403. A listed
+accepted; same-origin requests (scheme, host and port all match the request,
+read from `x-forwarded-proto` and `x-forwarded-host` when a proxy sets them)
+and listed `allowedOrigins` origins are accepted. A listed origin that differs
+only in scheme is cross-origin, so it gets the CORS headers below. Other, malformed, or `null` origins return 403. A listed
 cross-origin request gets `Access-Control-Allow-Origin`, and its CORS preflight
 (`OPTIONS`) is answered, including on JSON-RPC errors raised before MCP runs.
 The preflight allows `content-type`, `accept`, `authorization`,
-`mcp-protocol-version`, `mcp-session-id` and `last-event-id`, never the
+`mcp-protocol-version`, `mcp-session-id`, `mcp-method`, `mcp-name` and
+`last-event-id`, never the
 `x-forwarded-*` identity headers. Cookies are not allowed cross-origin, so a
 browser client sends its token in a header.
 
-A listed origin also gets CORS headers: `Access-Control-Allow-Origin` is set
-to that origin, and its `OPTIONS` preflight returns 204. Credentials are never
+The preflight returns 204 and allows `POST` only, and credentials are never
 allowed (no `Access-Control-Allow-Credentials`). This is what lets a browser
 host such as basic-host call `/mcp`.
 

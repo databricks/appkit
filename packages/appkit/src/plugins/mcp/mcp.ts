@@ -59,6 +59,7 @@ export class McpPlugin extends Plugin {
       this.config.description ??
       found?.description ??
       process.env.DATABRICKS_APP_NAME;
+    const allowedOrigins = this.config.allowedOrigins ?? found?.allowedOrigins;
     const tools = resolveTools(this.context, build);
     await checkScopes(tools);
     const cwd = process.cwd();
@@ -132,7 +133,6 @@ export class McpPlugin extends Plugin {
     const handler = toNodeHandler(
       createMcpHandler(factory, { legacy: "stateless" }),
     );
-    const allowedOrigins = this.config.allowedOrigins ?? found?.allowedOrigins;
     this.context.addRoute(
       "all",
       "/mcp",

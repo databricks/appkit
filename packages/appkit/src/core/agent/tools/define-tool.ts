@@ -3,6 +3,7 @@ import type { z } from "zod";
 
 import { toToolJSONSchema } from "./json-schema";
 import { formatZodError } from "./tool";
+import { toolInputError } from "./tool-input-error";
 
 /**
  * Single-tool entry for a plugin's internal tool registry.
@@ -80,7 +81,7 @@ export async function executeFromRegistry(
   }
   const parsed = entry.schema.safeParse(args);
   if (!parsed.success) {
-    return formatZodError(parsed.error, name);
+    return toolInputError(formatZodError(parsed.error, name));
   }
   return entry.execute(parsed.data, signal);
 }

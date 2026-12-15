@@ -169,6 +169,22 @@ describe("view builds", () => {
 });
 
 describe("development rebuilds", () => {
+  const makeServer = () => {
+    const handlers: Record<string, (file: string) => void> = {};
+    return {
+      handlers,
+      server: {
+        watcher: {
+          on: (event: string, handler: (file: string) => void) => {
+            handlers[event] = handler;
+          },
+          add: vi.fn(),
+        },
+        config: { logger: { warn: vi.fn() } },
+      } as unknown as ViteDevServer,
+    };
+  };
+
   it("rebuilds an edit made during the initial build", async () => {
     const root = makeTempDir("initial-edit");
     mkdirSync(join(root, "mcp/views"), { recursive: true });
@@ -182,24 +198,16 @@ describe("development rebuilds", () => {
       .mockReset()
       .mockReturnValueOnce(firstBuild)
       .mockResolvedValue(undefined);
-    let onChange: (file: string) => void = () => {};
     const plugin = appKitMcpViewsPlugin();
     (plugin.configResolved as (config: ResolvedConfig) => void)({
       root,
       command: "serve",
       plugins: [],
     } as unknown as ResolvedConfig);
-    (plugin.configureServer as (server: ViteDevServer) => void)({
-      watcher: {
-        on: (_event: string, handler: typeof onChange) => {
-          onChange = handler;
-        },
-        add: vi.fn(),
-      },
-      config: { logger: { warn: vi.fn() } },
-    } as unknown as ViteDevServer);
+    const { handlers, server } = makeServer();
+    (plugin.configureServer as (server: ViteDevServer) => void)(server);
     await vi.waitFor(() => expect(mocks.build).toHaveBeenCalledTimes(1));
-    onChange(view);
+    handlers.change(view);
     release();
     await vi.waitFor(() => expect(mocks.build).toHaveBeenCalledTimes(2));
   });
@@ -213,7 +221,6 @@ describe("development rebuilds", () => {
       .mockReset()
       .mockRejectedValueOnce(new Error("broken view"))
       .mockResolvedValue(undefined);
-    let onChange: (file: string) => void = () => {};
     const warn = vi.fn();
     const plugin = appKitMcpViewsPlugin();
     const configResolved = plugin.configResolved as (
@@ -227,15 +234,9 @@ describe("development rebuilds", () => {
       command: "serve",
       plugins: [],
     } as unknown as ResolvedConfig);
-    configureServer({
-      watcher: {
-        on: (_event: string, handler: typeof onChange) => {
-          onChange = handler;
-        },
-        add: vi.fn(),
-      },
-      config: { logger: { warn } },
-    } as unknown as ViteDevServer);
+    const { handlers, server } = makeServer();
+    server.config.logger.warn = warn;
+    configureServer(server);
 
     await vi.waitFor(() => expect(mocks.build).toHaveBeenCalledTimes(2));
     const names = () =>
@@ -244,7 +245,50 @@ describe("development rebuilds", () => {
       );
     expect(names()).toEqual(["a", "b"]);
     expect(warn).toHaveBeenCalledWith("[appkit-mcp-views] broken view");
-    onChange(join(root, "mcp/views/a.tsx"));
+    handlers.change(join(root, "mcp/views/a.tsx"));
     await vi.waitFor(() => expect(names()).toEqual(["a", "b", "a"]));
+  });
+
+  it("rebuilds a failed view when a file is added, and not a successful one", async () => {
+    const root = makeTempDir("add");
+    mkdirSync(join(root, "mcp/views"), { recursive: true });
+    for (const name of ["a", "b"])
+      writeFileSync(join(root, `mcp/views/${name}.tsx`), "");
+    // "a" is built first and fails (e.g. a missing import); "b" succeeds, and
+    // "a"'s later retry succeeds.
+    mocks.build
+      .mockReset()
+      .mockRejectedValueOnce(new Error("missing import"))
+      .mockResolvedValue(undefined);
+    const warn = vi.fn();
+    const plugin = appKitMcpViewsPlugin();
+    const configResolved = plugin.configResolved as (
+      config: ResolvedConfig,
+    ) => void;
+    const configureServer = plugin.configureServer as (
+      server: ViteDevServer,
+    ) => void;
+    configResolved({
+      root,
+      command: "serve",
+      plugins: [],
+    } as unknown as ResolvedConfig);
+    const { handlers, server } = makeServer();
+    server.config.logger.warn = warn;
+    configureServer(server);
+
+    await vi.waitFor(() => expect(mocks.build).toHaveBeenCalledTimes(2));
+    const names = () =>
+      mocks.build.mock.calls.map(
+        ([config]) => Object.keys(config.build.rollupOptions.input)[0],
+      );
+    expect(names()).toEqual(["a", "b"]);
+    // Creating the missing import fires "add", not "change".
+    handlers.add(join(root, "mcp/views/missing.tsx"));
+    await vi.waitFor(() => expect(names()).toEqual(["a", "b", "a"]));
+    // A view that built successfully is not rebuilt on "add".
+    mocks.build.mockClear();
+    handlers.add(join(root, "mcp/views/other.tsx"));
+    expect(mocks.build).not.toHaveBeenCalled();
   });
 });
