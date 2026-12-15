@@ -247,7 +247,9 @@ describe("GenieChatMessage markdown", () => {
   test.each(Object.entries(xssPayloads))("strips %s", (_name, payload) => {
     const container = renderContent(`before ${payload} after`);
 
-    expect(container.querySelector("script, iframe, object, embed")).toBeNull();
+    expect(
+      container.querySelector("script, iframe, object, embed, style"),
+    ).toBeNull();
     for (const el of container.querySelectorAll("*")) {
       for (const attr of el.attributes) {
         expect(attr.name).not.toMatch(/^on/i);
