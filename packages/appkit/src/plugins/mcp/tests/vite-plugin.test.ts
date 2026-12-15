@@ -88,7 +88,7 @@ describe("viewEntryModule", () => {
     );
     expect(module).toContain('import "@databricks/appkit-ui/styles.css";');
     expect(module).toContain(
-      'import { McpViewProvider } from "@databricks/appkit-ui/react/beta";',
+      'import { McpViewProvider } from "@databricks/appkit-ui/react/beta/mcp";',
     );
     // relative import that survives Vite's resolution from the cache dir
     expect(module).toContain(
@@ -209,6 +209,36 @@ describe("development rebuilds", () => {
     await vi.waitFor(() => expect(mocks.build).toHaveBeenCalledTimes(1));
     handlers.change(view);
     release();
+    await vi.waitFor(() => expect(mocks.build).toHaveBeenCalledTimes(2));
+  });
+
+  it("builds views again when the same plugin instance serves a new dev server", async () => {
+    const root = makeTempDir("reuse");
+    mkdirSync(join(root, "mcp/views"), { recursive: true });
+    writeFileSync(join(root, "mcp/views/a.tsx"), "");
+    mocks.build.mockReset().mockResolvedValue(undefined);
+    const plugin = appKitMcpViewsPlugin();
+    const configResolved = plugin.configResolved as (
+      config: ResolvedConfig,
+    ) => void;
+    const configureServer = plugin.configureServer as (
+      server: ViteDevServer,
+    ) => void;
+    const closeBundle = plugin.closeBundle as () => void;
+    const serve = () =>
+      configResolved({
+        root,
+        command: "serve",
+        plugins: [],
+      } as unknown as ResolvedConfig);
+
+    serve();
+    configureServer(makeServer().server);
+    await vi.waitFor(() => expect(mocks.build).toHaveBeenCalledTimes(1));
+    closeBundle();
+
+    serve();
+    configureServer(makeServer().server);
     await vi.waitFor(() => expect(mocks.build).toHaveBeenCalledTimes(2));
   });
 

@@ -46,7 +46,7 @@ export function viewEntryHtml(name: string): string {
 /**
  * The entry that renders one view: it imports the view, appkit-ui's styles and
  * the MCP Apps provider, and mounts the view inside the provider. The provider
- * comes from `@databricks/appkit-ui/react/beta` (beta, like `mcp()` itself).
+ * comes from `@databricks/appkit-ui/react/beta/mcp` (beta, like `mcp()` itself).
  * @internal
  */
 export function viewEntryModule(cacheDir: string, viewFile: string): string {
@@ -54,7 +54,7 @@ export function viewEntryModule(cacheDir: string, viewFile: string): string {
   const viewImport = rel.startsWith(".") ? rel : `./${rel}`;
   return `import { createRoot } from "react-dom/client";
 import "@databricks/appkit-ui/styles.css";
-import { McpViewProvider } from "@databricks/appkit-ui/react/beta";
+import { McpViewProvider } from "@databricks/appkit-ui/react/beta/mcp";
 import View from "${viewImport}";
 
 const root = document.getElementById("root");
@@ -212,6 +212,8 @@ export function appKitMcpViewsPlugin(): Plugin {
       viteRoot = config.root;
       command = config.command;
       nested = config.plugins.some((plugin) => plugin.name === NESTED_PLUGIN);
+      // A reused instance serves a new dev server after the last one closed.
+      closed = false;
     },
 
     configureServer(server) {

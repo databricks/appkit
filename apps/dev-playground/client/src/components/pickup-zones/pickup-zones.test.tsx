@@ -20,7 +20,7 @@ vi.mock("@databricks/appkit-ui/react", async (importOriginal) => ({
 }));
 
 const mockToolResult = vi.fn();
-vi.mock("@databricks/appkit-ui/react/beta", () => ({
+vi.mock("@databricks/appkit-ui/react/beta/mcp", () => ({
   useToolResult: () => mockToolResult(),
 }));
 

@@ -163,7 +163,7 @@ entries retain their names (for example `genie.sales.sendMessage`); developer
 tools use the object key. Toolkit options `only`, `except`, `prefix` and
 `rename` work as they do for agents. Toolkit entries are read-only by default:
 write, update, destructive, and tools without an `effect` are omitted unless
-named explicitly in `only`. So is a `read` tool whose legacy flags say
+named explicitly in `only`, whatever a plugin's own `toolkit()` returns. So is a `read` tool whose legacy flags say
 `destructive: true` or `readOnly: false`. Developer tools are included explicitly by key.
 Each tool's schema must describe an object: `z.object(...)`, or a union or
 `allOf`, nested or not, whose every branch resolves to an object. Local `$ref`s
@@ -302,7 +302,7 @@ Startup fails if a tool names a view that has neither
 ```tsx
 // client/mcp/views/zones.tsx
 import { BarChart, DataTable } from "@databricks/appkit-ui/react";
-import { useToolResult } from "@databricks/appkit-ui/react/beta";
+import { useToolResult } from "@databricks/appkit-ui/react/beta/mcp";
 import { useState } from "react";
 
 interface Zones {
@@ -334,7 +334,7 @@ export default function ZonesView() {
 ```
 
 The build mounts each view inside `McpViewProvider` from
-`@databricks/appkit-ui/react/beta`. It connects to the host, applies the
+`@databricks/appkit-ui/react/beta/mcp`. It connects to the host, applies the
 host's styles, sizes the frame to the content, and sets `dark` or `light` on
 `<html>` so appkit-ui follows the host theme. `useToolResult<T>()` reads it:
 

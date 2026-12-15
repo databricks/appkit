@@ -47,6 +47,18 @@ describe("loadMcpDir", () => {
     expect(await loadMcpDir(cwd)).toBeUndefined();
   });
 
+  it("fails instead of treating an unreadable server/mcp/ as absent", async () => {
+    write("server/mcp/mcp.md", "---\nname: sales\n---\n");
+    // A permission check needs a non-root user; root reads the folder anyway.
+    if (process.getuid?.() === 0) return;
+    fs.chmodSync(path.join(cwd, "server"), 0o000);
+    try {
+      await expect(loadMcpDir(cwd)).rejects.toThrow(/EACCES/);
+    } finally {
+      fs.chmodSync(path.join(cwd, "server"), 0o755);
+    }
+  });
+
   it("reads frontmatter fields and the body as instructions", async () => {
     write(
       "server/mcp/mcp.md",
