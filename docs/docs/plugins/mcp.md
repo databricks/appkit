@@ -302,7 +302,7 @@ Startup fails if a tool names a view that has neither
 ```tsx
 // client/mcp/views/zones.tsx
 import { BarChart, DataTable } from "@databricks/appkit-ui/react";
-import { useToolResult } from "@databricks/appkit-ui/react/beta";
+import { useToolResult } from "@databricks/appkit-ui/react/beta/mcp";
 import { useState } from "react";
 
 interface Zones {
@@ -334,7 +334,7 @@ export default function ZonesView() {
 ```
 
 The build mounts each view inside `McpViewProvider` from
-`@databricks/appkit-ui/react/beta`. It connects to the host, applies the
+`@databricks/appkit-ui/react/beta/mcp`. It connects to the host, applies the
 host's styles, sizes the frame to the content, and sets `dark` or `light` on
 `<html>` so appkit-ui follows the host theme. `useToolResult<T>()` reads it:
 

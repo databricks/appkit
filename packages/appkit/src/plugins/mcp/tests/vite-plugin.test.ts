@@ -88,7 +88,7 @@ describe("viewEntryModule", () => {
     );
     expect(module).toContain('import "@databricks/appkit-ui/styles.css";');
     expect(module).toContain(
-      'import { McpViewProvider } from "@databricks/appkit-ui/react/beta";',
+      'import { McpViewProvider } from "@databricks/appkit-ui/react/beta/mcp";',
     );
     // relative import that survives Vite's resolution from the cache dir
     expect(module).toContain(

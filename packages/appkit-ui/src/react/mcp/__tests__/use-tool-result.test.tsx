@@ -4,7 +4,6 @@ import {
   render,
   renderHook,
   screen,
-  waitFor,
 } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
@@ -50,14 +49,12 @@ function View() {
   );
 }
 
-async function renderView() {
-  render(
+function renderView() {
+  return render(
     <McpViewProvider>
       <View />
     </McpViewProvider>,
   );
-  // The provider's ext-apps chunk loads after the first paint.
-  await screen.findByTestId("zones");
 }
 
 afterEach(() => {
@@ -68,8 +65,8 @@ afterEach(() => {
 });
 
 describe("useToolResult", () => {
-  test("reads structuredContent, args and isError from the host events", async () => {
-    await renderView();
+  test("reads structuredContent, args and isError from the host events", () => {
+    renderView();
     expect(screen.getByTestId("zones").textContent).toBe("none");
 
     act(() => mocks.app.ontoolinput?.({ arguments: { limit: 5 } }));
@@ -106,8 +103,6 @@ describe("useToolResult", () => {
     const { result: hook } = renderHook(() => useToolResult(), {
       wrapper: ({ children }) => <McpViewProvider>{children}</McpViewProvider>,
     });
-    // The provider's ext-apps chunk loads after the first paint.
-    await waitFor(() => expect(hook.current).not.toBeNull());
 
     await expect(
       hook.current.callTool("top_zones", { limit: 5 }),
@@ -118,9 +113,9 @@ describe("useToolResult", () => {
     });
   });
 
-  test("the host theme follows the dark class on <html>", async () => {
+  test("the host theme follows the dark class on <html>", () => {
     mocks.app.getHostContext.mockReturnValue({ theme: "dark" });
-    await renderView();
+    renderView();
     expect(screen.getByTestId("theme").textContent).toBe("dark");
     expect(document.documentElement.classList.contains("dark")).toBe(true);
     expect(document.documentElement.classList.contains("light")).toBe(false);
@@ -131,8 +126,8 @@ describe("useToolResult", () => {
     expect(document.documentElement.classList.contains("light")).toBe(true);
   });
 
-  test("a host that reports no theme sets neither class", async () => {
-    await renderView();
+  test("a host that reports no theme sets neither class", () => {
+    renderView();
     expect(screen.getByTestId("theme").textContent).toBe("unset");
     expect(document.documentElement.classList.contains("dark")).toBe(false);
     expect(document.documentElement.classList.contains("light")).toBe(false);

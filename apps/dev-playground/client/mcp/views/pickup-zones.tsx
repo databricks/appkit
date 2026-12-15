@@ -8,7 +8,7 @@ import {
   TableHeader,
   TableRow,
 } from "@databricks/appkit-ui/react";
-import { useToolResult } from "@databricks/appkit-ui/react/beta";
+import { useToolResult } from "@databricks/appkit-ui/react/beta/mcp";
 import { useState } from "react";
 
 interface Zone {
