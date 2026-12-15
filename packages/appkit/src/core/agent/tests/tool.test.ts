@@ -1,10 +1,17 @@
 import { EventEmitter } from "node:events";
 
-import { describe, expect, test } from "vitest";
+import { context as otelContext } from "@opentelemetry/api";
+import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
+import { describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 
 import { snapshotCallerContext } from "../../../context/caller-context";
 import { runInCallerContext } from "../../../context/execution-context";
+import { createRequestScope } from "../../../context/request-scope";
+import {
+  createMockRequest,
+  mockServiceContext,
+} from "../../../testing/fixtures";
 import type { WorkspaceClient } from "../../../workspace-client";
 import { formatZodError, tool } from "../tools/tool";
 
@@ -187,6 +194,43 @@ describe("tool()", () => {
     const pending = runInCallerContext(caller("alice"), () => t.execute({}));
     runInCallerContext(caller("bob"), () => emitter.emit("free"));
     expect(await pending).toBe("alice");
+  });
+
+  test('a runAs "user" tool never gets the App\'s client without a caller', async () => {
+    const t = tool({
+      name: "whoami",
+      description: "reads ctx.client",
+      schema: z.object({}),
+      runAs: "user",
+      execute: (_args, ctx) => (ctx.client as unknown as { name: string }).name,
+    });
+    await expect(t.execute({})).rejects.toThrow(
+      'Tool "whoami" declares runAs: "user", but no caller is in scope',
+    );
+    const alice = snapshotCallerContext({
+      client: { name: "alice" } as unknown as WorkspaceClient,
+      principal: { type: "user", userId: "alice" },
+      tokenFingerprint: "alice",
+      workspaceId: Promise.resolve("ws"),
+    });
+    expect(await runInCallerContext(alice, () => t.execute({}))).toBe("alice");
+    // Development without a forwarded token runs as the App on purpose (an OTel context flag).
+    const services = mockServiceContext({
+      serviceDatabricksClient: { name: "app" },
+    });
+    otelContext.disable();
+    otelContext.setGlobalContextManager(
+      new AsyncLocalStorageContextManager().enable(),
+    );
+    vi.stubEnv("NODE_ENV", "development");
+    try {
+      const scope = createRequestScope(createMockRequest({}));
+      expect(await scope.run(() => t.execute({}))).toBe("app");
+    } finally {
+      vi.unstubAllEnvs();
+      otelContext.disable();
+      services.restore();
+    }
   });
 });
 
