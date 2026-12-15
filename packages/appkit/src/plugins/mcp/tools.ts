@@ -12,10 +12,7 @@ import {
 } from "../../context/execution-context";
 import { createRequestScope } from "../../context/request-scope";
 import { getPluginResourceTypes } from "../../context/resource-capabilities";
-import {
-  keepEveryToolkitTool,
-  toolkitKeyOf,
-} from "../../core/agent/build-toolkit";
+import { keepEveryToolkitTool } from "../../core/agent/build-toolkit";
 import { createPluginsProxy } from "../../core/agent/plugins-map";
 import { getRequiredScopes } from "../../core/agent/scope-error";
 import { resolveToolkitFromProvider } from "../../core/agent/toolkit-resolver";
@@ -222,13 +219,13 @@ export function resolveTools(
           Array.isArray(rest.only) || isReadOnly(annotations);
         // Build once with the requested options, keeping every tool, and judge only the entries the
         // provider returns: a shared name or a "__proto__" name matters only between served tools.
-        const resolved = keepEveryToolkitTool(() =>
+        const { result: resolved, keyOf } = keepEveryToolkitTool(() =>
           resolveToolkitFromProvider(name, provider, rest),
         );
         const entries: Record<string, ToolkitEntry> = {};
         for (const [recordKey, entry] of Object.entries(resolved)) {
           if (!served(entry.annotations ?? entry.def.annotations)) continue;
-          const key = toolkitKeyOf(recordKey);
+          const key = keyOf(recordKey);
           // A record built as {} drops a "__proto__" key (it sets the prototype); refuse a served one instead.
           if (key === "__proto__")
             throw new Error(

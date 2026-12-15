@@ -59,25 +59,23 @@ export function buildToolkitEntries(
   return out;
 }
 
-const keepAll = new AsyncLocalStorage<true>();
-// Joins a tool's real key and its local name in a stand-in record key; never part of a tool name.
-const STAND_IN = "\u0000";
+const standIns = new AsyncLocalStorage<Map<string, string>>();
 
 /**
  * Run `fn` so the shared toolkit builders keep every tool rather than refuse a
  * key: a tool whose key another tool already holds, or that is `"__proto__"`,
- * goes in under a stand-in key that {@link toolkitKeyOf} maps back. mcp()
- * builds this way because it decides which tools it serves from the entries
- * the provider returns, so a clash with a tool it won't serve must not fail.
+ * goes in under a free stand-in key. Returns `fn`'s result and `keyOf`, which
+ * maps a record key to the key it stands for. mcp() builds this way because it
+ * decides which tools it serves from the entries the provider returns, so a
+ * clash with a tool it won't serve must not fail.
  */
-export function keepEveryToolkitTool<T>(fn: () => T): T {
-  return keepAll.run(true, fn);
-}
-
-/** The key a toolkit record key stands for: itself, or the real key behind a {@link keepEveryToolkitTool} stand-in. */
-export function toolkitKeyOf(recordKey: string): string {
-  const at = recordKey.indexOf(STAND_IN);
-  return at === -1 ? recordKey : recordKey.slice(0, at);
+export function keepEveryToolkitTool<T>(fn: () => T): {
+  result: T;
+  keyOf: (recordKey: string) => string;
+} {
+  const keys = new Map<string, string>();
+  const result = standIns.run(keys, fn);
+  return { result, keyOf: (recordKey) => keys.get(recordKey) ?? recordKey };
 }
 
 /** The record key for `localName`'s entry under `key`: `key`, a stand-in (see {@link keepEveryToolkitTool}), or a throw. */
@@ -87,12 +85,17 @@ export function placeToolkitKey(
   localName: string,
   key: string,
 ): string {
-  if (keepAll.getStore())
-    return key === "__proto__" || Object.hasOwn(out, key)
-      ? `${key}${STAND_IN}${localName}`
-      : key;
-  assertToolkitKey(out, pluginName, localName, key);
-  return key;
+  const keys = standIns.getStore();
+  if (!keys) {
+    assertToolkitKey(out, pluginName, localName, key);
+    return key;
+  }
+  if (key !== "__proto__" && !Object.hasOwn(out, key)) return key;
+  // Any free key will do: the map records what it stands for, so no key is ever parsed.
+  let standIn = `${key}#${localName}`;
+  while (Object.hasOwn(out, standIn) || keys.has(standIn)) standIn += "#";
+  keys.set(standIn, key);
+  return standIn;
 }
 
 /**

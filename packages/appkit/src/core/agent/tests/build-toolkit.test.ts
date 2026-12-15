@@ -2,7 +2,7 @@ import type { ToolProvider } from "shared";
 import { describe, expect, test } from "vitest";
 import { z } from "zod";
 
-import { buildToolkitEntries } from "../build-toolkit";
+import { buildToolkitEntries, keepEveryToolkitTool } from "../build-toolkit";
 import { resolveToolkitFromProvider } from "../toolkit-resolver";
 import { defineTool, type ToolRegistry } from "../tools/define-tool";
 import { isToolkitEntry } from "../types";
@@ -87,6 +87,33 @@ describe("buildToolkitEntries", () => {
         { rename: { a: "b" }, prefix: "" },
       ),
     ).toThrow('tools "a" and "b" both map to "b"');
+  });
+
+  test("keepEveryToolkitTool keeps clashing tools and maps each back to its exact key", () => {
+    // A key may contain any character, NUL included, and must come back unchanged.
+    const key = "report\u0000draft";
+    const { result, keyOf } = keepEveryToolkitTool(() =>
+      buildToolkitEntries("analytics", registry, {
+        rename: { query: key, history: key },
+      }),
+    );
+    expect(
+      Object.entries(result).map(([recordKey, entry]) => [
+        keyOf(recordKey),
+        entry.localName,
+      ]),
+    ).toEqual([
+      [key, "query"],
+      [key, "history"],
+    ]);
+    const proto = keepEveryToolkitTool(() =>
+      buildToolkitEntries("analytics", registry, {
+        rename: { query: "__proto__" },
+      }),
+    );
+    expect(
+      Object.keys(proto.result).map((recordKey) => proto.keyOf(recordKey)),
+    ).toEqual(["__proto__", "analytics.history"]);
   });
 
   test("rejects a rename to __proto__ instead of dropping the tools", () => {
