@@ -1,6 +1,6 @@
 import type { ToolProvider } from "shared";
 
-import { placeToolkitKey } from "./build-toolkit";
+import { markStandIn, placeToolkitKey } from "./build-toolkit";
 import { applyToolkitOptions } from "./toolkit-options";
 import type { ToolkitEntry, ToolkitOptions } from "./types";
 
@@ -46,12 +46,17 @@ export function resolveToolkitFromProvider(
     const key = applyToolkitOptions(tool.name, pluginName, opts);
     if (key === null) continue;
 
-    out[placeToolkitKey(out, pluginName, tool.name, key)] = {
-      __toolkitRef: true,
-      pluginName,
-      localName: tool.name,
-      def: { ...tool, name: key },
-    };
+    const slot = placeToolkitKey(out, pluginName, tool.name, key);
+    out[slot] = markStandIn(
+      {
+        __toolkitRef: true,
+        pluginName,
+        localName: tool.name,
+        def: { ...tool, name: key },
+      },
+      slot,
+      key,
+    );
   }
   return out;
 }

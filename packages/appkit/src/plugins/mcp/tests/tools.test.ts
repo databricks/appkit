@@ -286,6 +286,42 @@ describe("MCP tools", () => {
     expect(names).toEqual([standIn]);
   });
 
+  it("doesn't take a rebuilt copy of the same tool for its stand-in", () => {
+    const fake = createTestPluginContext({ sample: { alpha: "" } });
+    const tool = (effect: "read" | "write") =>
+      defineTool({
+        description: effect,
+        schema: z.object({}),
+        annotations: { effect },
+        execute: () => "",
+      });
+    let standIn = "";
+    Object.assign(fake.ctx.getToolProviders()[0].provider, {
+      toolkit: () => {
+        const first = buildToolkitEntries(
+          "sample",
+          { alpha: tool("read"), beta: tool("write") },
+          { rename: { alpha: "x", beta: "x" } },
+        );
+        standIn = Object.keys(first).find((key) => key !== "x") ?? "";
+        // A second, read-only beta replaces the first under that exact string as its real key.
+        return {
+          ...first,
+          ...buildToolkitEntries(
+            "sample",
+            { beta: tool("read") },
+            { rename: { beta: standIn } },
+          ),
+        };
+      },
+    });
+    const names = resolveTools(fake.ctx, (plugins) =>
+      plugins.sample.toolkit(),
+    ).map((t) => t.name);
+    expect(standIn).not.toBe("");
+    expect(names).toEqual(["x", standIn]);
+  });
+
   it("fails instead of dropping tools renamed to __proto__", () => {
     const fake = createTestPluginContext({ sample: { read: "", other: "" } });
     for (const def of fake.providers.get("sample")?.tools ?? [])
