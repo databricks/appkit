@@ -60,8 +60,7 @@ function keepTail(stream: NodeJS.ReadableStream) {
 function install(pm: string, cwd: string) {
   return new Promise<{ failure?: string; output: string }>((resolve) => {
     // Its own process group, so a timeout stops it and everything it started.
-    // shortcut: POSIX process groups (CI, macOS); Ctrl-C no longer reaches the
-    // install, which runs on until it ends or times out.
+    // shortcut: POSIX process groups (CI, macOS).
     const child = spawn(pm, ["install", "--ignore-scripts"], {
       cwd,
       stdio: ["ignore", "pipe", "pipe"],
@@ -74,6 +73,8 @@ function install(pm: string, cwd: string) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      process.off("SIGINT", forward);
+      process.off("SIGTERM", forward);
       resolve({ failure, output: stdout() + stderr() });
     };
     const killGroup = (signal: NodeJS.Signals) => {
@@ -83,6 +84,14 @@ function install(pm: string, cwd: string) {
         // The whole group has already exited.
       }
     };
+    // The group no longer gets the terminal's Ctrl-C (or a CI cancel's
+    // SIGTERM): pass it on, then exit as that signal would (130 for SIGINT).
+    const forward = (signal: NodeJS.Signals) => {
+      killGroup(signal);
+      process.exit(128 + os.constants.signals[signal]);
+    };
+    process.on("SIGINT", forward);
+    process.on("SIGTERM", forward);
     const timer = setTimeout(() => {
       killGroup("SIGTERM");
       // For one that ignores SIGTERM, or a child of it.

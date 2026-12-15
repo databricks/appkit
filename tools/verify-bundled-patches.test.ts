@@ -1,4 +1,5 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import {
   existsSync,
   mkdirSync,
@@ -11,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 const root = resolve(import.meta.dirname, "..");
 
@@ -54,27 +55,26 @@ function fakePackageManagers(body: string, code = 42) {
   }
 }
 
+const verifierArgs = () => [
+  "--import",
+  "tsx",
+  join(root, "tools/verify-bundled-patches.ts"),
+  join(scratch, "appkit"),
+];
+const verifierEnv = (env: NodeJS.ProcessEnv = {}) => ({
+  ...process.env,
+  PATH: `${join(scratch, "bin")}${delimiter}${process.env.PATH}`,
+  ...env,
+});
+
 /** Runs the verifier; `timeout` (ms) kills it, so a hang fails the test. */
 function runVerifier(env: NodeJS.ProcessEnv = {}, timeout?: number) {
-  const result = spawnSync(
-    process.execPath,
-    [
-      "--import",
-      "tsx",
-      join(root, "tools/verify-bundled-patches.ts"),
-      join(scratch, "appkit"),
-    ],
-    {
-      cwd: root,
-      env: {
-        ...process.env,
-        PATH: `${join(scratch, "bin")}${delimiter}${process.env.PATH}`,
-        ...env,
-      },
-      encoding: "utf-8",
-      timeout,
-    },
-  );
+  const result = spawnSync(process.execPath, verifierArgs(), {
+    cwd: root,
+    env: verifierEnv(env),
+    encoding: "utf-8",
+    timeout,
+  });
   return { status: result.status, output: result.stdout + result.stderr };
 }
 
@@ -226,6 +226,27 @@ test(
     }
   },
 );
+
+test("Ctrl-C stops the running install and exits 130", async () => {
+  fakeAppkit();
+  const pidFile = join(scratch, "install-pid");
+  fakePackageManagers(
+    `require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));\nsetInterval(() => {}, 1000);`,
+  );
+  const verifier = spawn(process.execPath, verifierArgs(), {
+    cwd: root,
+    env: verifierEnv(),
+    stdio: "ignore",
+  });
+  await vi.waitFor(() => expect(existsSync(pidFile)).toBe(true), {
+    timeout: 15_000,
+  });
+  verifier.kill("SIGINT");
+  const [code] = await once(verifier, "exit");
+  expect(code).toBe(130);
+  const pid = Number(readFileSync(pidFile, "utf-8"));
+  await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow());
+});
 
 test("reports why a package manager could not start", () => {
   fakeAppkit();
