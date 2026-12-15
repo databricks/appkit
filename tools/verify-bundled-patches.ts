@@ -59,27 +59,44 @@ function keepTail(stream: NodeJS.ReadableStream) {
  */
 function install(pm: string, cwd: string) {
   return new Promise<{ failure?: string; output: string }>((resolve) => {
+    // Its own process group, so a timeout stops it and everything it started.
+    // shortcut: POSIX process groups (CI, macOS); Ctrl-C no longer reaches the
+    // install, which runs on until it ends or times out.
     const child = spawn(pm, ["install", "--ignore-scripts"], {
       cwd,
       stdio: ["ignore", "pipe", "pipe"],
+      detached: true,
     });
     const stdout = keepTail(child.stdout);
     const stderr = keepTail(child.stderr);
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      child.kill();
-    }, installTimeoutMs);
+    let settled = false;
     const done = (failure?: string) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
       resolve({ failure, output: stdout() + stderr() });
     };
+    const killGroup = (signal: NodeJS.Signals) => {
+      try {
+        if (child.pid) process.kill(-child.pid, signal);
+      } catch {
+        // The whole group has already exited.
+      }
+    };
+    const timer = setTimeout(() => {
+      killGroup("SIGTERM");
+      // For one that ignores SIGTERM, or a child of it.
+      setTimeout(() => killGroup("SIGKILL"), 5_000);
+      // Report now: a child holding the pipes would delay "close" forever.
+      child.stdout.destroy();
+      child.stderr.destroy();
+      done(`timed out after ${installTimeoutMs} ms`);
+    }, installTimeoutMs);
     // A package manager that never started (ENOENT) says why here.
     child.on("error", (error) => done(error.message));
-    child.on("close", (code, signal) => {
-      if (timedOut) done(`timed out after ${installTimeoutMs} ms`);
-      else done(code === 0 ? undefined : `exit ${code ?? signal}`);
-    });
+    child.on("close", (code, signal) =>
+      done(code === 0 ? undefined : `exit ${code ?? signal}`),
+    );
   });
 }
 
@@ -199,5 +216,6 @@ for (const packageDir of packageDirs) {
 
 if (failures > 0) {
   console.error(`${failures} bundled-patch check(s) failed`);
-  process.exit(1);
+  // Not process.exit(): a timed-out install's SIGKILL is still pending.
+  process.exitCode = 1;
 }

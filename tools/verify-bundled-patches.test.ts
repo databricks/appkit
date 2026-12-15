@@ -54,7 +54,8 @@ function fakePackageManagers(body: string, code = 42) {
   }
 }
 
-function runVerifier(env: NodeJS.ProcessEnv = {}) {
+/** Runs the verifier; `timeout` (ms) kills it, so a hang fails the test. */
+function runVerifier(env: NodeJS.ProcessEnv = {}, timeout?: number) {
   const result = spawnSync(
     process.execPath,
     [
@@ -71,6 +72,7 @@ function runVerifier(env: NodeJS.ProcessEnv = {}) {
         ...env,
       },
       encoding: "utf-8",
+      timeout,
     },
   );
   return { status: result.status, output: result.stdout + result.stderr };
@@ -194,6 +196,37 @@ test(
   },
 );
 
+test(
+  "stops an install that ignores SIGTERM and whose child holds its output",
+  { timeout: 60_000 },
+  () => {
+    fakeAppkit();
+    const holder =
+      "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000); // verify-bundled-holder";
+    const holders = join(scratch, "holders");
+    fakePackageManagers(
+      [
+        "process.on('SIGTERM', () => {});",
+        "process.stdout.write('npm output before the hang');",
+        `const { pid } = require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(holder)}], { stdio: ['ignore', 'inherit', 'inherit'] });`,
+        `require('node:fs').appendFileSync(${JSON.stringify(holders)}, pid + '\\n');`,
+        "setInterval(() => {}, 1000);",
+      ].join("\n"),
+    );
+    const { status, output } = runVerifier(
+      { VERIFY_INSTALL_TIMEOUT_MS: "1000" },
+      30_000,
+    );
+    expect(status).toBe(1);
+    expect(output).toContain("npm install failed (timed out after 1000 ms)");
+    expect(output).toContain("npm output before the hang");
+    // The escalation to SIGKILL reached the child that held the output.
+    for (const pid of readFileSync(holders, "utf-8").trim().split("\n")) {
+      expect(() => process.kill(Number(pid), 0)).toThrow();
+    }
+  },
+);
+
 test("reports why a package manager could not start", () => {
   fakeAppkit();
   const { status, output } = runVerifier({ PATH: join(scratch, "bin") });
@@ -212,7 +245,10 @@ test(
       pnpm_config_offline: "true",
       npm_config_cache: join(scratch, "npm-cache"),
       // Keep the scratch packs out of the developer's global pnpm store.
+      // pnpm 11 reads pnpm_config_*, pnpm 10 (a global one, outside `pnpm test`)
+      // reads npm_config_*.
       pnpm_config_store_dir: join(scratch, "pnpm-store"),
+      npm_config_store_dir: join(scratch, "pnpm-store"),
       TMPDIR: join(scratch, "tmp"),
     };
     writeTmp("appkit", {
