@@ -1,17 +1,39 @@
 import { execFile } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import nodePath from "node:path";
 
 /** Thrown when a `databricks api` call exits non-zero; `message` is the CLI's own output. */
 export class DatabricksApiError extends Error {}
 
 /** Runs `databricks api <method> <path> [--json body]` and returns parsed JSON (undefined for an empty body); unparseable output rejects. */
-export function databricksApi(
+export async function databricksApi(
   method: "get" | "post" | "patch" | "delete",
   path: string,
   opts: { body?: unknown; profile?: string } = {},
 ): Promise<any> {
   const args = ["api", method, path];
-  if (opts.body !== undefined) args.push("--json", JSON.stringify(opts.body));
+  // The body goes in a file: as an argument, a large config (many tool selectors) exceeds the
+  // OS limit (E2BIG), and `@-` (stdin) is read as a file named "-" in the cwd by older CLIs.
+  // The path is absolute, in a fresh private folder, so nothing in the cwd can stand in for it.
+  let dir: string | undefined;
+  if (opts.body !== undefined) {
+    dir = fs.mkdtempSync(
+      nodePath.join(nodePath.resolve(os.tmpdir()), "appkit-mcp-"),
+    );
+    const file = nodePath.join(dir, "body.json");
+    fs.writeFileSync(file, JSON.stringify(opts.body), { mode: 0o600 });
+    args.push("--json", `@${file}`);
+  }
   if (opts.profile) args.push("--profile", opts.profile);
+  try {
+    return await run(method, path, args);
+  } finally {
+    if (dir) fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function run(method: string, path: string, args: string[]): Promise<any> {
   return new Promise((resolve, reject) => {
     execFile("databricks", args, (err, stdout, stderr) => {
       if (err) {
