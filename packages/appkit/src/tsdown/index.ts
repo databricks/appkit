@@ -42,9 +42,7 @@ export type ServerConfigOverrides =
 
 const SERVER_ENTRY = "server/server.ts";
 const AGENT_ENTRY = "server/agents/*/agent.ts";
-const MCP_TOOLS_ENTRY = "server/mcp/tools/*.ts";
-// Declaration files are not tools; discovery skips them too.
-const MCP_TOOLS_DECLARATIONS = "!server/mcp/tools/*.d.ts";
+const MCP_TOOLS_DIR = "server/mcp/tools";
 const DATABASE_ENTRY = "server/database/routes.gen.ts";
 
 function hasDatabaseRoutes(cwd: string): boolean {
@@ -83,28 +81,36 @@ function hasCodeAgents(cwd: string): boolean {
   }
 }
 
-/** True when `server/mcp/tools/` holds at least one `.ts` tool file (not a `.d.ts`). */
-function hasMcpTools(cwd: string): boolean {
+/**
+ * The `server/mcp/tools/` files MCP discovery serves in development: regular
+ * `.ts` files, not symlinks or `.d.ts`. Listed one by one because a glob
+ * entry would follow a symlink and publish it only in production.
+ */
+function mcpToolEntries(cwd: string): string[] {
   try {
-    return readdirSync(path.join(cwd, "server", "mcp", "tools")).some(
-      (f) => f.endsWith(".ts") && !f.endsWith(".d.ts"),
-    );
+    return readdirSync(path.join(cwd, MCP_TOOLS_DIR), { withFileTypes: true })
+      .filter(
+        (e) =>
+          e.isFile() && e.name.endsWith(".ts") && !e.name.endsWith(".d.ts"),
+      )
+      .map((e) => `${MCP_TOOLS_DIR}/${e.name}`)
+      .sort();
   } catch {
-    return false;
+    return [];
   }
 }
 
 /** Include discovered modules and remove stale output when sources are deleted. */
 function baseConfig(
   codeAgents: boolean,
-  mcpTools: boolean,
+  mcpTools: string[],
   databaseRoutes: boolean,
 ): ServerBuildConfig {
   return {
     entry: [
       SERVER_ENTRY,
       ...(codeAgents ? [AGENT_ENTRY] : []),
-      ...(mcpTools ? [MCP_TOOLS_ENTRY, MCP_TOOLS_DECLARATIONS] : []),
+      ...mcpTools,
       ...(databaseRoutes ? [DATABASE_ENTRY] : []),
     ],
     unbundle: true,
@@ -134,7 +140,11 @@ export function appkitServerConfig(
 ): ServerBuildConfig {
   const cwd = opts.cwd ?? process.cwd();
   const codeAgents = opts.codeAgents ?? hasCodeAgents(cwd);
-  const base = baseConfig(codeAgents, hasMcpTools(cwd), hasDatabaseRoutes(cwd));
+  const base = baseConfig(
+    codeAgents,
+    mcpToolEntries(cwd),
+    hasDatabaseRoutes(cwd),
+  );
 
   if (typeof overrides === "function") return overrides(base);
 
