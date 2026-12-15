@@ -250,6 +250,42 @@ describe("MCP tools", () => {
     ).toEqual(["x#beta"]);
   });
 
+  it("doesn't take a real key for a stand-in, even when it is the same string", () => {
+    const fake = createTestPluginContext({ sample: { alpha: "" } });
+    const tool = (effect: "read" | "write") =>
+      defineTool({
+        description: effect,
+        schema: z.object({}),
+        annotations: { effect },
+        execute: () => "",
+      });
+    let standIn = "";
+    Object.assign(fake.ctx.getToolProviders()[0].provider, {
+      toolkit: () => {
+        const first = buildToolkitEntries(
+          "sample",
+          { alpha: tool("write"), beta: tool("write") },
+          { rename: { alpha: "x", beta: "x" } },
+        );
+        // Reuse the exact stand-in beta got as gamma's real key.
+        standIn = Object.keys(first).find((key) => key !== "x") ?? "";
+        return {
+          ...first,
+          ...buildToolkitEntries(
+            "sample",
+            { gamma: tool("read") },
+            { rename: { gamma: standIn } },
+          ),
+        };
+      },
+    });
+    const names = resolveTools(fake.ctx, (plugins) =>
+      plugins.sample.toolkit(),
+    ).map((t) => t.name);
+    expect(standIn).not.toBe("");
+    expect(names).toEqual([standIn]);
+  });
+
   it("fails instead of dropping tools renamed to __proto__", () => {
     const fake = createTestPluginContext({ sample: { read: "", other: "" } });
     for (const def of fake.providers.get("sample")?.tools ?? [])

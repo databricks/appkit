@@ -245,7 +245,7 @@ export function resolveTools(
             !served(entry.localName, entry.annotations ?? entry.def.annotations)
           )
             continue;
-          const key = keyOf(recordKey);
+          const key = keyOf(recordKey, entry);
           if (key === "__proto__") refuseProto(entry.localName);
           if (Object.hasOwn(entries, key))
             throw new Error(

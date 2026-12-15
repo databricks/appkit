@@ -60,8 +60,15 @@ export function buildToolkitEntries(
   return out;
 }
 
+/** What a stand-in key stands for: the real key, and the tool placed under it. */
+interface StandIn {
+  key: string;
+  pluginName: string;
+  localName: string;
+}
+
 const standIns = new AsyncLocalStorage<{
-  keys: Map<string, string>;
+  keys: Map<string, StandIn>;
   tag: string;
 }>();
 
@@ -69,17 +76,29 @@ const standIns = new AsyncLocalStorage<{
  * Run `fn` so the shared toolkit builders keep every tool rather than refuse a
  * key: a tool whose key another tool already holds, or that is `"__proto__"`,
  * goes in under a free stand-in key. Returns `fn`'s result and `keyOf`, which
- * maps a record key to the key it stands for. mcp() builds this way because it
+ * maps a record key to the key it stands for, but only for the tool that was
+ * placed there: a provider composing several records may put another tool under
+ * the same string as its real key. mcp() builds this way because it
  * decides which tools it serves from the entries the provider returns, so a
  * clash with a tool it won't serve must not fail.
  */
 export function keepEveryToolkitTool<T>(fn: () => T): {
   result: T;
-  keyOf: (recordKey: string) => string;
+  keyOf: (recordKey: string, entry: ToolkitEntry) => string;
 } {
-  const keys = new Map<string, string>();
+  const keys = new Map<string, StandIn>();
   const result = standIns.run({ keys, tag: randomUUID() }, fn);
-  return { result, keyOf: (recordKey) => keys.get(recordKey) ?? recordKey };
+  return {
+    result,
+    // A tool is identified by plugin and local name (what dispatch uses), which survives copies.
+    keyOf: (recordKey, entry) => {
+      const placed = keys.get(recordKey);
+      return placed?.pluginName === entry.pluginName &&
+        placed.localName === entry.localName
+        ? placed.key
+        : recordKey;
+    },
+  };
 }
 
 /** The record key for `localName`'s entry under `key`: `key`, a stand-in (see {@link keepEveryToolkitTool}), or a throw. */
@@ -100,7 +119,7 @@ export function placeToolkitKey(
   const { keys, tag } = scope;
   let standIn = `${key}#${localName}#${tag}`;
   while (Object.hasOwn(out, standIn) || keys.has(standIn)) standIn += "#";
-  keys.set(standIn, key);
+  keys.set(standIn, { key, pluginName, localName });
   return standIn;
 }
 

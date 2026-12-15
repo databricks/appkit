@@ -99,7 +99,7 @@ describe("buildToolkitEntries", () => {
     );
     expect(
       Object.entries(result).map(([recordKey, entry]) => [
-        keyOf(recordKey),
+        keyOf(recordKey, entry),
         entry.localName,
       ]),
     ).toEqual([
@@ -112,7 +112,9 @@ describe("buildToolkitEntries", () => {
       }),
     );
     expect(
-      Object.keys(proto.result).map((recordKey) => proto.keyOf(recordKey)),
+      Object.entries(proto.result).map(([recordKey, entry]) =>
+        proto.keyOf(recordKey, entry),
+      ),
     ).toEqual(["__proto__", "analytics.history"]);
   });
 
