@@ -93,8 +93,8 @@ optional runAs: "user" | "app";
 
 Honoured by mcp() only; agents use their own identity. A tool that declares
 `"user"` never gets the App's client from `ctx.client`: read without a caller
-in scope (e.g. in an agent that isn't on-behalf-of-user), it throws. In
-development a request without a forwarded token runs as the App, as elsewhere.
+in scope (e.g. in an agent that isn't on-behalf-of-user), it throws. Only a
+development request without a forwarded token runs it as the App, as elsewhere.
 
 ***
 
