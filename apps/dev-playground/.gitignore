@@ -4,3 +4,6 @@ playwright-report/
 
 # Auto-generated types (regenerated on `pnpm dev` by appKitTypesPlugin)
 shared/appkit-types/serving.d.ts
+
+# Query result columns for MCP query tools (regenerated on `pnpm dev`; empty without a reachable warehouse)
+config/queries/metadata.generated.json
