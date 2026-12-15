@@ -16,9 +16,12 @@ import {
 } from "../../context/execution-context";
 import { createRequestScope } from "../../context/request-scope";
 import { getPluginResourceTypes } from "../../context/resource-capabilities";
+import {
+  keepEveryToolkitTool,
+  toolkitKeyOf,
+} from "../../core/agent/build-toolkit";
 import { createPluginsProxy } from "../../core/agent/plugins-map";
 import { getRequiredScopes } from "../../core/agent/scope-error";
-import { applyToolkitOptions } from "../../core/agent/toolkit-options";
 import { resolveToolkitFromProvider } from "../../core/agent/toolkit-resolver";
 import { isFunctionTool } from "../../core/agent/tools/function-tool";
 import { captureToolInputError } from "../../core/agent/tools/tool-input-error";
@@ -229,39 +232,24 @@ export function resolveTools(
         // Only a real list in `only` may publish write tools; `only: null` or a string must not.
         const served = (annotations?: ToolAnnotations) =>
           Array.isArray(rest.only) || isReadOnly(annotations);
-        const defs = provider.getAgentTools();
-        const refuse = (tool: string) => {
-          throw new Error(
-            `MCP toolkit "${name}": tool "${tool}" would be named "__proto__", which can't be served; give it another name with toolkit({ rename })`,
-          );
-        };
-        // A record built as {} drops a "__proto__" key (it sets the prototype); refuse a served one instead.
-        const servedProto = defs.find(
-          (def) =>
-            served(def.annotations) &&
-            applyToolkitOptions(def.name, name, rest) === "__proto__",
+        // Build once with the requested options, keeping every tool, and judge only the entries the
+        // provider returns: a shared name or a "__proto__" name matters only between served tools.
+        const resolved = keepEveryToolkitTool(() =>
+          resolveToolkitFromProvider(name, provider, rest),
         );
-        if (servedProto) refuse(servedProto.name);
-        // Leave unserved tools out before building: the shared builders refuse a "__proto__" key or a
-        // name two tools share, which must not stop a tool that isn't served from being skipped.
-        const unserved = defs
-          .filter((def) => !served(def.annotations))
-          .map((def) => def.name);
-        const resolved = resolveToolkitFromProvider(
-          name,
-          provider,
-          unserved.length
-            ? { ...rest, except: [...(rest.except ?? []), ...unserved] }
-            : rest,
-        );
-        const own = Object.hasOwn(resolved, "__proto__")
-          ? resolved.__proto__
-          : undefined;
-        if (own && served(own.annotations ?? own.def.annotations))
-          refuse(own.localName);
         const entries: Record<string, ToolkitEntry> = {};
-        for (const [key, entry] of Object.entries(resolved)) {
+        for (const [recordKey, entry] of Object.entries(resolved)) {
           if (!served(entry.annotations ?? entry.def.annotations)) continue;
+          const key = toolkitKeyOf(recordKey);
+          // A record built as {} drops a "__proto__" key (it sets the prototype); refuse a served one instead.
+          if (key === "__proto__")
+            throw new Error(
+              `MCP toolkit "${name}": tool "${entry.localName}" would be named "__proto__", which can't be served; give it another name with toolkit({ rename })`,
+            );
+          if (Object.hasOwn(entries, key))
+            throw new Error(
+              `MCP toolkit "${name}": tools "${entries[key].localName}" and "${entry.localName}" both map to "${key}"; give them different names with toolkit({ rename })`,
+            );
           // Copy: a provider may return a cached record, and identity belongs to this call.
           const copy = { ...entry };
           identities.set(copy, identity);

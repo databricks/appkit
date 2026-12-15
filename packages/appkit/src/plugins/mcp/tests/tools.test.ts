@@ -11,7 +11,10 @@ import {
   runInCallerContext,
 } from "../../../context/execution-context";
 import { buildToolkitEntries } from "../../../core/agent/build-toolkit";
-import { executeFromRegistry } from "../../../core/agent/tools/define-tool";
+import {
+  defineTool,
+  executeFromRegistry,
+} from "../../../core/agent/tools/define-tool";
 import { tool } from "../../../core/agent/tools/tool";
 import {
   createMockRequest,
@@ -91,6 +94,98 @@ describe("MCP tools", () => {
         plugins.sample.toolkit({ rename, only: ["read", "write"] }),
       ),
     ).toThrow('both map to "lookup"');
+  });
+
+  it("serves a read tool whose annotations are only on its toolkit entry", () => {
+    // The definitions carry no annotations; the provider's toolkit entries do.
+    const fake = createTestPluginContext({ sample: { read: "", write: "" } });
+    const registry = {
+      read: defineTool({
+        description: "read",
+        schema: z.object({}),
+        annotations: { effect: "read" },
+        execute: () => "",
+      }),
+      write: defineTool({
+        description: "write",
+        schema: z.object({}),
+        annotations: { effect: "write" },
+        execute: () => "",
+      }),
+    };
+    Object.assign(fake.ctx.getToolProviders()[0].provider, {
+      toolkit: (opts?: object) => buildToolkitEntries("sample", registry, opts),
+    });
+    const names = (opts: object) =>
+      resolveTools(fake.ctx, (plugins) => plugins.sample.toolkit(opts)).map(
+        (t) => t.name,
+      );
+    expect(names({})).toEqual(["sample.read"]);
+    expect(names({ rename: { read: "lookup", write: "lookup" } })).toEqual([
+      "lookup",
+    ]);
+  });
+
+  it("judges tools by the entries built for the requested options", () => {
+    const fake = createTestPluginContext({ sample: { read: "" } });
+    const registry = (annotations?: { effect: "read" }) => ({
+      read: defineTool({
+        description: "read",
+        schema: z.object({}),
+        annotations,
+        execute: () => "",
+      }),
+    });
+    // This provider marks the tool read-only only under the "public." prefix.
+    Object.assign(fake.ctx.getToolProviders()[0].provider, {
+      toolkit: (opts?: { prefix?: string }) =>
+        buildToolkitEntries(
+          "sample",
+          registry(opts?.prefix === "public." ? { effect: "read" } : undefined),
+          opts,
+        ),
+    });
+    expect(
+      resolveTools(fake.ctx, (plugins) =>
+        plugins.sample.toolkit({ prefix: "public." }),
+      ).map((t) => t.name),
+    ).toEqual(["public.read"]);
+  });
+
+  it("judges tools by the entries the provider returns, after it changes them", () => {
+    const fake = createTestPluginContext({ sample: { lookup: "", save: "" } });
+    const registry = {
+      lookup: defineTool({
+        description: "lookup",
+        schema: z.object({}),
+        execute: () => "",
+      }),
+      save: defineTool({
+        description: "save",
+        schema: z.object({}),
+        annotations: { effect: "write" },
+        execute: () => "",
+      }),
+    };
+    // This provider marks lookup read-only on the entry only after building it.
+    Object.assign(fake.ctx.getToolProviders()[0].provider, {
+      toolkit: (opts?: object) => {
+        const entries = buildToolkitEntries("sample", registry, opts);
+        for (const entry of Object.values(entries))
+          if (entry.localName === "lookup")
+            entry.annotations = { effect: "read" };
+        return entries;
+      },
+    });
+    const names = (opts: object) =>
+      resolveTools(fake.ctx, (plugins) => plugins.sample.toolkit(opts)).map(
+        (t) => t.name,
+      );
+    expect(names({ prefix: "public." })).toEqual(["public.lookup"]);
+    // A clash with the unserved write tool doesn't hide it either.
+    expect(
+      names({ prefix: "public.", rename: { lookup: "find", save: "find" } }),
+    ).toEqual(["find"]);
   });
 
   it("fails instead of dropping tools renamed to __proto__", () => {
