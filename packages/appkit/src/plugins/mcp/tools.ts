@@ -38,6 +38,9 @@ const logger = createLogger("mcp");
 const lakebaseReason =
   "Lakebase tools run as the App: no workspace test yet confirms that an Apps-forwarded user token can mint a Lakebase credential (AppKit doesn't map the postgres scope).";
 type Identity = "user" | "app";
+// The identity a toolkit() call chose, kept on the entry it returns so a copy of that entry keeps it.
+const identityKey = Symbol("mcp.runAs");
+type ServedEntry = ToolkitEntry & { [identityKey]?: Identity };
 const knownScopes: ReadonlySet<string> = new Set(userApiScopeSchema.options);
 
 /** Scope names from a missing-scope error, limited to real scope names: the rest is exception text. */
@@ -219,24 +222,28 @@ export function resolveTools(
   const providers = new Map(
     context.getToolProviders().map(({ name, provider }) => [name, provider]),
   );
-  const identities = new WeakMap<ToolkitEntry, Identity>();
   const map: Record<string, PluginToolkitProvider> = {};
   for (const [name, provider] of providers) {
     map[name] = {
       toolkit: (options = {}) => {
         const { runAs, ...rest } = options;
         const identity = toolkitIdentity(name, runAs);
-        // Only a real list in `only` may publish write tools; `only: null` or a string must not.
-        const served = (annotations?: ToolAnnotations) =>
-          Array.isArray(rest.only) || isReadOnly(annotations);
+        // A tool that isn't read-only needs its local name in a real list in `only`, even if a custom
+        // toolkit() ignored `only`; `only: null` or a string must not publish write tools.
+        const served = (localName: string, annotations?: ToolAnnotations) =>
+          isReadOnly(annotations) ||
+          (Array.isArray(rest.only) && rest.only.includes(localName));
         // Build once with the requested options, keeping every tool, and judge only the entries the
         // provider returns: a shared name or a "__proto__" name matters only between served tools.
         const { result: resolved, keyOf } = keepEveryToolkitTool(() =>
           resolveToolkitFromProvider(name, provider, rest),
         );
-        const entries: Record<string, ToolkitEntry> = {};
+        const entries: Record<string, ServedEntry> = {};
         for (const [recordKey, entry] of Object.entries(resolved)) {
-          if (!served(entry.annotations ?? entry.def.annotations)) continue;
+          if (
+            !served(entry.localName, entry.annotations ?? entry.def.annotations)
+          )
+            continue;
           const key = keyOf(recordKey);
           // A record built as {} drops a "__proto__" key (it sets the prototype); refuse a served one instead.
           if (key === "__proto__")
@@ -248,9 +255,7 @@ export function resolveTools(
               `MCP toolkit "${name}": tools "${entries[key].localName}" and "${entry.localName}" both map to "${key}"; give them different names with toolkit({ rename })`,
             );
           // Copy: a provider may return a cached record, and identity belongs to this call.
-          const copy = { ...entry };
-          identities.set(copy, identity);
-          entries[key] = copy;
+          entries[key] = { ...entry, [identityKey]: identity };
         }
         return entries;
       },
@@ -258,15 +263,20 @@ export function resolveTools(
       ...(hasQueries(provider)
         ? {
             queries: (options: QueryToolsOptions = {}) => {
-              const entries = provider.queries(options);
-              for (const entry of Object.values(entries))
-                identities.set(
-                  entry,
-                  (entry.annotations ?? entry.def.annotations)
-                    ?.requiresUserContext
+              const entries: Record<string, ServedEntry> = {};
+              for (const [key, entry] of Object.entries(
+                provider.queries(options),
+              )) {
+                const annotations = entry.annotations ?? entry.def.annotations;
+                // Query tools are read-only; anything else stays behind the write filter in toolkit().
+                if (!isReadOnly(annotations)) continue;
+                entries[key] = {
+                  ...entry,
+                  [identityKey]: annotations?.requiresUserContext
                     ? "user"
                     : "app",
-                );
+                };
+              }
               return entries;
             },
           }
@@ -295,7 +305,8 @@ export function resolveTools(
     if (toolkit && !provider)
       throw new Error(`MCP tool "${name}" has no registered provider`);
     const runAs = toolkit
-      ? (identities.get(entry) ?? toolkitIdentity(entry.pluginName))
+      ? ((entry as ServedEntry)[identityKey] ??
+        toolkitIdentity(entry.pluginName))
       : (checkIdentity(`MCP tool "${name}"`, entry.runAs) ?? "user");
     const scopes =
       runAs === "app"

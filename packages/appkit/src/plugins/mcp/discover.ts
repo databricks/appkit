@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { statSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 
@@ -36,6 +36,22 @@ interface DiscoveredMcp {
   tools: (plugins: Plugins) => AgentTools;
 }
 
+/**
+ * Whether `file` exists. Unlike `existsSync`, only a missing path is "absent":
+ * any other error (e.g. no permission on a parent folder) is thrown, so an
+ * unreadable server/mcp/ fails setup instead of leaving /mcp unmounted.
+ */
+function exists(file: string): boolean {
+  try {
+    statSync(file);
+    return true;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return false;
+    throw err;
+  }
+}
+
 const isString = (v: unknown) => typeof v === "string";
 const isStrings = (v: unknown) => Array.isArray(v) && v.every(isString);
 
@@ -49,7 +65,7 @@ export async function loadMcpDir(
   cwd: string,
 ): Promise<DiscoveredMcp | undefined> {
   const dir = path.resolve(cwd, MCP_DIR);
-  if (!existsSync(dir)) return undefined;
+  if (!exists(dir)) return undefined;
   const mdPath = path.join(dir, "mcp.md");
   let raw = "";
   try {
@@ -177,7 +193,7 @@ function checkToolkitOptions(opts: object | undefined, owner: string): void {
 async function loadToolFiles(cwd: string): Promise<[string, AgentTool][]> {
   const { dir, extensions } = resolveCodeAgentsDir({
     cwd,
-    exists: existsSync,
+    exists,
     sourceDir: TOOLS_DIR,
   });
   let names: string[];
