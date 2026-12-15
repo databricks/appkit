@@ -1,4 +1,4 @@
-import { tool } from "@databricks/appkit/beta";
+import { tool } from "@databricks/appkit";
 import { z } from "zod";
 
 // Served by mcp() as "whoami" (the file name). It runs as the caller, so

@@ -94,6 +94,17 @@ describe("loadMcpDir", () => {
     });
   });
 
+  it.each(["geni", "constructor"])(
+    "names an unregistered plugin:%s instead of crashing",
+    async (name) => {
+      write("server/mcp/mcp.md", `---\ntools: [plugin:${name}]\n---\n`);
+      const found = await loadMcpDir(cwd);
+      expect(() => found?.tools(fakePlugins().plugins)).toThrow(
+        `references 'plugin:${name}', but plugin '${name}' is not registered. Available: genie, files, lakebase, analytics`,
+      );
+    },
+  );
+
   it("rejects a bare tool name and queries: without analytics", async () => {
     write("server/mcp/mcp.md", "---\ntools: [get_weather]\n---\n");
     await expect(loadMcpDir(cwd)).rejects.toThrow(
@@ -152,16 +163,16 @@ describe("loadMcpDir", () => {
     expect(await served()).toEqual(["whoami"]);
   });
 
-  it("skips compiled output whose source was deleted, and serves a source-free build", async () => {
+  it("skips compiled output whose source was deleted, also with no tools/ folder left", async () => {
     write("server/mcp/tools/whoami.ts", toolFile("source"));
     write("dist/mcp/tools/whoami.js", toolFile("dist"));
     write("dist/mcp/tools/removed.js", toolFile("stale"));
     const served = async () =>
       Object.keys((await loadMcpDir(cwd))?.tools({} as Plugins) ?? {});
     expect(await served()).toEqual(["whoami"]);
-    // Without shipped sources, the build is all there is.
+    // server/mcp/ still ships (mcp.md is read from it), so leftover output isn't served.
     fs.rmSync(path.join(cwd, "server/mcp/tools"), { recursive: true });
-    expect(await served()).toEqual(["removed", "whoami"]);
+    expect(await served()).toEqual([]);
   });
 
   it("prefers dist/ then build/ over source", async () => {
@@ -194,14 +205,13 @@ describe("loadMcpDir", () => {
   });
 
   it("rejects a tool file named __proto__ instead of dropping it, and keeps constructor", async () => {
-    write("dist/mcp/tools/__proto__.mjs", toolFile("__proto__"));
-    fs.mkdirSync(path.join(cwd, "server/mcp"), { recursive: true });
+    write("server/mcp/tools/__proto__.ts", toolFile("__proto__"));
     const found = await loadMcpDir(cwd);
     expect(() => found?.tools({} as Plugins)).toThrow(
       'MCP tool name "__proto__" is reserved',
     );
-    fs.rmSync(path.join(cwd, "dist/mcp/tools/__proto__.mjs"));
-    write("dist/mcp/tools/constructor.mjs", toolFile("constructor"));
+    fs.rmSync(path.join(cwd, "server/mcp/tools/__proto__.ts"));
+    write("server/mcp/tools/constructor.ts", toolFile("constructor"));
     const kept = await loadMcpDir(cwd);
     expect(Object.keys(kept?.tools({} as Plugins) ?? {})).toEqual([
       "constructor",
