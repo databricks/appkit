@@ -238,18 +238,27 @@ export function resolveTools(
         const { result: resolved, keyOf } = keepEveryToolkitTool(() =>
           resolveToolkitFromProvider(name, provider, rest),
         );
+        // A record built as {} turns a "__proto__" key into its prototype; refuse a served tool named so.
+        const refuseProto = (localName: string) => {
+          throw new Error(
+            `MCP toolkit "${name}": tool "${localName}" would be named "__proto__", which can't be served; give it another name with toolkit({ rename })`,
+          );
+        };
+        // A custom toolkit() that assigned record["__proto__"] = entry left no own key for the loop below.
+        const lost = Object.getPrototypeOf(resolved);
+        if (
+          isToolkitEntry(lost) &&
+          served(lost.localName, lost.annotations ?? lost.def.annotations)
+        )
+          refuseProto(lost.localName);
         const entries: Record<string, ServedEntry> = {};
         for (const [recordKey, entry] of Object.entries(resolved)) {
           if (
             !served(entry.localName, entry.annotations ?? entry.def.annotations)
           )
             continue;
-          const key = keyOf(recordKey);
-          // A record built as {} drops a "__proto__" key (it sets the prototype); refuse a served one instead.
-          if (key === "__proto__")
-            throw new Error(
-              `MCP toolkit "${name}": tool "${entry.localName}" would be named "__proto__", which can't be served; give it another name with toolkit({ rename })`,
-            );
+          const key = keyOf(recordKey, entry);
+          if (key === "__proto__") refuseProto(entry.localName);
           if (Object.hasOwn(entries, key))
             throw new Error(
               `MCP toolkit "${name}": tools "${entries[key].localName}" and "${entry.localName}" both map to "${key}"; give them different names with toolkit({ rename })`,

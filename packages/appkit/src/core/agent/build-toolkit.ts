@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { randomUUID } from "node:crypto";
 
 import type { AgentToolDefinition } from "shared";
 
@@ -50,36 +51,51 @@ export function buildToolkitEntries(
         entry.outputSchema as AgentToolDefinition["outputSchema"];
     }
 
-    out[slot] = {
-      __toolkitRef: true,
-      pluginName,
-      localName,
-      def,
-      annotations: entry.annotations,
-      autoInheritable: entry.autoInheritable,
-    };
+    out[slot] = markStandIn(
+      {
+        __toolkitRef: true,
+        pluginName,
+        localName,
+        def,
+        annotations: entry.annotations,
+        autoInheritable: entry.autoInheritable,
+      },
+      slot,
+      key,
+    );
   }
 
   return out;
 }
 
-const standIns = new AsyncLocalStorage<Map<string, string>>();
+// The active keepEveryToolkitTool scope: its random tag, and how many stand-ins it has placed.
+const keepAll = new AsyncLocalStorage<{ tag: string; placed: number }>();
+// On an entry placed under a stand-in key: that key and the real key it stands for. Carried by the
+// entry (spreads and copies keep it), so no other entry under the same string can be taken for it.
+const standIn = Symbol("toolkit.standIn");
+type Marked = ToolkitEntry & { [standIn]?: { recordKey: string; key: string } };
 
 /**
  * Run `fn` so the shared toolkit builders keep every tool rather than refuse a
  * key: a tool whose key another tool already holds, or that is `"__proto__"`,
  * goes in under a free stand-in key. Returns `fn`'s result and `keyOf`, which
- * maps a record key to the key it stands for. mcp() builds this way because it
- * decides which tools it serves from the entries the provider returns, so a
- * clash with a tool it won't serve must not fail.
+ * maps a record key to the key it stands for, for the entry the builder placed
+ * there only: a provider composing several records may put another entry under
+ * the same string as its real key. mcp() builds this way because it decides
+ * which tools it serves from the entries the provider returns, so a clash with
+ * a tool it won't serve must not fail.
  */
 export function keepEveryToolkitTool<T>(fn: () => T): {
   result: T;
-  keyOf: (recordKey: string) => string;
+  keyOf: (recordKey: string, entry: ToolkitEntry) => string;
 } {
-  const keys = new Map<string, string>();
-  const result = standIns.run(keys, fn);
-  return { result, keyOf: (recordKey) => keys.get(recordKey) ?? recordKey };
+  return {
+    result: keepAll.run({ tag: randomUUID(), placed: 0 }, fn),
+    keyOf: (recordKey, entry) => {
+      const placed = (entry as Marked)[standIn];
+      return placed?.recordKey === recordKey ? placed.key : recordKey;
+    },
+  };
 }
 
 /** The record key for `localName`'s entry under `key`: `key`, a stand-in (see {@link keepEveryToolkitTool}), or a throw. */
@@ -89,17 +105,26 @@ export function placeToolkitKey(
   localName: string,
   key: string,
 ): string {
-  const keys = standIns.getStore();
-  if (!keys) {
+  const scope = keepAll.getStore();
+  if (scope === undefined) {
     assertToolkitKey(out, pluginName, localName, key);
     return key;
   }
   if (key !== "__proto__" && !Object.hasOwn(out, key)) return key;
-  // Any free key will do: the map records what it stands for, so no key is ever parsed.
-  let standIn = `${key}#${localName}`;
-  while (Object.hasOwn(out, standIn) || keys.has(standIn)) standIn += "#";
-  keys.set(standIn, key);
-  return standIn;
+  // Unique per placement in this resolution (the counter), so a later build can't reuse an earlier
+  // build's stand-in, and unlike any real key another build produced (the random tag). The mark on
+  // the entry decides what the key stands for.
+  return `${key}#${localName}#${scope.tag}#${scope.placed++}`;
+}
+
+/** `entry`, marked with the real key when {@link placeToolkitKey} gave it a stand-in `recordKey`. */
+export function markStandIn(
+  entry: ToolkitEntry,
+  recordKey: string,
+  key: string,
+): ToolkitEntry {
+  if (recordKey !== key) (entry as Marked)[standIn] = { recordKey, key };
+  return entry;
 }
 
 /**

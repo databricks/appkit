@@ -95,6 +95,7 @@ import { z } from "zod";
 export default tool({
   description: "Returns the Databricks user the caller is signed in as.",
   schema: z.object({}),
+  runAs: "user", // the default; declared, it never falls back to the App
   annotations: { effect: "read" },
   scopes: ["iam.current-user:read"],
   execute: (_args, ctx) => ctx.client.currentUser.me({}),
@@ -197,7 +198,10 @@ runs as the caller. `runAs` does not apply to it.
 on `toolkit()` (or a `tools:` entry in `mcp.md`); the caller cannot choose it.
 Any other value fails startup. App-run tools are logged with a
 warning. `runAs` and `scopes` are honoured by `mcp()` only: agents sharing
-these tools continue to use their own identity.
+these tools continue to use their own identity, except that a tool declaring
+`runAs: "user"` throws when it reads `ctx.client` with no caller in scope
+instead of getting the App's client. Only a development request without a
+forwarded token still runs it as the App.
 
 For user-run developer tools, supply `scopes: ["sql", ...]`. User-run toolkit
 scopes come from the plugin manifest and its required and configured optional

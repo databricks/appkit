@@ -20,8 +20,10 @@ import {
 } from "./user-context";
 
 interface CallerScope {
-  readonly caller: CallerContext;
-  readonly legacyExecution: boolean;
+  readonly caller?: CallerContext;
+  readonly legacyExecution?: boolean;
+  /** Set only for createRequestScope's development request without a token, which has no caller. */
+  readonly devNoTokenFallback?: true;
 }
 
 const executionContextStorage = new AsyncLocalStorage<CallerScope>();
@@ -193,8 +195,23 @@ export function getWorkspaceId(): Promise<string> {
  * Check if currently running in a user context.
  */
 export function isInUserContext(): boolean {
-  const ctx = executionContextStorage.getStore();
-  return ctx !== undefined;
+  return executionContextStorage.getStore()?.caller !== undefined;
+}
+
+/**
+ * @internal Run `fn` as the development request without a forwarded token,
+ * which runs as the App on purpose. Kept in the caller-scope store, so any
+ * nested caller scope or {@link runOutsideCallerScope} drops it.
+ */
+export function runInDevNoTokenFallback<T>(fn: () => T): T {
+  // Inside a caller's scope the fallback must not widen it to the App: that caller stays.
+  if (executionContextStorage.getStore()?.caller) return fn();
+  return executionContextStorage.run({ devNoTokenFallback: true }, fn);
+}
+
+/** @internal True directly inside {@link runInDevNoTokenFallback}, never in a scope nested in it. */
+export function inDevNoTokenFallback(): boolean {
+  return executionContextStorage.getStore()?.devNoTokenFallback === true;
 }
 
 /**

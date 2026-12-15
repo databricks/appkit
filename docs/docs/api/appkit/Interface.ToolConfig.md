@@ -104,7 +104,10 @@ checks every result against it, and a mismatch is a tool error.
 optional runAs: "user" | "app";
 ```
 
-Honoured by mcp() only; agents use their own identity.
+Honoured by mcp() only; agents use their own identity. A tool that declares
+`"user"` never gets the App's client from `ctx.client`: read without a caller
+in scope (e.g. in an agent that isn't on-behalf-of-user), it throws. Only a
+development request without a forwarded token runs it as the App, as elsewhere.
 
 ***
 
