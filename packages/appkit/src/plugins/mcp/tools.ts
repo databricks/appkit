@@ -217,31 +217,29 @@ export function resolveTools(
         // Only a real list in `only` may publish write tools; `only: null` or a string must not.
         const served = (annotations?: ToolAnnotations) =>
           Array.isArray(rest.only) || isReadOnly(annotations);
-        // A record built as {} drops a "__proto__" key (it sets the prototype); refuse a served one instead.
-        const protoDefs = provider
-          .getAgentTools()
-          .filter(
-            (def) => applyToolkitOptions(def.name, name, rest) === "__proto__",
-          );
+        const defs = provider.getAgentTools();
         const refuse = (tool: string) => {
           throw new Error(
             `MCP toolkit "${name}": tool "${tool}" would be named "__proto__", which can't be served; give it another name with toolkit({ rename })`,
           );
         };
-        const servedProto = protoDefs.find((def) => served(def.annotations));
+        // A record built as {} drops a "__proto__" key (it sets the prototype); refuse a served one instead.
+        const servedProto = defs.find(
+          (def) =>
+            served(def.annotations) &&
+            applyToolkitOptions(def.name, name, rest) === "__proto__",
+        );
         if (servedProto) refuse(servedProto.name);
-        // Leave an unserved one out before building: the shared builders refuse a "__proto__" key outright.
+        // Leave unserved tools out before building: the shared builders refuse a "__proto__" key or a
+        // name two tools share, which must not stop a tool that isn't served from being skipped.
+        const unserved = defs
+          .filter((def) => !served(def.annotations))
+          .map((def) => def.name);
         const resolved = resolveToolkitFromProvider(
           name,
           provider,
-          protoDefs.length
-            ? {
-                ...rest,
-                except: [
-                  ...(rest.except ?? []),
-                  ...protoDefs.map((def) => def.name),
-                ],
-              }
+          unserved.length
+            ? { ...rest, except: [...(rest.except ?? []), ...unserved] }
             : rest,
         );
         const own = Object.hasOwn(resolved, "__proto__")
