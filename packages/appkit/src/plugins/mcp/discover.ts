@@ -191,9 +191,17 @@ async function loadToolFiles(cwd: string): Promise<[string, AgentTool][]> {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw err;
   }
+  const sourceDir = path.resolve(cwd, TOOLS_DIR);
   const tools: [string, AgentTool][] = [];
   for (const name of names) {
     const file = path.join(dir, name);
+    const stem = path.basename(name, path.extname(name));
+    // A build follows a symlinked source that development skips; skip its output too.
+    if (
+      dir !== sourceDir &&
+      (await isSymlink(path.join(sourceDir, `${stem}.ts`)))
+    )
+      continue;
     const mod = await importCodeModule(file, "MCP tool");
     // Agents only warn here; a tool that silently goes missing is worse.
     if (!mod)
@@ -203,7 +211,16 @@ async function loadToolFiles(cwd: string): Promise<[string, AgentTool][]> {
       );
     if (!isFunctionTool(mod.default))
       throw new Error(`MCP tool file '${file}' must default-export a tool().`);
-    tools.push([path.basename(name, path.extname(name)), mod.default]);
+    tools.push([stem, mod.default]);
   }
   return tools;
+}
+
+async function isSymlink(file: string): Promise<boolean> {
+  try {
+    return (await fs.lstat(file)).isSymbolicLink();
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw err;
+  }
 }

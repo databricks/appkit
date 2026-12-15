@@ -136,6 +136,22 @@ describe("loadMcpDir", () => {
     expect(found?.instructions).toBeUndefined();
   });
 
+  it("skips a built tool whose source is a symlink, as development does", async () => {
+    write("server/mcp/tools/whoami.ts", toolFile("source"));
+    write("elsewhere/linked.ts", toolFile("linked"));
+    fs.symlinkSync(
+      path.join(cwd, "elsewhere/linked.ts"),
+      path.join(cwd, "server/mcp/tools/linked.ts"),
+    );
+    const served = async () =>
+      Object.keys((await loadMcpDir(cwd))?.tools({} as Plugins) ?? {});
+    expect(await served()).toEqual(["whoami"]);
+    // A glob build follows the link and emits it; production must not serve it either.
+    write("dist/mcp/tools/whoami.js", toolFile("dist"));
+    write("dist/mcp/tools/linked.js", toolFile("linked"));
+    expect(await served()).toEqual(["whoami"]);
+  });
+
   it("prefers dist/ then build/ over source", async () => {
     write("server/mcp/tools/whoami.ts", toolFile("source"));
     write("build/mcp/tools/whoami.mjs", toolFile("build"));
