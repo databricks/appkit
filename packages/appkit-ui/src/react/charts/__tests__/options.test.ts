@@ -66,6 +66,7 @@ interface EChartsOption {
     min: number;
     max: number;
     formatter?: (value: number) => string;
+    text?: string[];
     inRange: { color: string[] };
   };
 }
@@ -685,6 +686,73 @@ describe("buildPieOption", () => {
     expect(center.series[0].label?.position).toBe("center");
   });
 
+  test("only as many slices are labelled as fit down the chart", () => {
+    const n = 60;
+    const ctx = createBaseContext({
+      xData: Array.from({ length: n }, (_, i) => `Cat ${i + 1}`),
+      // Every slice is over 1% of the total, so only the cap applies.
+      yDataMap: { value: Array.from({ length: n }, (_, i) => i + 100) },
+      yFields: ["value"],
+      chartHeight: 300,
+    });
+    const opt = asOption(buildPieOption(ctx, "pie", 0, true, "outside"));
+    const data = opt.series[0].data as Array<{
+      name: string;
+      label?: { show?: boolean };
+    }>;
+    const labelled = data.filter((d) => d.label?.show !== false);
+    // Two columns (left and right) of 18 px label rows, less the padding.
+    expect(labelled).toHaveLength(2 * Math.floor((300 - 40) / 18));
+    // The largest slices keep their labels.
+    expect(labelled.map((d) => d.name)).toContain("Cat 60");
+    expect(labelled.map((d) => d.name)).not.toContain("Cat 1");
+
+    const inside = asOption(buildPieOption(ctx, "pie", 0, true, "inside"));
+    const insideData = inside.series[0].data as Array<{
+      label?: { show?: boolean };
+    }>;
+    // Inside labels are not capped.
+    expect(insideData.every((d) => d.label?.show !== false)).toBe(true);
+  });
+
+  test("slices under 1% of the total are not labelled", () => {
+    const ctx = createBaseContext({
+      xData: ["Big", "Mid", "Tiny1", "Tiny2"],
+      yDataMap: { value: [1_000_000, 200_000, 12, 5] },
+      yFields: ["value"],
+      chartHeight: 300,
+    });
+    const opt = asOption(buildPieOption(ctx, "pie", 0, true, "outside"));
+    const data = opt.series[0].data as Array<{
+      name: string;
+      label?: { show?: boolean };
+    }>;
+    expect(
+      data.filter((d) => d.label?.show !== false).map((d) => d.name),
+    ).toEqual(["Big", "Mid"]);
+  });
+
+  test("a few slices all keep their labels", () => {
+    const ctx = createBaseContext({ chartHeight: 300 });
+    const opt = asOption(buildPieOption(ctx, "pie", 0, true, "outside"));
+    const data = opt.series[0].data as Array<{ label?: unknown }>;
+    expect(data.every((d) => d.label === undefined)).toBe(true);
+  });
+
+  test("a center label is readable over a pie and in a donut's hole", () => {
+    const ctx = createBaseContext();
+    const pie = asOption(buildPieOption(ctx, "pie", 0, true, "center"));
+    expect(pie.series[0].label).toMatchObject({
+      color: "#fff",
+      textBorderWidth: 2,
+    });
+    const donut = asOption(buildPieOption(ctx, "donut", 50, true, "center"));
+    expect(donut.series[0].label).toMatchObject({
+      color: (ctx.ui ?? FALLBACK_UI_TOKENS).axisTitle,
+      textBorderWidth: 0,
+    });
+  });
+
   test("formats tooltip values and preserves tooltip theming", () => {
     const ctx = createBaseContext({
       valueFormatter: (value, field) => `${field}: $${value}`,
@@ -790,6 +858,37 @@ describe("buildHeatmapOption", () => {
     showLabels: false,
   });
 
+  test("labels on a translucent ramp use the theme text color with a halo", () => {
+    const label = (colors: string[]) =>
+      (
+        buildHeatmapOption({ ...createHeatmapContext(), colors }).series as {
+          label: { color?: string; textBorderWidth?: number };
+        }[]
+      )[0].label;
+    expect(label(["#ffffff00", "#cc0000cc"])).toMatchObject({
+      color: TEST_UI.axisTitle,
+      textBorderWidth: 2,
+    });
+    expect(label(["transparent", "#0066cc"]).color).toBe(TEST_UI.axisTitle);
+    expect(label(["#f7fbff", "#08306b"]).color).toBeUndefined();
+  });
+
+  test("the color scale fits a short chart", () => {
+    const scaleHeight = (chartHeight?: number) =>
+      (
+        buildHeatmapOption({
+          ...createHeatmapContext(),
+          title: undefined,
+          chartHeight,
+        }).visualMap as { itemHeight?: number }
+      ).itemHeight;
+    expect(scaleHeight(undefined)).toBeUndefined();
+    expect(scaleHeight(400)).toBe(140);
+    // 140 px: 140 - 12 top - 8 bottom - 2 × 24 for the end labels.
+    expect(scaleHeight(140)).toBe(72);
+    expect(scaleHeight(60)).toBe(20);
+  });
+
   test("creates heatmap with category axes", () => {
     const ctx = createHeatmapContext();
     const opt = asOption(buildHeatmapOption(ctx));
@@ -876,7 +975,11 @@ describe("buildHeatmapOption", () => {
     expect(opt.series[0].label?.formatter?.({ data: [1, 2, 25] })).toBe(
       "value: 25%",
     );
-    expect(opt.visualMap?.formatter?.(25)).toBe("value: 25%");
+    // The scale's end labels are formatted; the hover indicator has no label.
+    expect(opt.visualMap?.text).toEqual(
+      expect.arrayContaining([expect.stringMatching(/^value: /)]),
+    );
+    expect(opt.visualMap?.formatter?.(25)).toBe("");
   });
 });
 
@@ -1263,6 +1366,23 @@ describe("applySelectionEmphasis", () => {
       expect(data[0]).toMatchObject({ name: "EMEA" });
       expect(data[0].itemStyle?.opacity).toBe(0.3);
       expect(data[2].itemStyle?.opacity).toBe(1);
+    });
+
+    test("labels of dimmed slices stay opaque", () => {
+      const ctx = createBaseContext({
+        xData: ["EMEA", "APAC", "AMER"],
+        yDataMap: { value: [10, 20, 30] },
+        yFields: ["value"],
+      });
+      const built = buildPieOption(ctx, "pie", 0, true, "inside");
+      const out = asOption(applySelectionEmphasis(built, "AMER"));
+      const data = out.series[0].data as Array<{
+        label?: { opacity?: number };
+        labelLine?: { lineStyle?: { opacity?: number } };
+      }>;
+      expect(data[0].label?.opacity).toBe(1);
+      expect(data[0].labelLine?.lineStyle?.opacity).toBe(1);
+      expect(data[2].label).toBeUndefined();
     });
   });
 
@@ -1752,6 +1872,22 @@ describe("radar metric names", () => {
     // 100 px / 6.5 = 15 characters, three of them for the ellipsis: 12 kept.
     expect(formatter(name)).toBe("Net revenue ...");
     expect(formatter("Short")).toBe("Short");
+  });
+
+  test("names that fit are not cut", () => {
+    const names = Array.from({ length: 24 }, (_, i) => `Metric ${i + 1}`);
+    const option = buildRadarOption({
+      xData: names,
+      yDataMap: { a: names.map(() => 1) },
+      yFields: ["a"],
+      colors: ["#f00"],
+      showLegend: false,
+      chartWidth: 460,
+      chartHeight: 340,
+    }) as unknown as {
+      radar: { axisName: { formatter: (n: string) => string } };
+    };
+    expect(names.map(option.radar.axisName.formatter)).toEqual(names);
   });
 });
 

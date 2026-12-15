@@ -12,8 +12,7 @@ fallback parsing for models that output tool calls as text.
 ## Examples
 
 ```ts
-import { createApp, createAgent, agents, createWorkspaceClient } from "@databricks/appkit";
-import { DatabricksAdapter } from "@databricks/appkit/beta";
+import { createApp, createAgent, agents, createWorkspaceClient, DatabricksAdapter } from "@databricks/appkit";
 
 const adapter = DatabricksAdapter.fromServingEndpoint({
   workspaceClient: createWorkspaceClient(),
@@ -117,8 +116,7 @@ format and tool-calling loop are identical to the serving path.
 #### Example
 
 ```ts
-import { createApp, createAgent } from "@databricks/appkit";
-import { agents, DatabricksAdapter } from "@databricks/appkit/beta";
+import { createApp, createAgent, agents, DatabricksAdapter } from "@databricks/appkit";
 
 const adapter = await DatabricksAdapter.fromAiGateway({
   model: "system.ai.claude-opus-5-5",
@@ -234,7 +232,7 @@ both files share `connectors/serving/client.ts`.
 #### Example
 
 ```ts
-import { DatabricksAdapter } from "@databricks/appkit/beta";
+import { DatabricksAdapter } from "@databricks/appkit";
 
 const model = await DatabricksAdapter.fromSupervisorApi({
   model: "databricks-claude-sonnet-4-5",

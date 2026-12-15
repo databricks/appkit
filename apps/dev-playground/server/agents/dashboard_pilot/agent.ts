@@ -1,4 +1,4 @@
-import { createAgent, tool } from "@databricks/appkit/beta";
+import { createAgent, tool } from "@databricks/appkit";
 import { z } from "zod";
 
 // Smart-Dashboard pilot: emits UI-action tool calls the client applies to the

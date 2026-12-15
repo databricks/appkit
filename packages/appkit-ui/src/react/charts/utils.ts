@@ -540,6 +540,24 @@ export const formatCompactNumber = (value: string | number): string => {
   return formatNumberWith(compactNumber)(value);
 };
 
+/** Grouped digits with the value's own precision ("1,234.5678"). */
+const exactNumber = new Intl.NumberFormat(undefined, {
+  maximumFractionDigits: 20,
+});
+
+/**
+ * Groups the digits of a value without rounding it ("4,200,000,000,000",
+ * "1.2345", "0.00000012"). For labels that must show the measure as it is.
+ */
+export const formatExactNumber = (value: string | number): string => {
+  const n = typeof value === "number" ? value : Number(value);
+  // 20 fraction digits show nothing of a value below 1e-20: use its own form.
+  if (value !== "" && Number.isFinite(n) && n !== 0 && Math.abs(n) < 1e-20) {
+    return String(n);
+  }
+  return formatNumberWith(exactNumber)(value);
+};
+
 /**
  * `defaults="v3"` tooltips: the full value with grouping ("15,234,567.89"),
  * two decimals. A nonzero

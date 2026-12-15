@@ -89,7 +89,7 @@ toolkit option (for example `only` that is not a list of names) fails startup.
 
 ```ts
 // server/mcp/tools/whoami.ts
-import { tool } from "@databricks/appkit/beta";
+import { tool } from "@databricks/appkit";
 import { z } from "zod";
 
 export default tool({
@@ -127,8 +127,8 @@ Pass `tools(plugins)` to define the server in code. This turns discovery off:
 entry yourself:
 
 ```ts
-import { createApp, genie, server } from "@databricks/appkit";
-import { mcp, tool } from "@databricks/appkit/beta";
+import { createApp, genie, server, tool } from "@databricks/appkit";
+import { mcp } from "@databricks/appkit/beta";
 import { z } from "zod";
 
 await createApp({
