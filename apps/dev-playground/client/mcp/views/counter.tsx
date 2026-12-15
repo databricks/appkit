@@ -1,4 +1,4 @@
-import { useToolResult } from "@databricks/appkit-ui/react/beta";
+import { useToolResult } from "@databricks/appkit-ui/react/beta/mcp";
 import { useEffect, useState } from "react";
 
 interface Counter {

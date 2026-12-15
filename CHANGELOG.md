@@ -270,6 +270,15 @@ All notable changes to this project will be documented in this file.
 
 # Changelog
 
+# Changelog
+
+## [0.113.0](https://github.com/databricks/appkit/compare/v0.112.2...v0.113.0) (2026-12-15)
+
+### shared
+
+* **shared:** add appkit mcp register to register an app as a Unity Catalog MCP Service ([#755](https://github.com/databricks/appkit/issues/755)) ([edc52b7](https://github.com/databricks/appkit/commit/edc52b7c15070bf6269a3db194a0fbe3fe6c6f73))
+
+
 ## [0.112.2](https://github.com/databricks/appkit/compare/v0.112.1...v0.112.2) (2026-12-14)
 
 ### appkit-ui

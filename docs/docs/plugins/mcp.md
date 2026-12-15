@@ -89,7 +89,7 @@ toolkit option (for example `only` that is not a list of names) fails startup.
 
 ```ts
 // server/mcp/tools/whoami.ts
-import { tool } from "@databricks/appkit/beta";
+import { tool } from "@databricks/appkit";
 import { z } from "zod";
 
 export default tool({
@@ -112,9 +112,9 @@ would follow a symlink that development skips. Compiled `dist/mcp/tools` or
 `build/mcp/tools` (`.js`, `.mjs`) wins over the `.ts` sources, and a `.ts` file
 that the runtime cannot import fails startup. `mcp.md` is always read from
 source. Declaration files (`.d.ts`) and symlinks are not tools and are skipped.
-When the `.ts` sources ship with the build, a compiled tool is served only while
-its source exists as a regular file, so stale output of a deleted tool, or of a
-symlink a glob build followed, is not served. Tool files load once; restart to
+Deploy `server/mcp/` with the build: a compiled tool is served only while its
+`.ts` source in `server/mcp/tools/` exists as a regular file, so stale output of
+a deleted tool, or of a symlink a glob build followed, is not served. Tool files load once; restart to
 pick up changes. Every other file in that folder is loaded as a tool, so keep
 tests for a tool somewhere else.
 
@@ -128,8 +128,8 @@ Pass `tools(plugins)` to define the server in code. This turns discovery off:
 entry yourself:
 
 ```ts
-import { createApp, genie, server } from "@databricks/appkit";
-import { mcp, tool } from "@databricks/appkit/beta";
+import { createApp, genie, server, tool } from "@databricks/appkit";
+import { mcp } from "@databricks/appkit/beta";
 import { z } from "zod";
 
 await createApp({
@@ -163,7 +163,7 @@ entries retain their names (for example `genie.sales.sendMessage`); developer
 tools use the object key. Toolkit options `only`, `except`, `prefix` and
 `rename` work as they do for agents. Toolkit entries are read-only by default:
 write, update, destructive, and tools without an `effect` are omitted unless
-named explicitly in `only`. So is a `read` tool whose legacy flags say
+named explicitly in `only`, whatever a plugin's own `toolkit()` returns. So is a `read` tool whose legacy flags say
 `destructive: true` or `readOnly: false`. Developer tools are included explicitly by key.
 Each tool's schema must describe an object: `z.object(...)`, or a union or
 `allOf`, nested or not, whose every branch resolves to an object. Local `$ref`s
@@ -302,7 +302,7 @@ Startup fails if a tool names a view that has neither
 ```tsx
 // client/mcp/views/zones.tsx
 import { BarChart, DataTable } from "@databricks/appkit-ui/react";
-import { useToolResult } from "@databricks/appkit-ui/react/beta";
+import { useToolResult } from "@databricks/appkit-ui/react/beta/mcp";
 import { useState } from "react";
 
 interface Zones {
@@ -334,7 +334,7 @@ export default function ZonesView() {
 ```
 
 The build mounts each view inside `McpViewProvider` from
-`@databricks/appkit-ui/react/beta`. It connects to the host, applies the
+`@databricks/appkit-ui/react/beta/mcp`. It connects to the host, applies the
 host's styles, sizes the frame to the content, and sets `dark` or `light` on
 `<html>` so appkit-ui follows the host theme. `useToolResult<T>()` reads it:
 
@@ -494,8 +494,8 @@ your own App, and keep that local origin out of production.
 
 #### Claude
 
-Claude cannot reach `localhost`, so trying a view in Claude means making your
-local App public.
+Claude cannot reach `localhost`, so trying a view in Claude needs an App it
+can reach over HTTPS.
 
 :::warning
 A tunnel exposes every route of the local App, not just `/mcp`. In local
@@ -505,14 +505,13 @@ call its tools. Tunnel only an App that serves the tools you are testing, keep
 the tunnel up only while you test, and do not share the URL.
 :::
 
-Prefer testing against a deployed App, or protect your tunnel hostname with
-authentication, for example [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/).
-
-The simplest option is a public quick tunnel, with the risks above. Expose the
-App over HTTPS, for example with Cloudflare's
-[`cloudflared`](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/)
-binary: `cloudflared tunnel --url http://localhost:8000`. Then add
-`https://<tunnel host>/mcp` as a custom connector. See
+Use a deployed App and add `https://<app host>/mcp` as a custom connector. If
+you must try a local App, expose it only through a tunnel that requires
+authentication, for example one protected by
+[Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/),
+and add `https://<tunnel host>/mcp`. Never use an open tunnel, such as a
+`cloudflared` quick tunnel: it serves the dev server's tools, with your
+credentials, to anyone who has the URL. See
 [Get started with custom connectors using remote MCP](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
 and [Add a connector that isn't in the directory](https://claude.com/docs/connectors/custom/add-unlisted).
 Stop the tunnel when you are done.

@@ -1,7 +1,7 @@
 {
   "name": "@databricks/appkit-ui",
   "type": "module",
-  "version": "0.112.2",
+  "version": "0.113.0",
   "license": "Apache-2.0",
   "sideEffects": [
     "**/*.css"
@@ -41,6 +41,10 @@
     "./react/beta": {
       "development": "./src/react/beta.ts",
       "default": "./dist/react/beta.js"
+    },
+    "./react/beta/mcp": {
+      "development": "./src/react/beta/mcp.ts",
+      "default": "./dist/react/beta/mcp.js"
     },
     "./package.json": "./package.json",
     "./styles.css": {
@@ -126,6 +130,7 @@
       "./js/beta": "./dist/js/beta.js",
       "./react": "./dist/react/index.js",
       "./react/beta": "./dist/react/beta.js",
+      "./react/beta/mcp": "./dist/react/beta/mcp.js",
       "./package.json": "./package.json",
       "./styles.css": "./dist/styles.css"
     }

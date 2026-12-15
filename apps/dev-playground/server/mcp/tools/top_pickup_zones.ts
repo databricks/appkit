@@ -95,7 +95,23 @@ export default tool({
       );
     }
     const columns = response.manifest?.schema?.columns ?? [];
-    const rows = response.result?.dataArray ?? [];
+    // The first response carries only chunk 0; follow next_chunk_index for the rest.
+    // Bounded by the manifest's chunk count so a cyclic index cannot loop forever.
+    const rows = [...(response.result?.dataArray ?? [])];
+    const maxFetches = response.manifest?.totalChunkCount ?? 1000;
+    let next = response.result?.nextChunkIndex;
+    for (
+      let fetches = 0;
+      statementId && next != null && fetches < maxFetches;
+      fetches++
+    ) {
+      const chunk = await client.statementExecution.getResultData({
+        statementId,
+        chunkIndex: next,
+      });
+      rows.push(...(chunk.dataArray ?? []));
+      next = chunk.nextChunkIndex;
+    }
     return {
       zones: rows.map((row) => {
         const cells = Object.fromEntries(

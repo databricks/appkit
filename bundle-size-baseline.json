@@ -3,7 +3,7 @@
     {
       "name": "@databricks/appkit",
       "tarball": {
-        "packed": 1595150,
+        "packed": 1595149,
         "unpacked": 5527972
       },
       "dist": {
@@ -36,11 +36,11 @@
       "entries": [
         {
           "id": ".",
-          "gzip": 159975,
+          "gzip": 159973,
           "composition": {
-            "initialGzip": 156796,
+            "initialGzip": 156794,
             "lazyGzip": 3179,
-            "totalGzip": 159975,
+            "totalGzip": 159973,
             "own": 484574,
             "nodeModules": null,
             "chunks": [
@@ -51,12 +51,12 @@
               },
               {
                 "label": "stream-manager.js",
-                "gzip": 6032,
+                "gzip": 6031,
                 "kind": "initial"
               },
               {
                 "label": "service-context.js",
-                "gzip": 5095,
+                "gzip": 5094,
                 "kind": "initial"
               },
               {
@@ -96,17 +96,17 @@
               },
               {
                 "label": "index.js",
-                "gzip": 292,
+                "gzip": 293,
                 "kind": "lazy"
               },
               {
                 "label": "supervisor-api.js",
-                "gzip": 200,
+                "gzip": 201,
                 "kind": "lazy"
               },
               {
                 "label": "databricks.js",
-                "gzip": 186,
+                "gzip": 184,
                 "kind": "lazy"
               }
             ]
@@ -114,11 +114,11 @@
         },
         {
           "id": "./beta",
-          "gzip": 137307,
+          "gzip": 137308,
           "composition": {
-            "initialGzip": 131338,
+            "initialGzip": 131339,
             "lazyGzip": 5969,
-            "totalGzip": 137307,
+            "totalGzip": 137308,
             "own": 397975,
             "nodeModules": null,
             "chunks": [
@@ -139,7 +139,7 @@
               },
               {
                 "label": "service-context.js",
-                "gzip": 4732,
+                "gzip": 4733,
                 "kind": "initial"
               },
               {
@@ -174,17 +174,17 @@
               },
               {
                 "label": "index.js",
-                "gzip": 291,
+                "gzip": 290,
                 "kind": "lazy"
               },
               {
                 "label": "supervisor-api.js",
-                "gzip": 200,
+                "gzip": 202,
                 "kind": "lazy"
               },
               {
                 "label": "databricks.js",
-                "gzip": 187,
+                "gzip": 186,
                 "kind": "lazy"
               }
             ]
@@ -210,22 +210,22 @@
         },
         {
           "id": "./testing",
-          "gzip": 88118,
+          "gzip": 88123,
           "composition": {
-            "initialGzip": 48008,
-            "lazyGzip": 40110,
-            "totalGzip": 88118,
+            "initialGzip": 48011,
+            "lazyGzip": 40112,
+            "totalGzip": 88123,
             "own": 254429,
             "nodeModules": null,
             "chunks": [
               {
                 "label": "manifest.js",
-                "gzip": 34583,
+                "gzip": 34584,
                 "kind": "initial"
               },
               {
                 "label": "index.js",
-                "gzip": 10418,
+                "gzip": 10420,
                 "kind": "initial"
               },
               {
@@ -235,7 +235,7 @@
               },
               {
                 "label": "index.js",
-                "gzip": 35761,
+                "gzip": 35763,
                 "kind": "lazy"
               },
               {
@@ -292,7 +292,7 @@
     {
       "name": "@databricks/appkit-ui",
       "tarball": {
-        "packed": 527122,
+        "packed": 527120,
         "unpacked": 1984756
       },
       "dist": {

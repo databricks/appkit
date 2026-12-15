@@ -98,7 +98,9 @@ export {
   resolveHostedTools,
   /** @deprecated Import from "@databricks/appkit" instead. */
   type ToolConfig,
+  /** @deprecated Import from "@databricks/appkit" instead. */
   type ToolContext,
+  /** @deprecated Import from "@databricks/appkit" instead. */
   type ToolEntry,
   /** @deprecated Import from "@databricks/appkit" instead. */
   type ToolRegistry,
