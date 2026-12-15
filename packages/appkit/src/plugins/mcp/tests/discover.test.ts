@@ -152,6 +152,18 @@ describe("loadMcpDir", () => {
     expect(await served()).toEqual(["whoami"]);
   });
 
+  it("skips compiled output whose source was deleted, and serves a source-free build", async () => {
+    write("server/mcp/tools/whoami.ts", toolFile("source"));
+    write("dist/mcp/tools/whoami.js", toolFile("dist"));
+    write("dist/mcp/tools/removed.js", toolFile("stale"));
+    const served = async () =>
+      Object.keys((await loadMcpDir(cwd))?.tools({} as Plugins) ?? {});
+    expect(await served()).toEqual(["whoami"]);
+    // Without shipped sources, the build is all there is.
+    fs.rmSync(path.join(cwd, "server/mcp/tools"), { recursive: true });
+    expect(await served()).toEqual(["removed", "whoami"]);
+  });
+
   it("prefers dist/ then build/ over source", async () => {
     write("server/mcp/tools/whoami.ts", toolFile("source"));
     write("build/mcp/tools/whoami.mjs", toolFile("build"));

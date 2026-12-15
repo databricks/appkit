@@ -192,14 +192,16 @@ async function loadToolFiles(cwd: string): Promise<[string, AgentTool][]> {
     throw err;
   }
   const sourceDir = path.resolve(cwd, TOOLS_DIR);
+  // When the sources ship with the build, serve what development would: a compiled
+  // tool whose source is gone (stale output) or a symlink (a glob build follows it) is not.
+  const checkSource = dir !== sourceDir && existsSync(sourceDir);
   const tools: [string, AgentTool][] = [];
   for (const name of names) {
     const file = path.join(dir, name);
     const stem = path.basename(name, path.extname(name));
-    // A build follows a symlinked source that development skips; skip its output too.
     if (
-      dir !== sourceDir &&
-      (await isSymlink(path.join(sourceDir, `${stem}.ts`)))
+      checkSource &&
+      !(await isRegularFile(path.join(sourceDir, `${stem}.ts`)))
     )
       continue;
     const mod = await importCodeModule(file, "MCP tool");
@@ -216,9 +218,9 @@ async function loadToolFiles(cwd: string): Promise<[string, AgentTool][]> {
   return tools;
 }
 
-async function isSymlink(file: string): Promise<boolean> {
+async function isRegularFile(file: string): Promise<boolean> {
   try {
-    return (await fs.lstat(file)).isSymbolicLink();
+    return (await fs.lstat(file)).isFile();
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return false;
     throw err;
