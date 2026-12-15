@@ -17,6 +17,7 @@ import { aiSearch, database, mcp } from "@databricks/appkit/beta";
 
 import { lakebaseExamples } from "./lakebase-examples-plugin";
 import { mcpCodeConfig } from "./mcp-code";
+import { mcpAllowedOrigins } from "./mcp-origins";
 import { reconnect } from "./reconnect-plugin";
 import { telemetryExamples } from "./telemetry-example-plugin";
 import { readInsideVolume } from "./volume-policies";
@@ -59,6 +60,14 @@ const adminOnly: FilePolicy = (action, _resource, user) => {
 const usersOnly: FilePolicy = (_action, _resource, user) => {
   return user.isServicePrincipal !== true;
 };
+
+// Cross-origin hosts may use developer credentials, so opt in only for local
+// testing, e.g. MCP_ALLOWED_ORIGINS=http://localhost:8080 for basic-host. Unset,
+// mcp.md's (or code mode's) allowedOrigins apply.
+const devMcpOrigins = mcpAllowedOrigins(
+  process.env.NODE_ENV,
+  process.env.MCP_ALLOWED_ORIGINS,
+);
 
 createApp({
   plugins: [
@@ -133,14 +142,11 @@ createApp({
         },
       },
     }),
-    // Serves server/mcp/ (mcp.md and tools/*.ts) at POST /mcp. In development it
-    // also answers ext-apps examples/basic-host (port 8080), for MCP Apps testing.
-    // PLAYGROUND_MCP=code serves the same tools from the mcp({ tools }) form instead.
+    // Serves server/mcp/ (mcp.md and tools/*.ts) at POST /mcp, or with
+    // PLAYGROUND_MCP=code the same tools from the mcp({ tools }) form.
     mcp({
       ...(process.env.PLAYGROUND_MCP === "code" && mcpCodeConfig),
-      ...(process.env.NODE_ENV === "development" && {
-        allowedOrigins: ["http://localhost:8080"],
-      }),
+      ...(devMcpOrigins && { allowedOrigins: devMcpOrigins }),
     }),
   ],
   ...(process.env.APPKIT_E2E_TEST && { client: createMockClient() }),

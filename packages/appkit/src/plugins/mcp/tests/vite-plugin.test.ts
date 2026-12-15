@@ -279,6 +279,85 @@ describe("development rebuilds", () => {
     await vi.waitFor(() => expect(names()).toEqual(["a", "b", "a"]));
   });
 
+  it("rebuilds after a failed initial build when an imported file changes", async () => {
+    const root = makeTempDir("failed-import");
+    mkdirSync(join(root, "mcp/views"), { recursive: true });
+    const view = join(root, "mcp/views/a.tsx");
+    const helper = join(root, "helper.ts");
+    writeFileSync(view, "");
+    writeFileSync(helper, "");
+    mocks.build
+      .mockReset()
+      .mockImplementationOnce(async (config) => {
+        const tracker = config.plugins.find(
+          (plugin: { name?: string }) =>
+            plugin.name === "appkit-mcp-views-nested",
+        );
+        tracker.load?.(helper);
+        throw new Error("invalid helper");
+      })
+      .mockResolvedValue(undefined);
+    const plugin = appKitMcpViewsPlugin();
+    (plugin.configResolved as (config: ResolvedConfig) => void)({
+      root,
+      command: "serve",
+      plugins: [],
+    } as unknown as ResolvedConfig);
+    const { handlers, server } = makeServer();
+    (plugin.configureServer as (server: ViteDevServer) => void)(server);
+    await vi.waitFor(() =>
+      expect(server.config.logger.warn).toHaveBeenCalled(),
+    );
+    handlers.change(helper);
+    await vi.waitFor(() => expect(mocks.build).toHaveBeenCalledTimes(2));
+  });
+
+  it("watches an outside import touched by a failed rebuild", async () => {
+    const app = makeTempDir("outside-import");
+    const root = join(app, "client");
+    mkdirSync(join(root, "mcp/views"), { recursive: true });
+    const view = join(root, "mcp/views/a.tsx");
+    const helper = join(app, "helper.ts");
+    writeFileSync(view, "");
+    writeFileSync(helper, "");
+    mocks.build
+      .mockReset()
+      .mockImplementationOnce(async (config) => {
+        const publisher = config.plugins.find(
+          (plugin: { name?: string }) =>
+            plugin.name === "appkit-mcp-views-publish",
+        );
+        publisher.buildEnd.call({ getModuleIds: () => [view] });
+      })
+      .mockImplementationOnce(async (config) => {
+        const tracker = config.plugins.find(
+          (plugin: { name?: string }) =>
+            plugin.name === "appkit-mcp-views-nested",
+        );
+        tracker.load?.(helper);
+        throw new Error("invalid outside helper");
+      })
+      .mockResolvedValue(undefined);
+    const plugin = appKitMcpViewsPlugin();
+    (plugin.configResolved as (config: ResolvedConfig) => void)({
+      root,
+      command: "serve",
+      plugins: [],
+    } as unknown as ResolvedConfig);
+    const { handlers, server } = makeServer();
+    (plugin.configureServer as (server: ViteDevServer) => void)(server);
+    await vi.waitFor(() => expect(mocks.build).toHaveBeenCalledTimes(1));
+    handlers.change(view);
+    await vi.waitFor(() =>
+      expect(server.config.logger.warn).toHaveBeenCalled(),
+    );
+    expect(server.watcher.add).toHaveBeenCalledWith(
+      expect.arrayContaining([helper]),
+    );
+    handlers.change(helper);
+    await vi.waitFor(() => expect(mocks.build).toHaveBeenCalledTimes(3));
+  });
+
   it("rebuilds a failed view when a file is added, and not a successful one", async () => {
     const root = makeTempDir("add");
     mkdirSync(join(root, "mcp/views"), { recursive: true });

@@ -95,6 +95,7 @@ import { z } from "zod";
 export default tool({
   description: "Returns the Databricks user the caller is signed in as.",
   schema: z.object({}),
+  runAs: "user", // the default; declared, it never falls back to the App
   annotations: { effect: "read" },
   scopes: ["iam.current-user:read"],
   execute: (_args, ctx) => ctx.client.currentUser.me({}),
@@ -197,7 +198,10 @@ runs as the caller. `runAs` does not apply to it.
 on `toolkit()` (or a `tools:` entry in `mcp.md`); the caller cannot choose it.
 Any other value fails startup. App-run tools are logged with a
 warning. `runAs` and `scopes` are honoured by `mcp()` only: agents sharing
-these tools continue to use their own identity.
+these tools continue to use their own identity, except that a tool declaring
+`runAs: "user"` throws when it reads `ctx.client` with no caller in scope
+instead of getting the App's client. Only a development request without a
+forwarded token still runs it as the App.
 
 For user-run developer tools, supply `scopes: ["sql", ...]`. User-run toolkit
 scopes come from the plugin manifest and its required and configured optional
@@ -447,7 +451,8 @@ The MCP Apps repository's
 [basic-host](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/basic-host)
 renders views locally:
 
-1. Run the playground with `pnpm dev` in the AppKit repository. Copy
+1. Run the playground with `MCP_ALLOWED_ORIGINS=http://localhost:8080 pnpm dev`
+   in the AppKit repository. Copy
    `apps/dev-playground/.env.dist` to `apps/dev-playground/.env`; it serves
    `/mcp` on `http://localhost:8001` (`DATABRICKS_APP_PORT`). Set
    `DATABRICKS_HOST` (the app signs in at startup), `APPKIT_DEV_OBO=false`,
@@ -488,9 +493,10 @@ renders views locally:
 3. Open `http://localhost:8080`, select `greet` or `counter` (they need no
    warehouse) — or `top_pickup_zones` — and call it.
 
-basic-host calls `/mcp` from the browser, so in development the playground
-passes `allowedOrigins: ["http://localhost:8080"]` to `mcp()`. Do the same for
-your own App, and keep that local origin out of production.
+basic-host calls `/mcp` from the browser, so in development the playground reads
+its allowed origins from the comma-separated `MCP_ALLOWED_ORIGINS` variable.
+For your own App, allow only the origins you need and keep local origins out of
+production.
 
 #### Claude
 

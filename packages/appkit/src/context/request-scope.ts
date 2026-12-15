@@ -5,6 +5,7 @@ import { AuthenticationError } from "../errors";
 import { createLogger } from "../logging/logger";
 import {
   runInCallerContext,
+  runInDevNoTokenFallback,
   runInLegacyCallerContext,
 } from "./execution-context";
 import { hasOboResource } from "./resource-capabilities";
@@ -42,9 +43,11 @@ export function createRequestScope(
     );
     return {
       run: (fn) =>
-        otelContext.with(
-          otelContext.active().setValue(DEV_OBO_FALLBACK_KEY, true),
-          fn,
+        runInDevNoTokenFallback(() =>
+          otelContext.with(
+            otelContext.active().setValue(DEV_OBO_FALLBACK_KEY, true),
+            fn,
+          ),
         ),
     };
   }

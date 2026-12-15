@@ -128,7 +128,11 @@ export function removeStaleViews(appRoot: string, views: string[]): void {
  * aliases and React work exactly like in the app build. Returns the files the
  * view was built from, so dev knows which changes rebuild it.
  */
-async function buildView(viteRoot: string, name: string): Promise<Set<string>> {
+async function buildView(
+  viteRoot: string,
+  name: string,
+  files = new Set<string>(),
+): Promise<Set<string>> {
   const { build, loadConfigFromFile, mergeConfig } = await import("vite");
   const { viteSingleFile } = await import("vite-plugin-singlefile");
 
@@ -152,26 +156,30 @@ async function buildView(viteRoot: string, name: string): Promise<Set<string>> {
     viteRoot,
   );
   let sizeLogger: Pick<Logger, "warn"> | undefined;
-  let files = new Set<string>();
+  const recordFile = (id: string) => {
+    const file = id.split("?")[0];
+    if (path.isAbsolute(file)) files.add(path.resolve(file));
+  };
   const config = mergeConfig(loaded?.config ?? {}, {
     root: viteRoot,
     // Its own Vite cache, so a view build never touches the dev server's optimized deps.
     cacheDir: path.join(cacheDir, "vite"),
     plugins: [
       viteSingleFile(),
-      { name: NESTED_PLUGIN },
+      {
+        name: NESTED_PLUGIN,
+        enforce: "pre",
+        load(id) {
+          recordFile(id);
+        },
+      },
       {
         name: "appkit-mcp-views-publish",
         configResolved(resolved) {
           sizeLogger = resolved.logger;
         },
         buildEnd() {
-          files = new Set(
-            [...this.getModuleIds()]
-              .map((id) => id.split("?")[0])
-              .filter((id) => path.isAbsolute(id))
-              .map((id) => path.resolve(id)),
-          );
+          for (const id of this.getModuleIds()) recordFile(id);
         },
         writeBundle() {
           publish(name, cacheOutDir, entryHtml, viteRoot, appRoot, sizeLogger);
@@ -235,26 +243,26 @@ export function appKitMcpViewsPlugin(): Plugin {
           for (const name of pending) {
             if (closed) return;
             pending.delete(name);
+            const files = new Set<string>();
             try {
-              const files = await buildView(viteRoot, name);
-              filesByView.set(name, files);
+              await buildView(viteRoot, name, files);
               failed.delete(name);
-              // The dev server watches only the client folder: also watch the
-              // view's own files outside it (node_modules never changes in dev).
+            } catch (error) {
+              failed.add(name);
+              for (const file of filesByView.get(name) ?? []) files.add(file);
+              server.config.logger.warn(
+                `[appkit-mcp-views] ${error instanceof Error ? error.message : String(error)}`,
+              );
+            } finally {
+              files.add(path.join(viteRoot, VIEWS_DIR, `${name}.tsx`));
+              filesByView.set(name, files);
+              // The dev server does not watch imports outside the client folder.
               server.watcher.add(
                 [...files].filter(
                   (file) =>
                     !file.startsWith(viteRoot + path.sep) &&
                     !file.split(path.sep).includes("node_modules"),
                 ),
-              );
-            } catch (error) {
-              failed.add(name);
-              const files = filesByView.get(name) ?? new Set<string>();
-              files.add(path.join(viteRoot, VIEWS_DIR, `${name}.tsx`));
-              filesByView.set(name, files);
-              server.config.logger.warn(
-                `[appkit-mcp-views] ${error instanceof Error ? error.message : String(error)}`,
               );
             }
           }
@@ -275,10 +283,14 @@ export function appKitMcpViewsPlugin(): Plugin {
       void rebuild(views);
       server.watcher.on("change", (file) => {
         const changed = path.resolve(file);
+        // Another pre-load plugin may resolve a module before our hook sees it.
         void rebuild(
-          [...filesByView]
-            .filter(([, files]) => files.has(changed))
-            .map(([name]) => name),
+          new Set([
+            ...failed,
+            ...[...filesByView]
+              .filter(([, files]) => files.has(changed))
+              .map(([name]) => name),
+          ]),
         );
       });
       server.watcher.on("add", () => {

@@ -49,7 +49,9 @@ other machines, so also set `FLASK_RUN_HOST=127.0.0.1`; a page in your own
 browser can still reach `localhost`, so run it only while you test. To render the views
 locally, use the MCP Apps
 [basic-host](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/basic-host)
-on `http://localhost:8080` (an allowed origin in development). The
+on `http://localhost:8080`; start the dev server with
+`MCP_ALLOWED_ORIGINS=http://localhost:8080` so it accepts basic-host's
+cross-origin calls (development only). The
 `/pickup-zones` page renders the same component as the `top_pickup_zones`
 view, fed from `useAnalyticsQuery` instead.
 

@@ -188,6 +188,208 @@ describe("MCP tools", () => {
     ).toEqual(["find"]);
   });
 
+  it("refuses a served tool a custom toolkit assigned to __proto__, instead of losing it", () => {
+    const fake = createTestPluginContext({ sample: { read: "" } });
+    const [def] = fake.providers.get("sample")?.tools ?? [];
+    const entry = (effect: "read" | "write") => ({
+      __toolkitRef: true,
+      pluginName: "sample",
+      localName: "read",
+      def: { ...def, annotations: { effect } },
+    });
+    const provider = fake.ctx.getToolProviders()[0].provider;
+    for (const [effect, outcome] of [
+      ["read", "throws"],
+      ["write", "skips"],
+    ] as const) {
+      Object.assign(provider, {
+        toolkit: () => {
+          const record: Record<string, unknown> = {};
+          // Assignment, not defineProperty: the entry becomes the record's prototype.
+          record["__proto__"] = entry(effect);
+          return record;
+        },
+      });
+      const run = () =>
+        resolveTools(fake.ctx, (plugins) => plugins.sample.toolkit());
+      if (outcome === "throws")
+        expect(run).toThrow(
+          'MCP toolkit "sample": tool "read" would be named "__proto__"',
+        );
+      else expect(run()).toEqual([]);
+    }
+  });
+
+  it("names a tool by its real key when a provider composes several builder records", () => {
+    const fake = createTestPluginContext({ sample: { alpha: "" } });
+    const tool = (effect: "read" | "write") =>
+      defineTool({
+        description: effect,
+        schema: z.object({}),
+        annotations: { effect },
+        execute: () => "",
+      });
+    Object.assign(fake.ctx.getToolProviders()[0].provider, {
+      toolkit: () => ({
+        // alpha and beta clash on "x", so beta gets a stand-in key...
+        ...buildToolkitEntries(
+          "sample",
+          { alpha: tool("write"), beta: tool("write") },
+          { rename: { alpha: "x", beta: "x" } },
+        ),
+        // ...which a real key in a second record must not be taken for.
+        ...buildToolkitEntries(
+          "sample",
+          { gamma: tool("read") },
+          { rename: { gamma: "x#beta" } },
+        ),
+      }),
+    });
+    expect(
+      resolveTools(fake.ctx, (plugins) => plugins.sample.toolkit()).map(
+        (t) => t.name,
+      ),
+    ).toEqual(["x#beta"]);
+  });
+
+  it("doesn't take a real key for a stand-in, even when it is the same string", () => {
+    const fake = createTestPluginContext({ sample: { alpha: "" } });
+    const tool = (effect: "read" | "write") =>
+      defineTool({
+        description: effect,
+        schema: z.object({}),
+        annotations: { effect },
+        execute: () => "",
+      });
+    let standIn = "";
+    Object.assign(fake.ctx.getToolProviders()[0].provider, {
+      toolkit: () => {
+        const first = buildToolkitEntries(
+          "sample",
+          { alpha: tool("write"), beta: tool("write") },
+          { rename: { alpha: "x", beta: "x" } },
+        );
+        // Reuse the exact stand-in beta got as gamma's real key.
+        standIn = Object.keys(first).find((key) => key !== "x") ?? "";
+        return {
+          ...first,
+          ...buildToolkitEntries(
+            "sample",
+            { gamma: tool("read") },
+            { rename: { gamma: standIn } },
+          ),
+        };
+      },
+    });
+    const names = resolveTools(fake.ctx, (plugins) =>
+      plugins.sample.toolkit(),
+    ).map((t) => t.name);
+    expect(standIn).not.toBe("");
+    expect(names).toEqual([standIn]);
+  });
+
+  it("doesn't take a rebuilt copy of the same tool for its stand-in", () => {
+    const fake = createTestPluginContext({ sample: { alpha: "" } });
+    const tool = (effect: "read" | "write") =>
+      defineTool({
+        description: effect,
+        schema: z.object({}),
+        annotations: { effect },
+        execute: () => "",
+      });
+    let standIn = "";
+    Object.assign(fake.ctx.getToolProviders()[0].provider, {
+      toolkit: () => {
+        const first = buildToolkitEntries(
+          "sample",
+          { alpha: tool("read"), beta: tool("write") },
+          { rename: { alpha: "x", beta: "x" } },
+        );
+        standIn = Object.keys(first).find((key) => key !== "x") ?? "";
+        // A second, read-only beta replaces the first under that exact string as its real key.
+        return {
+          ...first,
+          ...buildToolkitEntries(
+            "sample",
+            { beta: tool("read") },
+            { rename: { beta: standIn } },
+          ),
+        };
+      },
+    });
+    const names = resolveTools(fake.ctx, (plugins) =>
+      plugins.sample.toolkit(),
+    ).map((t) => t.name);
+    expect(standIn).not.toBe("");
+    expect(names).toEqual(["x", standIn]);
+  });
+
+  it("keeps a real key that a later record's stand-in would have overwritten", () => {
+    const fake = createTestPluginContext({ sample: { alpha: "" } });
+    const tool = (effect: "read" | "write") =>
+      defineTool({
+        description: effect,
+        schema: z.object({}),
+        annotations: { effect },
+        execute: () => "",
+      });
+    Object.assign(fake.ctx.getToolProviders()[0].provider, {
+      toolkit: () => ({
+        // A read tool whose real key happens to look like a stand-in...
+        ...buildToolkitEntries(
+          "sample",
+          { gamma: tool("read") },
+          { rename: { gamma: "x#beta" } },
+        ),
+        // ...followed by a record where beta clashes with alpha on "x" and gets a stand-in.
+        ...buildToolkitEntries(
+          "sample",
+          { alpha: tool("write"), beta: tool("write") },
+          { rename: { alpha: "x", beta: "x" } },
+        ),
+      }),
+    });
+    expect(
+      resolveTools(fake.ctx, (plugins) => plugins.sample.toolkit()).map(
+        (t) => t.name,
+      ),
+    ).toEqual(["x#beta"]);
+  });
+
+  it("gives each build's stand-in its own key, so a later build can't drop an earlier served tool", () => {
+    const fake = createTestPluginContext({ sample: { alpha: "" } });
+    const tool = (effect: "read" | "write") =>
+      defineTool({
+        description: effect,
+        schema: z.object({}),
+        annotations: { effect },
+        execute: () => "",
+      });
+    const clash = { rename: { alpha: "x", beta: "x" } };
+    Object.assign(fake.ctx.getToolProviders()[0].provider, {
+      toolkit: () => ({
+        // beta (read) gets a stand-in for "x"...
+        ...buildToolkitEntries(
+          "sample",
+          { alpha: tool("write"), beta: tool("read") },
+          clash,
+        ),
+        // ...and so does this build's beta (write): its stand-in must not replace the first.
+        ...buildToolkitEntries(
+          "sample",
+          { alpha: tool("write"), beta: tool("write") },
+          clash,
+        ),
+      }),
+    });
+    expect(
+      resolveTools(fake.ctx, (plugins) => plugins.sample.toolkit()).map((t) => [
+        t.name,
+        t.annotations.readOnlyHint,
+      ]),
+    ).toEqual([["x", true]]);
+  });
+
   it("fails instead of dropping tools renamed to __proto__", () => {
     const fake = createTestPluginContext({ sample: { read: "", other: "" } });
     for (const def of fake.providers.get("sample")?.tools ?? [])

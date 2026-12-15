@@ -16,7 +16,7 @@ import whoami from "./mcp/tools/whoami";
 export const mcpCodeConfig: McpPluginConfig = {
   name: "dev-playground-code",
   description: "dev-playground tools, declared in code",
-  // mcp.md: allowedOrigins (index.ts swaps in basic-host's origin in development)
+  // mcp.md: allowedOrigins (index.ts swaps in MCP_ALLOWED_ORIGINS in development)
   allowedOrigins: ["https://dev-playground.example"],
   tools(plugins) {
     return {
