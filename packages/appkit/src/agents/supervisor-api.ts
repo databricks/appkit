@@ -186,7 +186,7 @@ export function isSupervisorTool(
  *   agents,
  *   DatabricksAdapter,
  *   supervisorTools,
- * } from "@databricks/appkit/beta";
+ * } from "@databricks/appkit";
  *
  * const assistant = createAgent({
  *   instructions: "You are a helpful assistant.",
@@ -372,7 +372,7 @@ interface SupervisorApiAdapterCtorOptions {
  *   agents,
  *   DatabricksAdapter,
  *   supervisorTools,
- * } from "@databricks/appkit/beta";
+ * } from "@databricks/appkit";
  *
  * await createApp({
  *   plugins: [
@@ -842,7 +842,7 @@ function mapEvent(
  *   agents,
  *   DatabricksAdapter,
  *   supervisorTools,
- * } from "@databricks/appkit/beta";
+ * } from "@databricks/appkit";
  *
  * await createApp({
  *   plugins: [

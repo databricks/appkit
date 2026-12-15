@@ -4,6 +4,7 @@ import {
   createTimeSeriesData,
   escapeHtml,
   formatCompactNumber,
+  formatExactNumber,
   formatFullNumber,
   formatLabelNumber,
   formatLabel,
@@ -625,6 +626,19 @@ describe("compact ticks keep small values", () => {
 
   test("a non-number is returned as it is", () => {
     expect(formatCompactNumber("n/a")).toBe("n/a");
+  });
+});
+
+describe("exact values never read as zero", () => {
+  test("a value below 1e-20 keeps its own form", () => {
+    expect(formatExactNumber(1e-21)).toBe("1e-21");
+    expect(formatExactNumber(-1e-25)).toBe("-1e-25");
+    expect(formatExactNumber("1e-21")).toBe("1e-21");
+  });
+  test("other values keep their grouping", () => {
+    expect(formatExactNumber(0)).toBe("0");
+    expect(formatExactNumber(0.00000012)).toBe("0.00000012");
+    expect(formatExactNumber(4200000000000)).toBe("4,200,000,000,000");
   });
 });
 

@@ -264,6 +264,42 @@ All notable changes to this project will be documented in this file.
 
 # Changelog
 
+# Changelog
+
+# Changelog
+
+# Changelog
+
+# Changelog
+
+## [0.113.0](https://github.com/databricks/appkit/compare/v0.112.2...v0.113.0) (2026-12-15)
+
+### shared
+
+* **shared:** add appkit mcp register to register an app as a Unity Catalog MCP Service ([#755](https://github.com/databricks/appkit/issues/755)) ([edc52b7](https://github.com/databricks/appkit/commit/edc52b7c15070bf6269a3db194a0fbe3fe6c6f73))
+
+
+## [0.112.2](https://github.com/databricks/appkit/compare/v0.112.1...v0.112.2) (2026-12-14)
+
+### appkit-ui
+
+* **appkit-ui:** chart color handling (oklch and modern CSS colors) and chart edge cases ([#786](https://github.com/databricks/appkit/issues/786)) ([97bf4ad](https://github.com/databricks/appkit/commit/97bf4ad82b63d15d2a77d32d4e3892fb3cf7a93f))
+
+
+## [0.112.1](https://github.com/databricks/appkit/compare/v0.112.0...v0.112.1) (2026-12-11)
+
+### appkit-ui
+
+* **appkit-ui:** restore list markers in Genie chat messages ([#789](https://github.com/databricks/appkit/issues/789)) ([3351717](https://github.com/databricks/appkit/commit/33517176fc68c15c0da33f9c7b45f9e9ea6c6639))
+
+
+## [0.112.0](https://github.com/databricks/appkit/compare/v0.111.1...v0.112.0) (2026-12-11)
+
+### appkit
+
+* **appkit:** promote the agents plugin from beta to GA ([#784](https://github.com/databricks/appkit/issues/784)) ([abb7d7e](https://github.com/databricks/appkit/commit/abb7d7ed7888707ce14559d02f3c565eb5750068))
+
+
 ## [0.111.1](https://github.com/databricks/appkit/compare/v0.111.0...v0.111.1) (2026-12-10)
 
 ### deps
