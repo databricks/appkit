@@ -1,15 +1,12 @@
 {{if .plugins.mcp -}}
 import { mcp } from '@databricks/appkit/beta';
-import { createMockWorkspaceClient, createTestApp } from '@databricks/appkit/testing';
+import { createTestApp{{if .plugins.analytics}}, createMockWorkspaceClient{{end}} } from '@databricks/appkit/testing';
 import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
 {{- if .plugins.analytics}}
 import { analytics } from '@databricks/appkit';
 {{- end}}
-import { mcpConfig } from './mcp-server';
-{{- if .plugins.analytics}}
-import { selectCurrentUser } from './mcp-server';
-{{- end}}
+import { mcpConfig{{if .plugins.analytics}}, selectCurrentUser{{end}} } from './mcp-server';
 
 const headers = {
   accept: 'application/json, text/event-stream',
@@ -193,7 +190,8 @@ describe('mcp server', () => {
 
   test('selectCurrentUser cancels a statement that outlives the deadline', async () => {
     let cancelled = 0;
-    // getStatementResult hangs until its signal aborts, like a stalled request.
+    // getStatementResult hangs until its signal aborts, like a stalled request;
+    // cancelStatement never settles, so the timeout error must not wait for it.
     const client = createMockWorkspaceClient({
       responses: {
         'statementExecution.executeStatement': {
@@ -211,13 +209,15 @@ describe('mcp server', () => {
           }),
         'statementExecution.cancelStatement': () => {
           cancelled += 1;
-          return Promise.resolve();
+          return new Promise(() => {});
         },
       },
     });
+    const started = Date.now();
     await expect(selectCurrentUser(client, 'test-warehouse', 50)).rejects.toThrow(
       'did not finish in time',
     );
+    expect(Date.now() - started).toBeLessThan(1000);
     expect(cancelled).toBe(1);
   });
 {{- end}}

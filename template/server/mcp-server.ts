@@ -1,7 +1,7 @@
 {{if .plugins.mcp -}}
-import { tool, type WorkspaceClient } from '@databricks/appkit';
+import { tool } from '@databricks/appkit';
 {{- if .plugins.analytics}}
-import { getWarehouseId } from '@databricks/appkit';
+import { getWarehouseId, type WorkspaceClient } from '@databricks/appkit';
 import { setTimeout } from 'node:timers/promises';
 {{- end}}
 import type { McpPluginConfig } from '@databricks/appkit/beta';
@@ -72,10 +72,10 @@ export async function selectCurrentUser(
     }
   } catch (error) {
     if (!signal.aborted) throw error;
-    // The deadline fired mid-statement: stop it best-effort (the signal is
-    // already aborted, so the cancel call goes without it).
+    // The deadline fired mid-statement: fire the cancel without waiting for it
+    // (the signal is already aborted, so the call goes without the signal).
     if (statementId) {
-      await client.statementExecution.cancelStatement({ statementId }).catch(() => {});
+      void client.statementExecution.cancelStatement({ statementId }).catch(() => {});
     }
     throw new Error('The warehouse query did not finish in time.');
   }
