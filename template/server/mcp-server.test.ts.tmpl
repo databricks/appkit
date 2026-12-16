@@ -1,12 +1,15 @@
 {{if .plugins.mcp -}}
 import { mcp } from '@databricks/appkit/beta';
-import { createTestApp } from '@databricks/appkit/testing';
+import { createMockWorkspaceClient, createTestApp } from '@databricks/appkit/testing';
 import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
 {{- if .plugins.analytics}}
 import { analytics } from '@databricks/appkit';
 {{- end}}
 import { mcpConfig } from './mcp-server';
+{{- if .plugins.analytics}}
+import { selectCurrentUser } from './mcp-server';
+{{- end}}
 
 const headers = {
   accept: 'application/json, text/event-stream',
@@ -81,7 +84,7 @@ describe('mcp server', () => {
     });
     try {
       const boot = await rpc(app, 'initialize', initialize);
-      expect(boot.result?.serverInfo?.name).toBe('{{.projectName}}');
+      expect(boot.result?.serverInfo?.name).toBe(mcpConfig.name);
 
       const expected = [
         'app_identity',
@@ -186,6 +189,36 @@ describe('mcp server', () => {
     } finally {
       await pendingApp.close();
     }
+  });
+
+  test('selectCurrentUser cancels a statement that outlives the deadline', async () => {
+    let cancelled = 0;
+    // getStatementResult hangs until its signal aborts, like a stalled request.
+    const client = createMockWorkspaceClient({
+      responses: {
+        'statementExecution.executeStatement': {
+          status: { state: 'PENDING' },
+          statementId: 'stmt-1',
+        },
+        'statementExecution.getStatementResult': (
+          _args: object,
+          options?: { signal?: AbortSignal },
+        ) =>
+          new Promise((_resolve, reject) => {
+            options?.signal?.addEventListener('abort', () =>
+              reject(new Error('the statement request was aborted')),
+            );
+          }),
+        'statementExecution.cancelStatement': () => {
+          cancelled += 1;
+          return Promise.resolve();
+        },
+      },
+    });
+    await expect(selectCurrentUser(client, 'test-warehouse', 50)).rejects.toThrow(
+      'did not finish in time',
+    );
+    expect(cancelled).toBe(1);
   });
 {{- end}}
 });

@@ -225,6 +225,17 @@ function postProcess(appDir: string, app: AppTemplate): void {
   );
   writeFileSync(join(appDir, "databricks.yml.tmpl"), databricksYmlTmpl);
 
+  // The rendered mcp-server.ts keeps THIS scaffold's name and description, so
+  // also ship the source template's file as .tmpl: on a second
+  // `apps init --template <variant>`, the CLI's lexical walk lets the .tmpl
+  // overwrite the rendered file with the new project's values.
+  if (existsSync(join(appDir, "server/mcp-server.ts"))) {
+    writeFileSync(
+      join(appDir, "server/mcp-server.ts.tmpl"),
+      readFileSync(join(TEMPLATE_PATH, "server/mcp-server.ts"), "utf-8"),
+    );
+  }
+
   // 3. Sync appkit.plugins.json based on server imports (discovers available plugins
   //    and marks the ones used in the plugins array as required).
   const syncStatus = run(
@@ -235,6 +246,21 @@ function postProcess(appDir: string, app: AppTemplate): void {
   if (syncStatus !== 0) {
     console.error(`  Failed to sync plugins for ${app.name}`);
     process.exit(syncStatus);
+  }
+
+  // 3b. The sync marks mcp required=False (it declares no resources), so a
+  // second `apps init --template <variant>` would not enable it by default.
+  // requiredByTemplate is what the CLI scaffolds by default (server has it),
+  // so mark mcp for the MCP variants.
+  if (app.features.includes("mcp")) {
+    const pluginsPath = join(appDir, "appkit.plugins.json");
+    const plugins = JSON.parse(readFileSync(pluginsPath, "utf-8")) as {
+      plugins?: Record<string, Record<string, unknown>>;
+    };
+    if (plugins.plugins?.mcp) {
+      plugins.plugins.mcp.requiredByTemplate = true;
+      writeFileSync(pluginsPath, `${JSON.stringify(plugins, null, 2)}\n`);
+    }
   }
 
   // 4. Replace the resolved workspace host URL with a placeholder.

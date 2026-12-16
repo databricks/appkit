@@ -291,7 +291,7 @@ curl -s http://localhost:8000/mcp -H 'content-type: application/json' \
 Or point Claude Code at the local server:
 
 ```bash
-claude mcp add --transport http {{.projectName}}-local http://localhost:8000/mcp
+claude mcp add --transport http <name>-local http://localhost:8000/mcp
 ```
 
 > **Warning:** a local request without a token runs with your own credentials
@@ -334,12 +334,13 @@ claude mcp add --transport http <name> https://<workspace-host>/ai-gateway/mcp-s
 ### Scopes
 
 {{if .plugins.analytics}}`caller_identity` calls the SQL warehouse on behalf of the calling user, so
-it needs `sql` in the app's `user_api_scopes`. Giving the warehouse resource
-auth mode `both` (`--set analytics.sql-warehouse.authMode=both`, as the
-`appkit-mcp-server` template does) puts it there; otherwise add it to the
-`user_api_scopes` block in `databricks.yml`. A deployed app missing the scopes
-of one of its tools logs a warning at startup (the check runs only deployed,
-where `DATABRICKS_APP_NAME` is set; local runs don't check).{{end}}
+it needs `sql` in the app's `user_api_scopes`. The template puts it there.
+One caveat: when the CLI itself writes `user_api_scopes` because some other
+resource runs on behalf of the user while the warehouse stays
+service-principal, add `sql` to that list in `databricks.yml` yourself. A
+deployed app missing the scopes of one of its tools logs a warning at startup
+(the check runs only deployed, where `DATABRICKS_APP_NAME` is set; local runs
+don't check).{{end}}
 
 > **Note:** calls made directly to `/mcp` bypass Unity Gateway's governance.
 > Restrict access to the app accordingly.
