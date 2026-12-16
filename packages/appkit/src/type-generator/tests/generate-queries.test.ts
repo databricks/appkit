@@ -678,39 +678,36 @@ describe("generateQueriesFromDescribe", () => {
     expect(lastSavedQueries()).not.toHaveProperty("users");
   });
 
-  test("PENDING reuses a prior good cached type when the SQL hash matches", async () => {
-    // `users.sql` and `users.obo.sql` normalize to the same query name and hold
-    // identical SQL (same hash). With concurrency=1 the first DESCRIBE SUCCEEDS
-    // and its batch commits a good cached type; the second batch comes back
-    // non-terminal (warehouse not ready) and must reuse that freshly-cached good
-    // type rather than overwrite it with unknown.
-    const sql = "SELECT id FROM users";
-    mocks.readdir.mockResolvedValue(["users.sql", "users.obo.sql"]);
-    mocks.readFile.mockResolvedValue(sql);
-    mocks.executeStatement
-      .mockResolvedValueOnce(succeededResult([["id", "INT", null]]))
-      .mockResolvedValueOnce({
-        statementId: "stmt-pending",
-        status: { state: "RUNNING" },
-      });
+  test.each([
+    ["users.sql", "users.obo.sql"],
+    ["users.obo.sql", "users.sql"],
+  ])("prefers the OBO query for directory order %s, %s", async (...files) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      mocks.readdir.mockResolvedValue(files);
+      mocks.readFile.mockResolvedValue("SELECT obo_id FROM users");
+      mocks.executeStatement.mockResolvedValueOnce(
+        succeededResult([["obo_id", "INT", null]]),
+      );
 
-    const { schemas, syntaxErrors, fatalErrors } = await describeQueries(
-      "/queries",
-      "wh-123",
-      {
-        concurrency: 1,
-      },
-    );
+      const { schemas } = await describeQueries("/queries", "wh-123");
 
-    expect(schemas).toHaveLength(2);
-    // both entries resolve to the good type — the PENDING one reuses the cache
-    expect(schemas[0].type).toContain("id: number");
-    expect(schemas[1].type).toContain("id: number");
-    expect(schemas[1].type).not.toContain("result: unknown");
-    expect(syntaxErrors).toEqual([]);
-    expect(fatalErrors).toEqual([]);
-    // the good cached type persists; PENDING never overwrites it with unknown
-    expect(lastSavedQueries()?.users.type).toContain("id: number");
+      expect(mocks.readFile).toHaveBeenCalledOnce();
+      expect(mocks.readFile).toHaveBeenCalledWith(
+        "/queries/users.obo.sql",
+        "utf8",
+      );
+      expect(mocks.executeStatement).toHaveBeenCalledOnce();
+      expect(schemas).toHaveLength(1);
+      expect(schemas[0].name).toBe("users");
+      expect(schemas[0].type).toContain("obo_id: number");
+      expect(warn).toHaveBeenCalledWith(
+        "[appkit:type-generator:query-registry]",
+        "Both users.obo.sql and users.sql found for query users. Using users.obo.sql.",
+      );
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   test("syntax error (FAILED) is recorded in syntaxErrors and not cached", async () => {

@@ -143,6 +143,45 @@ describe("runAgent", () => {
     expect(pingExec).toHaveBeenCalled();
   });
 
+  test("standalone passes analytics queries through to tools callback", async () => {
+    const queries = vi.fn(function (this: { name: string }, opts: unknown) {
+      expect(this.name).toBe("analytics");
+      expect(opts).toEqual({ only: ["sales"] });
+      return {};
+    });
+    class FakeAnalytics implements ToolProvider {
+      static manifest = { name: "analytics" };
+      static DEFAULT_CONFIG = {};
+      name = "analytics";
+      constructor(public config: unknown) {}
+      getAgentTools(): AgentToolDefinition[] {
+        return [];
+      }
+      async executeAgentTool() {
+        return undefined;
+      }
+      queries = queries;
+    }
+    const def = createAgent({
+      instructions: "x",
+      model: scriptedAdapter([]),
+      tools: (plugins) => ({
+        ...plugins.analytics.queries({ only: ["sales"] }),
+      }),
+    });
+    await runAgent(def, {
+      messages: "hi",
+      plugins: [
+        {
+          plugin: FakeAnalytics as unknown as PluginConstructor,
+          config: {},
+          name: "analytics",
+        },
+      ],
+    });
+    expect(queries).toHaveBeenCalledOnce();
+  });
+
   test("function-form throws with guidance when a referenced plugin is missing", async () => {
     const adapter: AgentAdapter = {
       async *run(_input, _context) {

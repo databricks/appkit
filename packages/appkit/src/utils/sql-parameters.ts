@@ -1,10 +1,11 @@
 /**
  * Spans where `:name` isn't a parameter: '...' and "..." literals, `...`
- * identifiers and `--` comments (not block comments). The first branch to
- * match wins, so `"HH:mm'T'"` is one span.
+ * identifiers, `--` comments and block comments. The first branch to match
+ * wins, so `"HH:mm'T'"` is one span.
  */
+// shortcut: nested block comments aren't supported, use a SQL parser if needed.
 const PROTECTED_RANGE_RE =
-  /'(?:[^'\\]|\\.|'')*'|"(?:[^"\\]|\\.|"")*"|`(?:[^`]|``)*`|--[^\n]*/g;
+  /'(?:[^'\\]|\\.|'')*'|"(?:[^"\\]|\\.|"")*"|`(?:[^`]|``)*`|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g;
 
 /** Start/end offsets of every span in {@link PROTECTED_RANGE_RE}. */
 export function getProtectedRanges(sql: string): Array<[number, number]> {

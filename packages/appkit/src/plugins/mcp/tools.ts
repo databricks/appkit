@@ -23,6 +23,7 @@ import {
   type AgentTools,
   type PluginToolkitProvider,
   type Plugins,
+  type QueryToolsOptions,
   type ToolkitEntry,
 } from "../../core/agent/types";
 import type { PluginContext } from "../../core/plugin-context";
@@ -118,6 +119,12 @@ function pluginScopes(provider: ToolProvider): string[] {
       : [],
   );
   return [...new Set([...(manifest?.scopes ?? []), ...resourceScopes])];
+}
+
+function hasQueries(provider: ToolProvider): provider is ToolProvider & {
+  queries(opts?: QueryToolsOptions): Record<string, ToolkitEntry>;
+} {
+  return "queries" in provider && typeof provider.queries === "function";
 }
 
 function checkIdentity(label: string, runAs: unknown): Identity | undefined {
@@ -242,6 +249,28 @@ export function resolveTools(
         }
         return entries;
       },
+      // A query's identity comes from its file (.obo.sql = caller), so runAs does not apply.
+      ...(hasQueries(provider)
+        ? {
+            queries: (options: QueryToolsOptions = {}) => {
+              const entries: Record<string, ServedEntry> = {};
+              for (const [key, entry] of Object.entries(
+                provider.queries(options),
+              )) {
+                const annotations = entry.annotations ?? entry.def.annotations;
+                // Query tools are read-only; anything else stays behind the write filter in toolkit().
+                if (!isReadOnly(annotations)) continue;
+                entries[key] = {
+                  ...entry,
+                  [identityKey]: annotations?.requiresUserContext
+                    ? "user"
+                    : "app",
+                };
+              }
+              return entries;
+            },
+          }
+        : {}),
     };
   }
   const nonProviders = new Set(

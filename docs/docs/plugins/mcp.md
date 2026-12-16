@@ -78,6 +78,15 @@ tool that would be served under that name fails startup (rename it with
 `tools(plugins)` result whose prototype a `__proto__:` key replaced fails
 startup too.
 
+Named analytics queries are served the same way, with `queries()`:
+
+```ts
+...plugins.analytics.queries({ only: ["top_customers"] }),
+```
+
+A query's identity comes from its file: `.sql` runs as the App and `.obo.sql`
+runs as the caller. `runAs` does not apply to it.
+
 ## Identity and scopes
 
 `runAs: "user"` is the default and uses the caller's forwarded token.

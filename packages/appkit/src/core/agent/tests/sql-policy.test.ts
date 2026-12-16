@@ -35,6 +35,10 @@ describe("classifyReadOnly: plain reads are admitted", () => {
     "SELECT COUNT(*) FROM main.sales.orders",
     "WITH a AS (SELECT 1) SELECT * FROM a",
     "WITH RECURSIVE t AS (SELECT 1) SELECT * FROM t",
+    "WITH a AS (SELECT 'insert' AS msg) SELECT * FROM a",
+    'WITH a AS (SELECT 1) SELECT "delete", `update` FROM a /* INSERT */',
+    "WITH a AS (SELECT (1)), b AS (SELECT 2) SELECT * FROM a, b",
+    "WITH a AS (SELECT 'x' AS s) SELECT replace (a.s, 'x', 'y'), a.set FROM a",
     "SHOW TABLES",
     "SHOW TABLES IN main.sales",
     "DESCRIBE EXTENDED main.sales.orders",
@@ -62,6 +66,36 @@ describe("classifyReadOnly: writes are rejected", () => {
     ["MERGE INTO t USING s", "MERGE"],
     ["REFRESH TABLE t", "REFRESH"],
     ["VACUUM t", "VACUUM"],
+    [
+      "WITH s AS (SELECT 1 AS a) INSERT INTO cat.sch.t SELECT a FROM s",
+      "INSERT",
+    ],
+    [
+      "WITH s AS (SELECT 1) MERGE INTO t USING s ON true WHEN MATCHED THEN DELETE",
+      "MERGE",
+    ],
+    ["WITH s AS (SELECT 1) DELETE FROM t", "DELETE"],
+    ["WITH s AS (SELECT 1) UPDATE t SET a = 1", "UPDATE"],
+    ["WITH s AS (SELECT 1) INSERT INTO t(a) SELECT * FROM s", "INSERT"],
+    [
+      "with s as (select 1) /* comment */ insert into t select * from s",
+      "INSERT",
+    ],
+    ["WITH s AS (SELECT 1) SELECT * INTO t FROM s", "INTO"],
+    ["WITH s AS (SELECT 1) OPTIMIZE t", "OPTIMIZE"],
+    ...[
+      "CREATE",
+      "DROP",
+      "ALTER",
+      "TRUNCATE",
+      "REPLACE",
+      "COPY",
+      "GRANT",
+      "REVOKE",
+      "CALL",
+      "REFRESH",
+      "VACUUM",
+    ].map((keyword) => [`WITH s AS (SELECT 1) ${keyword} t`, keyword]),
   ])("rejects %s", (sql, keyword) => {
     const result = rejected(sql);
     expect(result.reason).toContain(keyword);
@@ -134,16 +168,17 @@ describe("classifyReadOnly: string literal handling", () => {
     ok("SELECT 'it''s ok; DROP' AS msg");
   });
 
-  test("admits SELECT with backslash escape inside string", () => {
-    ok("SELECT E'line\\'s end; DROP' AS msg");
+  // Backslashes and dollar quotes are read differently across dialects, so a
+  // write keyword anywhere next to them fails closed (accepted false refusals).
+  test("fails closed on a write word in a backslash-escaped string", () => {
+    rejected("SELECT E'line\\'s end; DROP' AS msg");
+    ok("SELECT E'line\\'s end; done' AS msg");
   });
 
-  test("admits SELECT with dollar-quoted string hiding a write", () => {
-    ok("SELECT $body$ arbitrary ; DROP TABLE x $body$ AS msg");
-  });
-
-  test("admits SELECT with untagged dollar quote", () => {
-    ok("SELECT $$hello; DROP$$ AS msg");
+  test("fails closed on a write word in a dollar-quoted string", () => {
+    rejected("SELECT $body$ arbitrary ; DROP TABLE x $body$ AS msg");
+    rejected("SELECT $$hello; DROP$$ AS msg");
+    ok("SELECT $$hello; done$$ AS msg");
   });
 
   test("admits SELECT with ANSI double-quoted identifier named drop", () => {
@@ -200,8 +235,41 @@ describe("classifyReadOnly: evasion-resistance", () => {
     rejected("SELECT 'unterminated ; DROP TABLE x");
   });
 
-  test("dollar-quoted literal with malicious tag is handled", () => {
-    ok("SELECT $tag$ DROP $tag$ AS harmless");
+  test("rejects WITH statements with unbalanced parentheses or no top-level SELECT", () => {
+    rejected("WITH s AS (SELECT 1)) INSERT INTO t SELECT * FROM s");
+    rejected("WITH s AS (SELECT 1) UNKNOWN t");
+    rejected("WITH s AS (SELECT 1) SELECT (1");
+  });
+
+  test("dollar-quoted literal with a write keyword fails closed", () => {
+    // Databricks has no dollar quotes, so it would read DROP as code.
+    rejected("SELECT $tag$ DROP $tag$ AS harmless");
+    ok("SELECT $tag$ harmless $tag$ AS x");
+  });
+
+  test.each([
+    // Databricks: backslash escapes the quote in a double-quoted string.
+    'WITH s AS (SELECT "\\"" AS a) INSERT INTO cat.sch.t /*")*/ SELECT a FROM s',
+    // Databricks: `--` comments also end at a carriage return.
+    "WITH s AS (SELECT 1 AS a) --x\rINSERT INTO cat.sch.t\nSELECT a FROM s",
+    // Databricks: raw strings take no escapes.
+    "WITH s AS (SELECT r'\\' AS a) INSERT INTO cat.sch.t /*')*/ SELECT a FROM s",
+    // Databricks: backslash-newline continues a `--` comment.
+    "WITH s AS (SELECT 1 AS a) --\\\nSELECT '\nINSERT INTO cat.sch.t SELECT a FROM s --'",
+    // Stacked, with a qualified-looking keyword after a comment.
+    'SELECT "\\"";SELECT 1 -- .\nDELETE FROM t;--"',
+  ])("rejects writes hidden by dialect lexing differences: %j", (sql) => {
+    rejected(sql);
+  });
+
+  test("dialect-ambiguous SQL without write keywords still passes", () => {
+    ok("SELECT replace(path, '\\\\', '/') FROM t");
+    ok("SELECT * FROM t WHERE id = $1");
+    ok("WITH a AS (SELECT 1) SELECT * FROM a WHERE x = 'update'");
+  });
+
+  test("fails closed on a write word next to a backslash (accepted false refusal)", () => {
+    rejected("SELECT 'C:\\insert' AS path");
   });
 
   test("mismatched dollar-quote tag is treated as unterminated", () => {

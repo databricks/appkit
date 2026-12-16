@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -5,10 +9,13 @@ import {
   getCallerContext,
   runInCallerContext,
 } from "../../../context/execution-context";
+import { buildToolkitEntries } from "../../../core/agent/build-toolkit";
+import { executeFromRegistry } from "../../../core/agent/tools/define-tool";
 import { tool } from "../../../core/agent/tools/tool";
 import { createMockRequest, fakeUserContext } from "../../../testing/fixtures";
 import { createMockWorkspaceClient } from "../../../testing/mock-workspace-client";
 import { createTestPluginContext } from "../../../testing/test-plugin-context";
+import { buildQueryTools } from "../../analytics/query-tools";
 import { checkScopes, mapAnnotations, resolveTools } from "../tools";
 
 afterEach(() => vi.restoreAllMocks());
@@ -819,5 +826,140 @@ describe("MCP tools", () => {
     expect(warn.mock.calls.flat().join(" ")).toContain(
       "Could not check App user_api_scopes",
     );
+  });
+
+  it("serves analytics queries with the identity of their files", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mcp-queries-"));
+    try {
+      writeFileSync(join(dir, "app.sql"), "-- @description App\nSELECT 1");
+      writeFileSync(
+        join(dir, "user.obo.sql"),
+        "-- @description User\nSELECT 2",
+      );
+      const fake = createTestPluginContext({ analytics: {} });
+      const provider = fake.ctx.getToolProviders()[0].provider;
+      Object.defineProperty(provider, "constructor", {
+        value: { manifest: { scopes: ["sql"] } },
+      });
+      Object.assign(provider, {
+        queries: (opts?: { only?: string[] }) =>
+          buildToolkitEntries(
+            "analytics",
+            buildQueryTools(dir, opts, vi.fn()),
+            { prefix: "" },
+          ),
+      });
+      const executeAgentTool = vi
+        .spyOn(provider, "executeAgentTool")
+        .mockImplementation(
+          async (name) =>
+            `${name}:${getCallerContext()?.principal.userId ?? "app"}`,
+        );
+      const executeTool = vi
+        .spyOn(fake.ctx, "executeTool")
+        .mockResolvedValue("user-result");
+      const [app, user] = resolveTools(fake.ctx, (plugins) => ({
+        ...plugins.analytics.queries({ only: ["app", "user"] }),
+      }));
+      expect([app.runAs, app.scopes, user.runAs, user.scopes]).toEqual([
+        "app",
+        [],
+        "user",
+        ["sql"],
+      ]);
+
+      const req = createMockRequest({ obo: true });
+      const signal = new AbortController().signal;
+      const caller = fakeUserContext(createMockWorkspaceClient(), {
+        workspaceId: Promise.resolve("test"),
+      })("token", "alice");
+      const inside = await runInCallerContext(caller, () =>
+        app.run(req, {}, signal),
+      );
+      expect(inside.content[0].text).toBe("query.app:app");
+      expect(executeAgentTool).toHaveBeenCalledWith(
+        "query.app",
+        {},
+        expect.any(AbortSignal),
+      );
+      expect((await user.run(req, {}, signal)).content[0].text).toBe(
+        "user-result",
+      );
+      expect(executeTool).toHaveBeenCalledWith(
+        req,
+        "analytics",
+        "query.user",
+        {},
+        signal,
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("reports a query's rejected SQL parameter as isError", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mcp-queries-"));
+    try {
+      writeFileSync(
+        join(dir, "bytes.sql"),
+        "-- @description Bytes\n-- @param data BINARY\nSELECT :data",
+      );
+      const run = vi.fn();
+      const registry = buildQueryTools(dir, undefined, run);
+      const fake = createTestPluginContext({ analytics: {} });
+      const provider = fake.ctx.getToolProviders()[0].provider;
+      Object.assign(provider, {
+        queries: () =>
+          buildToolkitEntries("analytics", registry, { prefix: "" }),
+      });
+      vi.spyOn(provider, "executeAgentTool").mockImplementation(
+        (name, args, signal) =>
+          executeFromRegistry(registry, name, args, signal),
+      );
+      const [bytes] = resolveTools(fake.ctx, (plugins) => ({
+        ...plugins.analytics.queries(),
+      }));
+      const result = await bytes.run(
+        createMockRequest(),
+        { data: "not hex" },
+        new AbortController().signal,
+      );
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toMatch(
+        /^Invalid arguments for query\.bytes: data: /,
+      );
+      expect(run).not.toHaveBeenCalled();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps a non-read queries() entry behind the write filter", () => {
+    const fake = createTestPluginContext({ analytics: {} });
+    const provider = fake.ctx.getToolProviders()[0].provider;
+    Object.assign(provider, {
+      queries: () => ({
+        "query.w": {
+          __toolkitRef: true,
+          pluginName: "analytics",
+          localName: "query.w",
+          def: { name: "query.w", description: "w", parameters: {} },
+          annotations: { effect: "write" },
+        },
+      }),
+    });
+    expect(
+      resolveTools(fake.ctx, (plugins) => ({
+        ...plugins.analytics.queries(),
+      })),
+    ).toEqual([]);
+  });
+
+  it("does not expose queries on providers without it", () => {
+    const fake = createTestPluginContext({ reports: { read: "" } });
+    resolveTools(fake.ctx, (plugins) => {
+      expect(plugins.reports).not.toHaveProperty("queries");
+      return {};
+    });
   });
 });
