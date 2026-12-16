@@ -3,10 +3,13 @@ import { randomUUID } from "node:crypto";
 
 import type { AgentToolDefinition } from "shared";
 
+import { createLogger } from "../../logging/logger";
 import { applyToolkitOptions } from "./toolkit-options";
 import type { ToolRegistry } from "./tools/define-tool";
 import { toToolJSONSchema } from "./tools/json-schema";
 import type { ToolkitEntry, ToolkitOptions } from "./types";
+
+const logger = createLogger("agents:toolkit");
 
 /**
  * Converts a plugin's internal `ToolRegistry` into a keyed record of
@@ -33,6 +36,7 @@ export function buildToolkitEntries(
     const key = applyToolkitOptions(localName, pluginName, opts);
     if (key === null) continue;
     const slot = placeToolkitKey(out, pluginName, localName, key);
+    if (slot === null) continue;
 
     const parameters = toToolJSONSchema(
       entry.schema,
@@ -98,16 +102,32 @@ export function keepEveryToolkitTool<T>(fn: () => T): {
   };
 }
 
-/** The record key for `localName`'s entry under `key`: `key`, a stand-in (see {@link keepEveryToolkitTool}), or a throw. */
+/**
+ * The record key for `localName`'s entry under `key`: `key`, a stand-in (see
+ * {@link keepEveryToolkitTool}), or `null` meaning "skip this tool" (only
+ * outside a scope, where the entry can't be placed at all).
+ */
 export function placeToolkitKey(
   out: Record<string, ToolkitEntry>,
   pluginName: string,
   localName: string,
   key: string,
-): string {
+): string | null {
   const scope = keepAll.getStore();
   if (scope === undefined) {
-    assertToolkitKey(out, pluginName, localName, key);
+    // Outside mcp() the old behaviour is last-wins: warn and let the later
+    // entry overwrite, so agents that load today keep loading.
+    if (key === "__proto__") {
+      logger.warn(
+        `Toolkit "${pluginName}": tool "${localName}" can't be named "__proto__"; it is skipped. Give it another name in 'rename'.`,
+      );
+      return null;
+    }
+    if (Object.hasOwn(out, key)) {
+      logger.warn(
+        `Toolkit "${pluginName}": tools "${out[key].localName}" and "${localName}" both map to "${key}"; "${localName}" wins. Give them different names in 'rename'.`,
+      );
+    }
     return key;
   }
   if (key !== "__proto__" && !Object.hasOwn(out, key)) return key;
@@ -125,25 +145,4 @@ export function markStandIn(
 ): ToolkitEntry {
   if (recordKey !== key) (entry as Marked)[standIn] = { recordKey, key };
   return entry;
-}
-
-/**
- * Throws when `key` can't hold `localName`'s entry in `out`: another tool
- * already maps to it (via `rename`), or it is `__proto__`, which an
- * assignment would turn into the record's prototype and drop the tool.
- */
-function assertToolkitKey(
-  out: Record<string, ToolkitEntry>,
-  pluginName: string,
-  localName: string,
-  key: string,
-): void {
-  if (key === "__proto__")
-    throw new Error(
-      `Toolkit "${pluginName}": tool "${localName}" can't be named "__proto__". Give it another name in 'rename'.`,
-    );
-  if (Object.hasOwn(out, key))
-    throw new Error(
-      `Toolkit "${pluginName}": tools "${out[key].localName}" and "${localName}" both map to "${key}". Give them different names in 'rename'.`,
-    );
 }

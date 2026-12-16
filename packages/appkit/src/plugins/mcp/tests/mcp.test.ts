@@ -578,8 +578,9 @@ describe("MCP through AppKit", () => {
     }
   });
 
-  it("serves only code tools when mcp({ tools }) is set", async () => {
+  it("serves only code tools when mcp({ tools }) is set, warning once that mcp.md is ignored", async () => {
     chdirWithMcp(discovered);
+    const warn = vi.spyOn(console, "warn");
     const { createTestApp } = await import("../../../testing/create-test-app");
     const { mcp } = await import("../mcp");
     const app = await createTestApp({
@@ -603,9 +604,32 @@ describe("MCP through AppKit", () => {
       expect(result.instructions).toBeUndefined();
       const list = (await rpc(app, "tools/list")).result.tools;
       expect(list.map((t: any) => t.name)).toEqual(["fromCode"]);
+      const ignored = warn.mock.calls
+        .flat()
+        .filter((line) => line.includes("server/mcp/mcp.md is ignored"));
+      expect(ignored).toHaveLength(1);
+      expect(ignored[0]).toContain("allowedOrigins");
+      expect(ignored[0]).toContain("server/mcp/tools/");
     } finally {
       await app.close();
     }
+  });
+
+  it("points at mcp({ name }) when tools are given without a name", async () => {
+    chdirWithMcp({});
+    const { createTestApp } = await import("../../../testing/create-test-app");
+    const { mcp } = await import("../mcp");
+    const err = await createTestApp({
+      plugins: [mcp({ tools: () => ({}) })],
+    }).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toContain("set mcp({ name })");
+    expect((err as Error).message).not.toContain(
+      "set `name` in server/mcp/mcp.md",
+    );
   });
 
   it("warns and leaves /mcp unmounted without server/mcp/ or tools", async () => {

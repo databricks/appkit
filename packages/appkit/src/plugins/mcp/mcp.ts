@@ -1,4 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { existsSync } from "node:fs";
+import path from "node:path";
 
 import {
   registerAppResource,
@@ -27,6 +29,7 @@ import type { McpPluginConfig } from "./types";
 import { checkViews, readView, viewUri } from "./views";
 
 const logger = createLogger("mcp");
+const MCP_MD = "server/mcp/mcp.md";
 type InternalConfig = McpPluginConfig & { serverName?: string };
 export class McpPlugin extends Plugin {
   declare protected config: InternalConfig;
@@ -40,6 +43,13 @@ export class McpPlugin extends Plugin {
 
   async setup(): Promise<void> {
     if (!this.context) throw new Error("MCP plugin requires a plugin context");
+    // Discovery is off with mcp({ tools }): say so rather than drop mcp.md's settings silently.
+    if (this.config.tools && existsSync(path.join(process.cwd(), MCP_MD)))
+      logger.warn(
+        `mcp({ tools }) is set, so ${MCP_MD} is ignored: its name, description, allowedOrigins, ` +
+          "instructions and tools/queries, and the files in server/mcp/tools/, are not used. " +
+          "Set them in mcp({ ... }).",
+      );
     const found = this.config.tools
       ? undefined
       : await loadMcpDir(process.cwd());
@@ -53,7 +63,9 @@ export class McpPlugin extends Plugin {
     const name = this.config.serverName ?? found?.name;
     if (!name)
       throw new Error(
-        "MCP server has no name: set `name` in server/mcp/mcp.md or mcp({ name })",
+        this.config.tools
+          ? `MCP server has no name: set mcp({ name }) (${MCP_MD} is not read when mcp({ tools }) is given)`
+          : `MCP server has no name: set \`name\` in ${MCP_MD} or mcp({ name })`,
       );
     const description =
       this.config.description ??
