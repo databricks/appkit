@@ -46,7 +46,7 @@ time instead of debugging a confused agent later.
 ### execute()
 
 ```ts
-execute: (args: output<S>) => unknown;
+execute: (args: output<S>, ctx: ToolContext) => unknown;
 ```
 
 Returning a non-string value is fine: the agent runtime serializes
@@ -54,13 +54,15 @@ the result via `normalizeToolResult` before handing it to the LLM
 (strings pass through; `null` becomes `"null"`; everything else gets
 `JSON.stringify`'d; `undefined` becomes `""`). Return whatever shape
 is most natural for your tool — typically an object — and let the
-runtime handle the wire format.
+runtime handle the wire format. Use `ctx.client` for Databricks calls as
+the identity the tool runs as.
 
 #### Parameters
 
 | Parameter | Type |
 | ------ | ------ |
 | `args` | `output`\<`S`\> |
+| `ctx` | [`ToolContext`](Interface.ToolContext.md) |
 
 #### Returns
 
@@ -89,7 +91,10 @@ outside any keyed-record context — otherwise the record key wins.
 optional runAs: "user" | "app";
 ```
 
-Honoured by mcp() only; agents use their own identity.
+Honoured by mcp() only; agents use their own identity. A tool that declares
+`"user"` never gets the App's client from `ctx.client`: read without a caller
+in scope (e.g. in an agent that isn't on-behalf-of-user), it throws. Only a
+development request without a forwarded token runs it as the App, as elsewhere.
 
 ***
 

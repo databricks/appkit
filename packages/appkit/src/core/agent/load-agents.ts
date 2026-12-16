@@ -2,7 +2,6 @@ import type { Dirent } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 
-import yaml from "js-yaml";
 import type { AgentAdapter } from "shared";
 
 import type { GenerationParams } from "../../agents/databricks";
@@ -17,7 +16,7 @@ import type {
 import { isToolkitEntry } from "../../core/agent/types";
 import { createLogger } from "../../logging/logger";
 import { agentDirNames } from "./agent-dirs";
-import { splitFrontmatter } from "./frontmatter";
+import { parseYamlFrontmatter } from "./frontmatter";
 
 const logger = createLogger("agents:loader");
 
@@ -112,7 +111,7 @@ interface Frontmatter {
  * surface (`defineTool({ ... }) : ToolEntry`); this is the frontmatter
  * parse type. They are unrelated and live in different layers.
  */
-type FrontmatterToolEntry =
+export type FrontmatterToolEntry =
   | string
   | { [key: string]: ToolkitOptions | string[] };
 
@@ -323,37 +322,13 @@ export function parseFrontmatter(
   raw: string,
   sourcePath?: string,
 ): { data: Frontmatter | null; content: string } {
-  const { yaml: yamlBlock, body } = splitFrontmatter(raw);
-  if (yamlBlock === null) {
-    return { data: null, content: body };
-  }
-  let parsed: unknown;
-  try {
-    parsed = yaml.load(yamlBlock);
-  } catch (err) {
-    const src = sourcePath ? ` (${sourcePath})` : "";
-    throw new Error(
-      `Invalid YAML frontmatter${src}: ${err instanceof Error ? err.message : String(err)}`,
-    );
-  }
-  if (parsed === null || parsed === undefined) {
-    return { data: {}, content: body };
-  }
-  if (typeof parsed !== "object" || Array.isArray(parsed)) {
-    const src = sourcePath ? ` (${sourcePath})` : "";
-    throw new Error(`Frontmatter must be a YAML object${src}`);
-  }
-  const data = parsed as Record<string, unknown>;
-  for (const key of Object.keys(data)) {
-    if (!ALLOWED_KEYS.has(key)) {
-      logger.warn(
-        "Ignoring unknown frontmatter key '%s' in %s",
-        key,
-        sourcePath ?? "<inline>",
-      );
-    }
-  }
-  return { data: data as Frontmatter, content: body };
+  const { data, content } = parseYamlFrontmatter(
+    raw,
+    sourcePath,
+    ALLOWED_KEYS,
+    logger,
+  );
+  return { data: data as Frontmatter | null, content };
 }
 
 const isNumber = (v: unknown): v is number => typeof v === "number";
@@ -509,7 +484,7 @@ function resolveFrontmatterTools(
   const pluginIdx = ctx.plugins ?? new Map<string, ToolkitProvider>();
 
   for (const entry of fm.tools ?? []) {
-    const parsed = parseToolEntry(entry, filePath, agentName);
+    const parsed = parseToolEntry(entry, filePath, `Agent '${agentName}'`);
     if (parsed.kind === "plugin") {
       const provider = pluginIdx.get(parsed.pluginName);
       if (!provider) {
@@ -548,7 +523,7 @@ function resolveFrontmatterTools(
   return out;
 }
 
-type ParsedToolEntry =
+export type ParsedToolEntry =
   | { kind: "plugin"; pluginName: string; opts: ToolkitOptions | undefined }
   | { kind: "ambient"; toolName: string };
 
@@ -560,38 +535,39 @@ type ParsedToolEntry =
  * without the prefix are ambient tool names. Object entries are
  * single-key mappings keyed by `plugin:NAME`; the value is either an
  * array (sugar for `{ only: [...] }`) or a full `ToolkitOptions` record.
+ * Errors start with `label (filePath)`, e.g. `Agent 'id' (path)`.
  */
-function parseToolEntry(
+export function parseToolEntry(
   entry: FrontmatterToolEntry,
   filePath: string,
-  agentName: string,
+  label: string,
 ): ParsedToolEntry {
   if (typeof entry === "string") {
     if (entry.startsWith(PLUGIN_PREFIX)) {
       const pluginName = entry.slice(PLUGIN_PREFIX.length);
       if (pluginName.length === 0) {
         throw new Error(
-          `Agent '${agentName}' (${filePath}) has an empty plugin name in 'plugin:'.`,
+          `${label} (${filePath}) has an empty plugin name in 'plugin:'.`,
         );
       }
       return { kind: "plugin", pluginName, opts: undefined };
     }
     if (entry.length === 0) {
       throw new Error(
-        `Agent '${agentName}' (${filePath}) has an empty string in 'tools:'.`,
+        `${label} (${filePath}) has an empty string in 'tools:'.`,
       );
     }
     return { kind: "ambient", toolName: entry };
   }
   if (typeof entry !== "object" || entry === null) {
     throw new Error(
-      `Agent '${agentName}' (${filePath}) has invalid 'tools:' entry: ${JSON.stringify(entry)}`,
+      `${label} (${filePath}) has invalid 'tools:' entry: ${JSON.stringify(entry)}`,
     );
   }
   const keys = Object.keys(entry);
   if (keys.length !== 1) {
     throw new Error(
-      `Agent '${agentName}' (${filePath}) 'tools:' object entry must have exactly one key, got: ${keys.join(", ")}`,
+      `${label} (${filePath}) 'tools:' object entry must have exactly one key, got: ${keys.join(", ")}`,
     );
   }
   const key = keys[0];
@@ -600,19 +576,19 @@ function parseToolEntry(
   // through the generic "expected key 'plugin:NAME'" branch.
   if (key === "plugin") {
     throw new Error(
-      `Agent '${agentName}' (${filePath}) has an empty plugin name in 'plugin:'.`,
+      `${label} (${filePath}) has an empty plugin name in 'plugin:'.`,
     );
   }
   if (!key.startsWith(PLUGIN_PREFIX)) {
     throw new Error(
-      `Agent '${agentName}' (${filePath}) 'tools:' object entries are reserved for plugin references; expected key 'plugin:NAME', got '${key}'. ` +
+      `${label} (${filePath}) 'tools:' object entries are reserved for plugin references; expected key 'plugin:NAME', got '${key}'. ` +
         "Use a bare string for ambient tools (e.g. `- get_weather`).",
     );
   }
   const pluginName = key.slice(PLUGIN_PREFIX.length);
   if (pluginName.length === 0) {
     throw new Error(
-      `Agent '${agentName}' (${filePath}) has an empty plugin name in 'plugin:'.`,
+      `${label} (${filePath}) has an empty plugin name in 'plugin:'.`,
     );
   }
   const value = entry[key];
@@ -627,6 +603,6 @@ function parseToolEntry(
     };
   }
   throw new Error(
-    `Agent '${agentName}' (${filePath}) 'plugin:${pluginName}' options must be an array of tool names or a ToolkitOptions object.`,
+    `${label} (${filePath}) 'plugin:${pluginName}' options must be an array of tool names or a ToolkitOptions object.`,
   );
 }

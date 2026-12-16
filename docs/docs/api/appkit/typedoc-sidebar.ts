@@ -596,6 +596,11 @@ const typedocSidebar: SidebarsConfig = {
         },
         {
           type: "doc",
+          id: "api/appkit/Interface.ToolContext",
+          label: "ToolContext"
+        },
+        {
+          type: "doc",
           id: "api/appkit/Interface.ToolEntry",
           label: "ToolEntry"
         },

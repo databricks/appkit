@@ -86,7 +86,7 @@ describe("runAgent", () => {
       city: "NYC",
     });
     expect(result).toBe("Sunny in NYC");
-    expect(weatherFn).toHaveBeenCalledWith({ city: "NYC" });
+    expect(weatherFn).toHaveBeenCalledWith({ city: "NYC" }, expect.anything());
   });
 
   test("function-form tools(plugins) resolves toolkit() against RunAgentInput.plugins", async () => {

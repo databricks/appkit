@@ -1,9 +1,25 @@
 import type { ToolAnnotations } from "shared";
 import type { z } from "zod";
 
+import {
+  getCallerContext,
+  inDevNoTokenFallback,
+} from "../../../context/execution-context";
+import { ServiceContext } from "../../../context/service-context";
+import type { WorkspaceClient } from "../../../workspace-client";
 import type { FunctionTool } from "./function-tool";
 import { toToolJSONSchema } from "./json-schema";
 import { toolInputError } from "./tool-input-error";
+
+/** Second argument of a {@link ToolConfig.execute}. */
+export interface ToolContext {
+  /**
+   * `WorkspaceClient` of the identity the tool runs as: the caller inside a
+   * caller scope (an `mcp()` tool with the default `runAs: "user"`, or an
+   * on-behalf-of-user agent), otherwise the App's service principal.
+   */
+  readonly client: WorkspaceClient;
+}
 
 export interface ToolConfig<S extends z.ZodType> {
   /**
@@ -39,7 +55,12 @@ export interface ToolConfig<S extends z.ZodType> {
    * added this field.
    */
   annotations?: ToolAnnotations;
-  /** Honoured by mcp() only; agents use their own identity. */
+  /**
+   * Honoured by mcp() only; agents use their own identity. A tool that declares
+   * `"user"` never gets the App's client from `ctx.client`: read without a caller
+   * in scope (e.g. in an agent that isn't on-behalf-of-user), it throws. Only a
+   * development request without a forwarded token runs it as the App, as elsewhere.
+   */
   runAs?: "user" | "app";
   /** User API scopes required when served by mcp(); ignored by agents. */
   scopes?: string[];
@@ -49,9 +70,10 @@ export interface ToolConfig<S extends z.ZodType> {
    * (strings pass through; `null` becomes `"null"`; everything else gets
    * `JSON.stringify`'d; `undefined` becomes `""`). Return whatever shape
    * is most natural for your tool — typically an object — and let the
-   * runtime handle the wire format.
+   * runtime handle the wire format. Use `ctx.client` for Databricks calls as
+   * the identity the tool runs as.
    */
-  execute: (args: z.infer<S>) => unknown | Promise<unknown>;
+  execute: (args: z.infer<S>, ctx: ToolContext) => unknown | Promise<unknown>;
 }
 
 /**
@@ -86,7 +108,22 @@ export function tool<S extends z.ZodType>(config: ToolConfig<S>): FunctionTool {
       if (!parsed.success) {
         return toolInputError(formatZodError(parsed.error, labelForErrors));
       }
-      return config.execute(parsed.data as z.infer<S>);
+      // The caller is captured now, so a `client` read later (in a callback another
+      // request fires) can't pick up that request's identity. The service client
+      // stays lazy, so a tool that never reads `client` runs outside AppKit.
+      const caller = getCallerContext();
+      // Only createRequestScope's development fallback for a tokenless request runs a user tool as the App.
+      const asApp =
+        !caller && config.runAs === "user" && !inDevNoTokenFallback();
+      return config.execute(parsed.data as z.infer<S>, {
+        get client() {
+          if (asApp)
+            throw new Error(
+              `Tool "${labelForErrors}" declares runAs: "user", but no caller is in scope; it won't run as the App.`,
+            );
+          return (caller ?? ServiceContext.get()).client;
+        },
+      });
     },
   };
 }

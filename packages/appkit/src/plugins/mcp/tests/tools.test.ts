@@ -10,9 +10,16 @@ import {
   runInCallerContext,
 } from "../../../context/execution-context";
 import { buildToolkitEntries } from "../../../core/agent/build-toolkit";
-import { executeFromRegistry } from "../../../core/agent/tools/define-tool";
+import {
+  defineTool,
+  executeFromRegistry,
+} from "../../../core/agent/tools/define-tool";
 import { tool } from "../../../core/agent/tools/tool";
-import { createMockRequest, fakeUserContext } from "../../../testing/fixtures";
+import {
+  createMockRequest,
+  fakeUserContext,
+  mockServiceContext,
+} from "../../../testing/fixtures";
 import { createMockWorkspaceClient } from "../../../testing/mock-workspace-client";
 import { createTestPluginContext } from "../../../testing/test-plugin-context";
 import { buildQueryTools } from "../../analytics/query-tools";
@@ -50,6 +57,348 @@ describe("MCP tools", () => {
       "chosen.unknown",
       "local",
     ]);
+  });
+
+  it("keeps toolkits read-only when only is not a list", () => {
+    const fake = createTestPluginContext({
+      sample: { read: "", write: "" },
+    });
+    const defs = fake.providers.get("sample")?.tools ?? [];
+    defs[0].annotations = { effect: "read" };
+    defs[1].annotations = { effect: "write" };
+    for (const only of [null, "write"]) {
+      const tools = resolveTools(fake.ctx, (plugins) =>
+        plugins.sample.toolkit({ only: only as unknown as string[] }),
+      );
+      expect(tools.map((t) => t.name)).not.toContain("sample.write");
+    }
+  });
+
+  it("serves a read tool that shares a renamed name with an unserved write tool", () => {
+    const fake = createTestPluginContext({ sample: { read: "", write: "" } });
+    const [read, write] = fake.providers.get("sample")?.tools ?? [];
+    read.annotations = { effect: "read" };
+    write.annotations = { effect: "write" };
+    const rename = { read: "lookup", write: "lookup" };
+    const tools = resolveTools(fake.ctx, (plugins) =>
+      plugins.sample.toolkit({ rename }),
+    );
+    expect(tools.map((t) => [t.name, t.annotations.readOnlyHint])).toEqual([
+      ["lookup", true],
+    ]);
+    // Serving both is still a name clash.
+    expect(() =>
+      resolveTools(fake.ctx, (plugins) =>
+        plugins.sample.toolkit({ rename, only: ["read", "write"] }),
+      ),
+    ).toThrow('both map to "lookup"');
+  });
+
+  it("serves a read tool whose annotations are only on its toolkit entry", () => {
+    // The definitions carry no annotations; the provider's toolkit entries do.
+    const fake = createTestPluginContext({ sample: { read: "", write: "" } });
+    const registry = {
+      read: defineTool({
+        description: "read",
+        schema: z.object({}),
+        annotations: { effect: "read" },
+        execute: () => "",
+      }),
+      write: defineTool({
+        description: "write",
+        schema: z.object({}),
+        annotations: { effect: "write" },
+        execute: () => "",
+      }),
+    };
+    Object.assign(fake.ctx.getToolProviders()[0].provider, {
+      toolkit: (opts?: object) => buildToolkitEntries("sample", registry, opts),
+    });
+    const names = (opts: object) =>
+      resolveTools(fake.ctx, (plugins) => plugins.sample.toolkit(opts)).map(
+        (t) => t.name,
+      );
+    expect(names({})).toEqual(["sample.read"]);
+    expect(names({ rename: { read: "lookup", write: "lookup" } })).toEqual([
+      "lookup",
+    ]);
+  });
+
+  it("judges tools by the entries built for the requested options", () => {
+    const fake = createTestPluginContext({ sample: { read: "" } });
+    const registry = (annotations?: { effect: "read" }) => ({
+      read: defineTool({
+        description: "read",
+        schema: z.object({}),
+        annotations,
+        execute: () => "",
+      }),
+    });
+    // This provider marks the tool read-only only under the "public." prefix.
+    Object.assign(fake.ctx.getToolProviders()[0].provider, {
+      toolkit: (opts?: { prefix?: string }) =>
+        buildToolkitEntries(
+          "sample",
+          registry(opts?.prefix === "public." ? { effect: "read" } : undefined),
+          opts,
+        ),
+    });
+    expect(
+      resolveTools(fake.ctx, (plugins) =>
+        plugins.sample.toolkit({ prefix: "public." }),
+      ).map((t) => t.name),
+    ).toEqual(["public.read"]);
+  });
+
+  it("judges tools by the entries the provider returns, after it changes them", () => {
+    const fake = createTestPluginContext({ sample: { lookup: "", save: "" } });
+    const registry = {
+      lookup: defineTool({
+        description: "lookup",
+        schema: z.object({}),
+        execute: () => "",
+      }),
+      save: defineTool({
+        description: "save",
+        schema: z.object({}),
+        annotations: { effect: "write" },
+        execute: () => "",
+      }),
+    };
+    // This provider marks lookup read-only on the entry only after building it.
+    Object.assign(fake.ctx.getToolProviders()[0].provider, {
+      toolkit: (opts?: object) => {
+        const entries = buildToolkitEntries("sample", registry, opts);
+        for (const entry of Object.values(entries))
+          if (entry.localName === "lookup")
+            entry.annotations = { effect: "read" };
+        return entries;
+      },
+    });
+    const names = (opts: object) =>
+      resolveTools(fake.ctx, (plugins) => plugins.sample.toolkit(opts)).map(
+        (t) => t.name,
+      );
+    expect(names({ prefix: "public." })).toEqual(["public.lookup"]);
+    // A clash with the unserved write tool doesn't hide it either.
+    expect(
+      names({ prefix: "public.", rename: { lookup: "find", save: "find" } }),
+    ).toEqual(["find"]);
+  });
+
+  it("refuses a served tool a custom toolkit assigned to __proto__, instead of losing it", () => {
+    const fake = createTestPluginContext({ sample: { read: "" } });
+    const [def] = fake.providers.get("sample")?.tools ?? [];
+    const entry = (effect: "read" | "write") => ({
+      __toolkitRef: true,
+      pluginName: "sample",
+      localName: "read",
+      def: { ...def, annotations: { effect } },
+    });
+    const provider = fake.ctx.getToolProviders()[0].provider;
+    for (const [effect, outcome] of [
+      ["read", "throws"],
+      ["write", "skips"],
+    ] as const) {
+      Object.assign(provider, {
+        toolkit: () => {
+          const record: Record<string, unknown> = {};
+          // Assignment, not defineProperty: the entry becomes the record's prototype.
+          record["__proto__"] = entry(effect);
+          return record;
+        },
+      });
+      const run = () =>
+        resolveTools(fake.ctx, (plugins) => plugins.sample.toolkit());
+      if (outcome === "throws")
+        expect(run).toThrow(
+          'MCP toolkit "sample": tool "read" would be named "__proto__"',
+        );
+      else expect(run()).toEqual([]);
+    }
+  });
+
+  it("names a tool by its real key when a provider composes several builder records", () => {
+    const fake = createTestPluginContext({ sample: { alpha: "" } });
+    const tool = (effect: "read" | "write") =>
+      defineTool({
+        description: effect,
+        schema: z.object({}),
+        annotations: { effect },
+        execute: () => "",
+      });
+    Object.assign(fake.ctx.getToolProviders()[0].provider, {
+      toolkit: () => ({
+        // alpha and beta clash on "x", so beta gets a stand-in key...
+        ...buildToolkitEntries(
+          "sample",
+          { alpha: tool("write"), beta: tool("write") },
+          { rename: { alpha: "x", beta: "x" } },
+        ),
+        // ...which a real key in a second record must not be taken for.
+        ...buildToolkitEntries(
+          "sample",
+          { gamma: tool("read") },
+          { rename: { gamma: "x#beta" } },
+        ),
+      }),
+    });
+    expect(
+      resolveTools(fake.ctx, (plugins) => plugins.sample.toolkit()).map(
+        (t) => t.name,
+      ),
+    ).toEqual(["x#beta"]);
+  });
+
+  it("doesn't take a real key for a stand-in, even when it is the same string", () => {
+    const fake = createTestPluginContext({ sample: { alpha: "" } });
+    const tool = (effect: "read" | "write") =>
+      defineTool({
+        description: effect,
+        schema: z.object({}),
+        annotations: { effect },
+        execute: () => "",
+      });
+    let standIn = "";
+    Object.assign(fake.ctx.getToolProviders()[0].provider, {
+      toolkit: () => {
+        const first = buildToolkitEntries(
+          "sample",
+          { alpha: tool("write"), beta: tool("write") },
+          { rename: { alpha: "x", beta: "x" } },
+        );
+        // Reuse the exact stand-in beta got as gamma's real key.
+        standIn = Object.keys(first).find((key) => key !== "x") ?? "";
+        return {
+          ...first,
+          ...buildToolkitEntries(
+            "sample",
+            { gamma: tool("read") },
+            { rename: { gamma: standIn } },
+          ),
+        };
+      },
+    });
+    const names = resolveTools(fake.ctx, (plugins) =>
+      plugins.sample.toolkit(),
+    ).map((t) => t.name);
+    expect(standIn).not.toBe("");
+    expect(names).toEqual([standIn]);
+  });
+
+  it("doesn't take a rebuilt copy of the same tool for its stand-in", () => {
+    const fake = createTestPluginContext({ sample: { alpha: "" } });
+    const tool = (effect: "read" | "write") =>
+      defineTool({
+        description: effect,
+        schema: z.object({}),
+        annotations: { effect },
+        execute: () => "",
+      });
+    let standIn = "";
+    Object.assign(fake.ctx.getToolProviders()[0].provider, {
+      toolkit: () => {
+        const first = buildToolkitEntries(
+          "sample",
+          { alpha: tool("read"), beta: tool("write") },
+          { rename: { alpha: "x", beta: "x" } },
+        );
+        standIn = Object.keys(first).find((key) => key !== "x") ?? "";
+        // A second, read-only beta replaces the first under that exact string as its real key.
+        return {
+          ...first,
+          ...buildToolkitEntries(
+            "sample",
+            { beta: tool("read") },
+            { rename: { beta: standIn } },
+          ),
+        };
+      },
+    });
+    const names = resolveTools(fake.ctx, (plugins) =>
+      plugins.sample.toolkit(),
+    ).map((t) => t.name);
+    expect(standIn).not.toBe("");
+    expect(names).toEqual(["x", standIn]);
+  });
+
+  it("keeps a real key that a later record's stand-in would have overwritten", () => {
+    const fake = createTestPluginContext({ sample: { alpha: "" } });
+    const tool = (effect: "read" | "write") =>
+      defineTool({
+        description: effect,
+        schema: z.object({}),
+        annotations: { effect },
+        execute: () => "",
+      });
+    Object.assign(fake.ctx.getToolProviders()[0].provider, {
+      toolkit: () => ({
+        // A read tool whose real key happens to look like a stand-in...
+        ...buildToolkitEntries(
+          "sample",
+          { gamma: tool("read") },
+          { rename: { gamma: "x#beta" } },
+        ),
+        // ...followed by a record where beta clashes with alpha on "x" and gets a stand-in.
+        ...buildToolkitEntries(
+          "sample",
+          { alpha: tool("write"), beta: tool("write") },
+          { rename: { alpha: "x", beta: "x" } },
+        ),
+      }),
+    });
+    expect(
+      resolveTools(fake.ctx, (plugins) => plugins.sample.toolkit()).map(
+        (t) => t.name,
+      ),
+    ).toEqual(["x#beta"]);
+  });
+
+  it("gives each build's stand-in its own key, so a later build can't drop an earlier served tool", () => {
+    const fake = createTestPluginContext({ sample: { alpha: "" } });
+    const tool = (effect: "read" | "write") =>
+      defineTool({
+        description: effect,
+        schema: z.object({}),
+        annotations: { effect },
+        execute: () => "",
+      });
+    const clash = { rename: { alpha: "x", beta: "x" } };
+    Object.assign(fake.ctx.getToolProviders()[0].provider, {
+      toolkit: () => ({
+        // beta (read) gets a stand-in for "x"...
+        ...buildToolkitEntries(
+          "sample",
+          { alpha: tool("write"), beta: tool("read") },
+          clash,
+        ),
+        // ...and so does this build's beta (write): its stand-in must not replace the first.
+        ...buildToolkitEntries(
+          "sample",
+          { alpha: tool("write"), beta: tool("write") },
+          clash,
+        ),
+      }),
+    });
+    expect(
+      resolveTools(fake.ctx, (plugins) => plugins.sample.toolkit()).map((t) => [
+        t.name,
+        t.annotations.readOnlyHint,
+      ]),
+    ).toEqual([["x", true]]);
+  });
+
+  it("fails instead of dropping tools renamed to __proto__", () => {
+    const fake = createTestPluginContext({ sample: { read: "", other: "" } });
+    for (const def of fake.providers.get("sample")?.tools ?? [])
+      def.annotations = { effect: "read" };
+    expect(() =>
+      resolveTools(fake.ctx, (plugins) =>
+        plugins.sample.toolkit({
+          rename: { read: "__proto__", other: "__proto__" },
+        }),
+      ),
+    ).toThrow('tool "read" would be named "__proto__"');
   });
 
   it("maps effects, legacy hints and idempotency", () => {
@@ -578,6 +927,59 @@ describe("MCP tools", () => {
         plugins.lakebase.toolkit({ runAs: "user" }),
       ),
     ).toThrow("no workspace test yet confirms");
+  });
+
+  it("gives tool() execute the client of the identity it runs as", async () => {
+    const sp = createMockWorkspaceClient();
+    const user = createMockWorkspaceClient();
+    const services = mockServiceContext({
+      serviceDatabricksClient: sp,
+      userDatabricksClient: user,
+    });
+    try {
+      const fake = createTestPluginContext({});
+      const whoami = (runAs: "user" | "app") =>
+        tool({
+          description: runAs,
+          schema: z.object({}),
+          runAs,
+          execute: (_args, ctx) =>
+            ctx.client === user ? "user" : ctx.client === sp ? "sp" : "other",
+        });
+      const tools = resolveTools(fake.ctx, () => ({
+        caller: whoami("user"),
+        app: whoami("app"),
+      }));
+      const req = createMockRequest({ obo: true });
+      const signal = new AbortController().signal;
+      const texts = await Promise.all(
+        tools.map(async (t) => (await t.run(req, {}, signal)).content[0].text),
+      );
+      expect(texts).toEqual(["user", "sp"]);
+    } finally {
+      services.restore();
+    }
+  });
+
+  it("rejects a runAs other than user or app", () => {
+    const fake = createTestPluginContext({ sample: { read: "" } });
+    expect(() =>
+      resolveTools(fake.ctx, () => ({
+        typo: tool({
+          description: "typo",
+          schema: z.object({}),
+          runAs: "App" as "app",
+          execute: () => "",
+        }),
+      })),
+    ).toThrow('MCP tool "typo": runAs must be "user" or "app" (got "App")');
+    expect(() =>
+      resolveTools(fake.ctx, (plugins) =>
+        plugins.sample.toolkit({ runAs: "service" as "app" }),
+      ),
+    ).toThrow(
+      'MCP toolkit "sample": runAs must be "user" or "app" (got "service")',
+    );
   });
 
   it("leaves a provider's cached toolkit record intact and keeps runAs per call", () => {

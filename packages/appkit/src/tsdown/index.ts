@@ -42,6 +42,7 @@ export type ServerConfigOverrides =
 
 const SERVER_ENTRY = "server/server.ts";
 const AGENT_ENTRY = "server/agents/*/agent.ts";
+const MCP_TOOLS_DIR = "server/mcp/tools";
 const DATABASE_ENTRY = "server/database/routes.gen.ts";
 
 function hasDatabaseRoutes(cwd: string): boolean {
@@ -80,15 +81,38 @@ function hasCodeAgents(cwd: string): boolean {
   }
 }
 
+/**
+ * The `server/mcp/tools/` files MCP discovery serves in development: regular
+ * `.ts` files, not symlinks or `.d.ts`. Listed one by one because a glob
+ * entry would follow a symlink and publish it only in production.
+ */
+function mcpToolEntries(cwd: string): string[] {
+  try {
+    return readdirSync(path.join(cwd, MCP_TOOLS_DIR), { withFileTypes: true })
+      .filter(
+        (e) =>
+          e.isFile() && e.name.endsWith(".ts") && !e.name.endsWith(".d.ts"),
+      )
+      .map((e) => `${MCP_TOOLS_DIR}/${e.name}`)
+      .sort();
+  } catch (err) {
+    // No folder means no tools; any other failure (e.g. no permission) must fail the build, not drop them.
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw err;
+  }
+}
+
 /** Include discovered modules and remove stale output when sources are deleted. */
 function baseConfig(
   codeAgents: boolean,
+  mcpTools: string[],
   databaseRoutes: boolean,
 ): ServerBuildConfig {
   return {
     entry: [
       SERVER_ENTRY,
       ...(codeAgents ? [AGENT_ENTRY] : []),
+      ...mcpTools,
       ...(databaseRoutes ? [DATABASE_ENTRY] : []),
     ],
     unbundle: true,
@@ -108,7 +132,7 @@ function baseConfig(
  * A function override instead receives the computed base and returns the final
  * config, for callers that need full control (including removing the glob).
  *
- * Agent and database entries are included when their conventions exist.
+ * Agent, MCP tool and database entries are included when their conventions exist.
  * The output is cleaned so deleting a route also removes its compiled registry.
  * Pass `opts.codeAgents` to override agent detection (e.g. a non-standard layout).
  */
@@ -118,7 +142,11 @@ export function appkitServerConfig(
 ): ServerBuildConfig {
   const cwd = opts.cwd ?? process.cwd();
   const codeAgents = opts.codeAgents ?? hasCodeAgents(cwd);
-  const base = baseConfig(codeAgents, hasDatabaseRoutes(cwd));
+  const base = baseConfig(
+    codeAgents,
+    mcpToolEntries(cwd),
+    hasDatabaseRoutes(cwd),
+  );
 
   if (typeof overrides === "function") return overrides(base);
 

@@ -1,6 +1,8 @@
 # Interface: McpPluginConfig
 
-Configuration for the beta [mcp](Function.mcp.md) plugin.
+Configuration for the beta [mcp](Function.mcp.md) plugin. Without `tools`, the server
+is discovered from `server/mcp/` (`mcp.md` and `tools/*.ts`), and the other
+fields set here override its frontmatter.
 
 ## Extends
 
@@ -20,7 +22,7 @@ Configuration for the beta [mcp](Function.mcp.md) plugin.
 optional allowedOrigins: string[];
 ```
 
-Cross-origin browser origins to accept, e.g. `https://portal.example.com`.
+Cross-origin browser origins to accept, e.g. `https://portal.example.com`. Overrides `allowedOrigins` in `server/mcp/mcp.md`.
 
 ***
 
@@ -30,7 +32,8 @@ Cross-origin browser origins to accept, e.g. `https://portal.example.com`.
 optional description: string;
 ```
 
-MCP server description reported to clients in `serverInfo`.
+MCP server description reported to clients in `serverInfo`. Overrides
+`description` in `server/mcp/mcp.md`; defaults to `DATABRICKS_APP_NAME`.
 
 ***
 
@@ -46,13 +49,13 @@ optional host: string;
 
 ***
 
-### name
+### name?
 
 ```ts
-name: string;
+optional name: string;
 ```
 
-MCP server name reported to clients in `serverInfo`.
+MCP server name reported to clients in `serverInfo`. Overrides `name` in `server/mcp/mcp.md`; one of them is required.
 
 #### Overrides
 
@@ -89,13 +92,14 @@ optional telemetry: TelemetryOptions;
 
 ***
 
-### tools()
+### tools()?
 
 ```ts
-tools: (plugins: Plugins) => AgentTools;
+optional tools: (plugins: Plugins) => AgentTools;
 ```
 
 Returns exactly the tools `/mcp` serves: toolkit entries and `tool()` definitions.
+Setting it turns `server/mcp/` discovery off.
 
 #### Parameters
 

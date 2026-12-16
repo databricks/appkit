@@ -26,15 +26,19 @@ interface ResolvedCodeAgentsDir {
  * Resolves which directory to scan for code agents. Compiled output wins over
  * source unconditionally, so a bundled server never `import()`s a `.ts` (plain
  * Node can't load one): the matching `dist/agents` / `build/agents` is probed
- * first, with the source `server/agents` `.ts` dir as fallback.
+ * first, with the source `server/agents` `.ts` dir as fallback. `sourceDir`
+ * picks another source dir under `server/`; its built dir is the same path
+ * under `dist/` or `build/` (`server/mcp/tools` -> `dist/mcp/tools`).
  */
 export function resolveCodeAgentsDir(opts: {
   cwd: string;
   exists: (dir: string) => boolean;
+  sourceDir?: string;
 }): ResolvedCodeAgentsDir {
-  const name = path.basename(CODE_AGENTS_SOURCE_DIR);
+  const sourceDir = opts.sourceDir ?? CODE_AGENTS_SOURCE_DIR;
+  const name = path.relative("server", sourceDir);
   const source: ResolvedCodeAgentsDir = {
-    dir: path.resolve(opts.cwd, CODE_AGENTS_SOURCE_DIR),
+    dir: path.resolve(opts.cwd, sourceDir),
     // `.ts` only: the build entry glob is `<dir>/*/agent.ts`, so an `agent.tsx`
     // would load in dev but never be emitted for a prod bundle.
     extensions: [".ts"],
@@ -50,6 +54,30 @@ export function resolveCodeAgentsDir(opts: {
     if (opts.exists(candidate.dir)) return candidate;
   }
   return source;
+}
+
+/**
+ * Imports a code module by its `file://` URL. Returns `null` when the runtime
+ * has no TypeScript loader for it (plain `node` on a `.ts`); any other failure
+ * throws `Failed to import <label> '<file>': ...`.
+ */
+export async function importCodeModule(
+  file: string,
+  label: string,
+): Promise<Record<string, unknown> | null> {
+  try {
+    return (await import(pathToFileURL(file).href)) as Record<string, unknown>;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ERR_UNKNOWN_FILE_EXTENSION") {
+      return null;
+    }
+    throw new Error(
+      `Failed to import ${label} '${file}': ${
+        err instanceof Error ? err.message : String(err)
+      }`,
+      { cause: err instanceof Error ? err : undefined },
+    );
+  }
 }
 
 /**
@@ -137,25 +165,8 @@ export async function loadCodeAgentsFromDir(
       );
       if (!entryFile) return null;
 
-      let mod: Record<string, unknown>;
-      try {
-        mod = (await import(pathToFileURL(entryFile).href)) as Record<
-          string,
-          unknown
-        >;
-      } catch (err) {
-        if (
-          (err as NodeJS.ErrnoException).code === "ERR_UNKNOWN_FILE_EXTENSION"
-        ) {
-          return NO_LOADER;
-        }
-        throw new Error(
-          `Failed to import code agent '${entryFile}': ${
-            err instanceof Error ? err.message : String(err)
-          }`,
-          { cause: err instanceof Error ? err : undefined },
-        );
-      }
+      const mod = await importCodeModule(entryFile, "code agent");
+      if (!mod) return NO_LOADER;
 
       const agent = pickAgentExport(mod, entryFile);
       if (!agent) {

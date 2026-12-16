@@ -90,6 +90,39 @@ describe("appkitServerConfig", () => {
       ]);
     });
 
+    it("fails the build when server/mcp/tools can't be read, instead of dropping the tools", () => {
+      mk("server/mcp/tools"); // a file where the folder should be: ENOTDIR
+      expect(() => appkitServerConfig({}, { cwd: tmp })).toThrow(/ENOTDIR/);
+      fs.rmSync(path.join(tmp, "server/mcp/tools"));
+      mk("server/mcp/tools/visible.ts");
+      // A permission check needs a non-root user; root reads the folder anyway.
+      if (process.getuid?.() === 0) return;
+      fs.chmodSync(path.join(tmp, "server/mcp/tools"), 0o000);
+      try {
+        expect(() => appkitServerConfig({}, { cwd: tmp })).toThrow(/EACCES/);
+      } finally {
+        fs.chmodSync(path.join(tmp, "server/mcp/tools"), 0o755);
+      }
+    });
+
+    it("adds each regular server/mcp/tools .ts file, skipping symlinks and declarations", () => {
+      mk("server/mcp/mcp.md");
+      mk("server/mcp/tools/whoami.d.ts");
+      mk("elsewhere/linked.ts");
+      fs.symlinkSync(
+        path.join(tmp, "elsewhere/linked.ts"),
+        path.join(tmp, "server/mcp/tools/linked.ts"),
+      );
+      expect(appkitServerConfig({}, { cwd: tmp }).entry).toEqual([
+        "server/server.ts",
+      ]);
+      mk("server/mcp/tools/whoami.ts");
+      expect(appkitServerConfig({}, { cwd: tmp }).entry).toEqual([
+        "server/server.ts",
+        "server/mcp/tools/whoami.ts",
+      ]);
+    });
+
     it("includes the generated database registry as an entry without a server import", () => {
       mk("server/database/routes.gen.ts");
       const config = appkitServerConfig(

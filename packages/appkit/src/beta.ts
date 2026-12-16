@@ -99,6 +99,8 @@ export {
   /** @deprecated Import from "@databricks/appkit" instead. */
   type ToolConfig,
   /** @deprecated Import from "@databricks/appkit" instead. */
+  type ToolContext,
+  /** @deprecated Import from "@databricks/appkit" instead. */
   type ToolEntry,
   /** @deprecated Import from "@databricks/appkit" instead. */
   type ToolRegistry,
@@ -210,5 +212,5 @@ export {
   type PolicyDenial,
 } from "./plugins/database/operations";
 
-// Hidden from the app template until it has an MCP template; `mcp()` needs a config.
+// Hidden from the template until a release ships it, so exported here, not by the generated barrel.
 export { mcp, type McpPluginConfig } from "./plugins/mcp";

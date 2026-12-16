@@ -1,6 +1,19 @@
-import { describe, expect, test } from "vitest";
+import { EventEmitter } from "node:events";
+
+import { describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 
+import { snapshotCallerContext } from "../../../context/caller-context";
+import {
+  runInCallerContext,
+  runOutsideCallerScope,
+} from "../../../context/execution-context";
+import { createRequestScope } from "../../../context/request-scope";
+import {
+  createMockRequest,
+  mockServiceContext,
+} from "../../../testing/fixtures";
+import type { WorkspaceClient } from "../../../workspace-client";
 import { formatZodError, tool } from "../tools/tool";
 
 describe("tool()", () => {
@@ -142,6 +155,93 @@ describe("tool()", () => {
     expect(typeof result).toBe("string");
     expect(result).toContain("Invalid arguments for tool");
     expect(result).toContain("city");
+  });
+
+  test("execute receives a ctx whose client is read lazily", async () => {
+    const t = tool({
+      description: "inspects ctx",
+      schema: z.object({}),
+      execute: (_args, ctx) => typeof ctx,
+    });
+    // Outside AppKit there is no service context; not reading `client` must not throw.
+    expect(await t.execute({})).toBe("object");
+    const reads = tool({
+      description: "reads ctx.client",
+      schema: z.object({}),
+      execute: (_args, ctx) => ctx.client,
+    });
+    await expect(reads.execute({})).rejects.toThrow();
+  });
+
+  test("ctx.client keeps the caller of the call, even when read in another caller's scope", async () => {
+    const caller = (name: string) =>
+      snapshotCallerContext({
+        client: { name } as unknown as WorkspaceClient,
+        principal: { type: "user", userId: name },
+        tokenFingerprint: name,
+        workspaceId: Promise.resolve("ws"),
+      });
+    const emitter = new EventEmitter();
+    const t = tool({
+      description: "reads ctx.client in a callback",
+      schema: z.object({}),
+      execute: (_args, ctx) =>
+        new Promise((resolve) =>
+          emitter.once("free", () =>
+            resolve((ctx.client as unknown as { name: string }).name),
+          ),
+        ),
+    });
+    const pending = runInCallerContext(caller("alice"), () => t.execute({}));
+    runInCallerContext(caller("bob"), () => emitter.emit("free"));
+    expect(await pending).toBe("alice");
+  });
+
+  test('a runAs "user" tool never gets the App\'s client without a caller', async () => {
+    const t = tool({
+      name: "whoami",
+      description: "reads ctx.client",
+      schema: z.object({}),
+      runAs: "user",
+      execute: (_args, ctx) => (ctx.client as unknown as { name: string }).name,
+    });
+    await expect(t.execute({})).rejects.toThrow(
+      'Tool "whoami" declares runAs: "user", but no caller is in scope',
+    );
+    const alice = snapshotCallerContext({
+      client: { name: "alice" } as unknown as WorkspaceClient,
+      principal: { type: "user", userId: "alice" },
+      tokenFingerprint: "alice",
+      workspaceId: Promise.resolve("ws"),
+    });
+    expect(await runInCallerContext(alice, () => t.execute({}))).toBe("alice");
+    // Development without a forwarded token runs as the App on purpose, with or
+    // without an OpenTelemetry context manager (none is registered here).
+    const services = mockServiceContext({
+      serviceDatabricksClient: { name: "app" },
+      userDatabricksClient: { name: "user" },
+    });
+    vi.stubEnv("NODE_ENV", "development");
+    try {
+      const scope = createRequestScope(createMockRequest({}));
+      expect(await scope.run(() => t.execute({}))).toBe("app");
+      // Development alone isn't enough: a call outside any request scope still fails closed.
+      await expect(t.execute({})).rejects.toThrow(
+        'declares runAs: "user", but no caller is in scope',
+      );
+      // Nor is the fallback inherited: a nested request that carries a token gets its caller,
+      // and leaving that caller's scope there fails closed instead of reaching the App.
+      await scope.run(async () => {
+        const nested = createRequestScope(createMockRequest({ obo: true }));
+        expect(await nested.run(() => t.execute({}))).toBe("user");
+        await expect(
+          nested.run(() => runOutsideCallerScope(() => t.execute({}))),
+        ).rejects.toThrow('declares runAs: "user", but no caller is in scope');
+      });
+    } finally {
+      vi.unstubAllEnvs();
+      services.restore();
+    }
   });
 });
 

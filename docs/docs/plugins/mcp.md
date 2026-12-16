@@ -19,7 +19,115 @@ Calls made directly to `/mcp` skip Unity Gateway's governance until blocking
 direct calls exists. Restrict access to the App accordingly.
 :::
 
-## Setup
+## Discover from `server/mcp/`
+
+`mcp()` with no `tools` loads its server from `server/mcp/`, the way
+`agents()` finds `server/agents/`:
+
+```
+server/mcp/
+  mcp.md            # frontmatter + instructions
+  tools/
+    whoami.ts       # served as "whoami"
+```
+
+```ts
+import {
+  analytics,
+  createApp,
+  files,
+  genie,
+  lakebase,
+  server,
+} from "@databricks/appkit";
+import { mcp } from "@databricks/appkit/beta";
+
+await createApp({
+  plugins: [
+    server(),
+    analytics(),
+    files({ volumes: { uploads: {} } }),
+    lakebase(),
+    genie({ spaces: { sales: "space-id" } }),
+    mcp(),
+  ],
+});
+```
+
+```md
+---
+name: sales
+allowedOrigins: [https://portal.example.com]
+tools:
+  - plugin:genie                                 # read tools only
+  - plugin:files: [uploads.read, uploads.upload] # named tools, writes allowed
+  - plugin:lakebase: { prefix: db., runAs: app }
+queries: [top_customers, my_orders]
+---
+
+Answer questions about sales. Use `query.top_customers` for rankings.
+```
+
+| Frontmatter | Description |
+|---|---|
+| `name` | Server name in `serverInfo`. Required here or in `mcp({ name })`. |
+| `description` | Server description in `serverInfo`. Defaults to the app's name (`DATABRICKS_APP_NAME`). |
+| `allowedOrigins` | Cross-origin browser origins to accept. |
+| `tools` | Plugin toolkits, in the agents syntax: `plugin:<name>`, `plugin:<name>: [tool, ...]` (sugar for `only`), or `plugin:<name>: { only, except, prefix, rename, runAs }`. Only `plugin:` entries are allowed. |
+| `queries` | Named analytics queries to serve, as `plugins.analytics.queries({ only })`. Requires the analytics plugin. |
+
+The markdown body becomes the `instructions` returned by `initialize`. An
+empty body sends none.
+
+Each file in `tools/` default-exports a `tool()` and is served under its file
+name. A file is served because it exists; plugin tools and queries are served
+only when `mcp.md` lists them. Nothing is served by default: with no
+`server/mcp/` folder and no `mcp({ tools })`, `/mcp` is not mounted and a
+warning is logged. A name served twice (including two tools renamed to the same
+name), a file that does not default-export a `tool()`, or an invalid field or
+toolkit option (for example `only` that is not a list of names) fails startup.
+
+```ts
+// server/mcp/tools/whoami.ts
+import { tool } from "@databricks/appkit";
+import { z } from "zod";
+
+export default tool({
+  description: "Returns the Databricks user the caller is signed in as.",
+  schema: z.object({}),
+  runAs: "user", // the default; declared, it never falls back to the App
+  annotations: { effect: "read" },
+  scopes: ["iam.current-user:read"],
+  execute: (_args, ctx) => ctx.client.currentUser.me({}),
+});
+```
+
+`execute(args, ctx)` gets `ctx.client`, the `WorkspaceClient` of the identity
+the tool runs as: the caller by default, the App with `runAs: "app"`. Use it
+for Databricks calls instead of `getCallerContext()`.
+
+In development (`NODE_ENV=development`, as in the `dev` scripts' `tsx watch`),
+the `.ts` sources in `server/mcp/tools/` are served directly, so edits and new
+files need no build. In production, compile the tool files: the
+`@databricks/appkit/tsdown` preset adds each regular `.ts` file in
+`server/mcp/tools/` as an entry. A custom tsdown config must list the files the
+same way rather than use a glob, which would follow a symlink that development
+skips. Compiled `dist/mcp/tools` or `build/mcp/tools` (`.js`, `.mjs`) wins over
+the `.ts` sources, and a `.ts` file that the runtime cannot import fails
+startup. `mcp.md` is always read from source. Declaration files (`.d.ts`) and
+symlinks are not tools and are skipped. Deploy `server/mcp/` with the build: a
+compiled tool is served only while its `.ts` source in `server/mcp/tools/`
+exists as a regular file, so stale output of a deleted tool, or of a symlink a
+glob build followed, is not served, and neither is a source `.ts` with no
+compiled copy. Each skipped tool is logged with a warning. Tool files load
+once; restart to pick up changes.
+
+## Configure in code
+
+Pass `tools(plugins)` to define the server in code. This turns discovery off:
+`server/mcp/` is not read (an existing `mcp.md` logs a warning), so set `name`,
+`description` and `allowedOrigins` in code. Without `tools`, these code values
+override the matching `mcp.md` fields.
 
 `databricks apps init` does not offer this plugin yet. Add it to your server
 entry yourself:
@@ -91,9 +199,13 @@ runs as the caller. `runAs` does not apply to it.
 
 `runAs: "user"` is the default and uses the caller's forwarded token.
 `runAs: "app"` executes as the App's service principal. Set it on `tool()` or
-on `toolkit()`; the caller cannot choose it. Any other value fails startup. App-run tools are logged with a
+on `toolkit()` (or a `tools:` entry in `mcp.md`); the caller cannot choose it.
+Any other value fails startup. App-run tools are logged with a
 warning. `runAs` and `scopes` are honoured by `mcp()` only: agents sharing
-these tools continue to use their own identity.
+these tools continue to use their own identity, except that a tool declaring
+`runAs: "user"` throws when it reads `ctx.client` with no caller in scope
+instead of getting the App's client. Only a development request without a
+forwarded token still runs it as the App.
 
 For user-run developer tools, supply `scopes: ["sql", ...]`. User-run toolkit
 scopes come from the plugin manifest and its required and configured optional

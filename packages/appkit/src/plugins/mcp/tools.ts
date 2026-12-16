@@ -12,9 +12,9 @@ import {
 } from "../../context/execution-context";
 import { createRequestScope } from "../../context/request-scope";
 import { getPluginResourceTypes } from "../../context/resource-capabilities";
+import { keepEveryToolkitTool } from "../../core/agent/build-toolkit";
 import { createPluginsProxy } from "../../core/agent/plugins-map";
 import { getRequiredScopes } from "../../core/agent/scope-error";
-import { applyToolkitOptions } from "../../core/agent/toolkit-options";
 import { resolveToolkitFromProvider } from "../../core/agent/toolkit-resolver";
 import { isFunctionTool } from "../../core/agent/tools/function-tool";
 import { captureToolInputError } from "../../core/agent/tools/tool-input-error";
@@ -216,34 +216,41 @@ export function resolveTools(
       toolkit: (options = {}) => {
         const { runAs, ...rest } = options;
         const identity = toolkitIdentity(name, runAs);
-        const resolved = resolveToolkitFromProvider(name, provider, rest);
-        // A tool that isn't read-only needs its local name in `only`, even if a custom toolkit() ignored `only`.
+        // A tool that isn't read-only needs its local name in a real list in `only`, even if a custom
+        // toolkit() ignored `only`; `only: null` or a string must not publish write tools.
         const served = (localName: string, annotations?: ToolAnnotations) =>
-          isReadOnly(annotations) || (rest.only?.includes(localName) ?? false);
-        // A record built as {} drops a "__proto__" key (it sets the prototype); refuse a served one instead.
-        const own = Object.hasOwn(resolved, "__proto__")
-          ? resolved.__proto__
-          : undefined;
-        const proto =
-          own && served(own.localName, own.annotations ?? own.def.annotations)
-            ? own.localName
-            : provider
-                .getAgentTools()
-                .find(
-                  (def) =>
-                    applyToolkitOptions(def.name, name, rest) === "__proto__" &&
-                    served(def.name, def.annotations),
-                )?.name;
-        if (proto !== undefined)
+          isReadOnly(annotations) ||
+          (Array.isArray(rest.only) && rest.only.includes(localName));
+        // Build once with the requested options, keeping every tool, and judge only the entries the
+        // provider returns: a shared name or a "__proto__" name matters only between served tools.
+        const { result: resolved, keyOf } = keepEveryToolkitTool(() =>
+          resolveToolkitFromProvider(name, provider, rest),
+        );
+        // A record built as {} turns a "__proto__" key into its prototype; refuse a served tool named so.
+        const refuseProto = (localName: string) => {
           throw new Error(
-            `MCP toolkit "${name}": tool "${proto}" would be named "__proto__", which can't be served; give it another name with toolkit({ rename })`,
+            `MCP toolkit "${name}": tool "${localName}" would be named "__proto__", which can't be served; give it another name with toolkit({ rename })`,
           );
+        };
+        // A custom toolkit() that assigned record["__proto__"] = entry left no own key for the loop below.
+        const lost = Object.getPrototypeOf(resolved);
+        if (
+          isToolkitEntry(lost) &&
+          served(lost.localName, lost.annotations ?? lost.def.annotations)
+        )
+          refuseProto(lost.localName);
         const entries: Record<string, ServedEntry> = {};
-        for (const [key, entry] of Object.entries(resolved)) {
+        for (const [recordKey, entry] of Object.entries(resolved)) {
           if (
             !served(entry.localName, entry.annotations ?? entry.def.annotations)
           )
             continue;
+          const key = keyOf(recordKey, entry);
+          if (key === "__proto__") refuseProto(entry.localName);
+          if (Object.hasOwn(entries, key))
+            throw new Error(
+              `MCP toolkit "${name}": tools "${entries[key].localName}" and "${entry.localName}" both map to "${key}"; give them different names with toolkit({ rename })`,
+            );
           // Copy: a provider may return a cached record, and identity belongs to this call.
           entries[key] = { ...entry, [identityKey]: identity };
         }
