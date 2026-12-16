@@ -1,5 +1,5 @@
 import type { ToolProvider } from "shared";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 
 import { buildToolkitEntries, keepEveryToolkitTool } from "../build-toolkit";
@@ -66,27 +66,31 @@ describe("buildToolkitEntries", () => {
     expect(Object.keys(entries).sort()).toEqual(["analytics.history", "sql"]);
   });
 
-  test("rejects two tools renamed to the same key instead of dropping one", () => {
-    expect(() =>
-      buildToolkitEntries("analytics", registry, {
-        rename: { query: "run", history: "run" },
-      }),
-    ).toThrow(
-      'Toolkit "analytics": tools "query" and "history" both map to "run".',
+  test("outside mcp, two tools renamed to the same key: the last one wins with a warning", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const entries = buildToolkitEntries("analytics", registry, {
+      rename: { query: "run", history: "run" },
+    });
+    expect(Object.keys(entries)).toEqual(["run"]);
+    expect(entries["run"].localName).toBe("history");
+    expect(warn.mock.calls.flat().join(" ")).toContain(
+      'tools "query" and "history" both map to "run"',
     );
-    expect(() =>
-      resolveToolkitFromProvider(
-        "third",
-        {
-          getAgentTools: () => [
-            { name: "a", description: "a", parameters: {} },
-            { name: "b", description: "b", parameters: {} },
-          ],
-          executeAgentTool: async () => "",
-        } as unknown as ToolProvider,
-        { rename: { a: "b" }, prefix: "" },
-      ),
-    ).toThrow('tools "a" and "b" both map to "b"');
+
+    // Same behaviour for the provider fallback path.
+    const resolved = resolveToolkitFromProvider(
+      "third",
+      {
+        getAgentTools: () => [
+          { name: "a", description: "a", parameters: {} },
+          { name: "b", description: "b", parameters: {} },
+        ],
+        executeAgentTool: async () => "",
+      } as unknown as ToolProvider,
+      { rename: { a: "b" }, prefix: "" },
+    );
+    expect(Object.keys(resolved)).toEqual(["b"]);
+    expect(resolved["b"].localName).toBe("b");
   });
 
   test("keepEveryToolkitTool keeps clashing tools and maps each back to its exact key", () => {
@@ -118,24 +122,27 @@ describe("buildToolkitEntries", () => {
     ).toEqual(["__proto__", "analytics.history"]);
   });
 
-  test("rejects a rename to __proto__ instead of dropping the tools", () => {
-    expect(() =>
-      buildToolkitEntries("analytics", registry, {
-        rename: { query: "__proto__", history: "__proto__" },
-      }),
-    ).toThrow('Toolkit "analytics": tool "query" can\'t be named "__proto__".');
-    expect(() =>
-      resolveToolkitFromProvider(
-        "third",
-        {
-          getAgentTools: () => [
-            { name: "a", description: "a", parameters: {} },
-          ],
-          executeAgentTool: async () => "",
-        } as unknown as ToolProvider,
-        { rename: { a: "__proto__" } },
-      ),
-    ).toThrow('tool "a" can\'t be named "__proto__"');
+  test("outside mcp, a rename to __proto__ skips the tool with a warning and leaves the prototype alone", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const entries = buildToolkitEntries("analytics", registry, {
+      rename: { query: "__proto__" },
+    });
+    expect(Object.keys(entries)).toEqual(["analytics.history"]);
+    expect(Object.getPrototypeOf(entries)).toBe(Object.prototype);
+    expect(warn.mock.calls.flat().join(" ")).toContain(
+      'tool "query" can\'t be named "__proto__"',
+    );
+
+    // Same behaviour for the provider fallback path.
+    const resolved = resolveToolkitFromProvider(
+      "third",
+      {
+        getAgentTools: () => [{ name: "a", description: "a", parameters: {} }],
+        executeAgentTool: async () => "",
+      } as unknown as ToolProvider,
+      { rename: { a: "__proto__" } },
+    );
+    expect(Object.keys(resolved)).toEqual([]);
   });
 
   test("exposes the original plugin+local name so dispatch can route", () => {
