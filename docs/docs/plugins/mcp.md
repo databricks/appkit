@@ -130,10 +130,12 @@ Pass `tools(plugins)` to define the server in code. This turns discovery off:
 `description` and `allowedOrigins` in code. Without `tools`, these code values
 override the matching `mcp.md` fields.
 
-Scaffold an app with this plugin by adding `mcp` to the features:
+Scaffold an app with this plugin by adding `mcp` to the features. Give the
+SQL warehouse auth mode `both`, so the app gets the `sql` user API scope the
+caller tool needs (the default service-principal mode does not):
 
 ```bash
-databricks apps init --features mcp,analytics
+databricks apps init --features mcp,analytics --set analytics.sql-warehouse.id=<warehouse-id> --set analytics.sql-warehouse.authMode=both
 ```
 
 Or add it to your server entry yourself:

@@ -153,6 +153,39 @@ describe('mcp server', () => {
     } finally {
       await app.close();
     }
+
+    // A statement still PENDING after the wait is polled to its end.
+    const pendingApp = await createTestApp({
+      plugins: [analytics(), mcp(mcpConfig)],
+      nodeEnv: 'production',
+      env: { DATABRICKS_WAREHOUSE_ID: 'test-warehouse' },
+      responses: {
+        'statementExecution.executeStatement': () => ({
+          status: { state: 'PENDING' },
+          statementId: 'stmt-1',
+        }),
+        'statementExecution.getStatementResult': {
+          status: { state: 'SUCCEEDED' },
+          manifest: { schema: { columns: [{ name: 'current_user()', type: 'STRING' }] } },
+          result: { dataArray: [['caller@example.com']] },
+        },
+      },
+    });
+    try {
+      const polled = await rpc(
+        pendingApp,
+        'tools/call',
+        { name: 'caller_identity', arguments: {} },
+        { obo: true },
+      );
+      expect(polled.result?.isError).toBeUndefined();
+      const polledUser = z
+        .object({ user: z.string() })
+        .parse(JSON.parse(polled.result?.content?.[0]?.text ?? '{}'));
+      expect(polledUser).toEqual({ user: 'caller@example.com' });
+    } finally {
+      await pendingApp.close();
+    }
   });
 {{- end}}
 });

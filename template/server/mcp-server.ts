@@ -33,7 +33,7 @@ const caller_identity = tool({
   annotations: { effect: 'read' },
   execute: async (_args, ctx) => {
     const warehouseId = await getWarehouseId();
-    const response = await ctx.client.statementExecution.executeStatement({
+    let response = await ctx.client.statementExecution.executeStatement({
       warehouseId,
       statement: 'SELECT current_user()',
       waitTimeout: '30s',
@@ -41,9 +41,29 @@ const caller_identity = tool({
       format: 'JSON_ARRAY',
       rowLimit: BigInt(1),
     });
-    const user = response.result?.dataArray?.[0]?.[0];
-    if (response.status?.state !== 'SUCCEEDED' || typeof user !== 'string') {
+    // A statement still PENDING/RUNNING after waitTimeout keeps going: poll
+    // it to its end (1s doubling to 5s, 60s deadline), then cancel it.
+    const statementId = response.statementId;
+    const deadline = Date.now() + 60_000;
+    let delay = 1000;
+    while (
+      statementId &&
+      (response.status?.state === 'PENDING' || response.status?.state === 'RUNNING')
+    ) {
+      if (Date.now() > deadline) {
+        await ctx.client.statementExecution.cancelStatement({ statementId });
+        throw new Error('The warehouse query did not finish in time.');
+      }
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      delay = Math.min(delay * 2, 5000);
+      response = await ctx.client.statementExecution.getStatementResult({ statementId });
+    }
+    if (response.status?.state !== 'SUCCEEDED') {
       throw new Error(`The warehouse query ended in state ${response.status?.state ?? 'unknown'}.`);
+    }
+    const user = response.result?.dataArray?.[0]?.[0];
+    if (typeof user !== 'string') {
+      throw new Error('The warehouse query returned no current_user() value.');
     }
     return { user };
   },
@@ -52,7 +72,8 @@ const caller_identity = tool({
 
 export const mcpConfig: McpPluginConfig = {
   name: '{{.projectName}}',
-  description: '{{.appDescription}}',
+  // `js` escapes the description for a JS string; it may contain quotes.
+  description: '{{js .appDescription}}',
   tools({{if .plugins.analytics}}plugins{{end}}) {
     return {
       app_identity,

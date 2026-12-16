@@ -55,6 +55,7 @@ async function listTools(): Promise<ServedToolList> {
       params: {},
     }),
   });
+  if (!response.ok) throw new Error(`/mcp responded ${response.status}`);
   const raw = await response.text();
   const data = raw.startsWith('event:')
     ? (raw.split('\n').find((line) => line.startsWith('data: ')) ?? '').slice(6)
@@ -62,7 +63,9 @@ async function listTools(): Promise<ServedToolList> {
   const body = ToolsListResponse.safeParse(JSON.parse(data));
   if (!body.success) throw new Error('Unexpected /mcp response');
   if (body.data.error) throw new Error(body.data.error.message);
-  return body.data.result?.tools ?? [];
+  // A proxy or non-MCP JSON body (e.g. a 503 with {}) is not a tool list.
+  if (!body.data.result) throw new Error('Unexpected /mcp response');
+  return body.data.result.tools ?? [];
 }
 
 function Code({ children }: { children: string }) {

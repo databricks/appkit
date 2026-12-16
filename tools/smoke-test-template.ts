@@ -107,6 +107,8 @@ selectSmokePackageManager(SCRATCH_DIR, packageManager);
 const placeholders = {
   "{{.projectName}}": "smoke-test-app",
   "{{.appDescription}}": "Smoke test app",
+  // js-escaped for a JS string literal (template/server/mcp-server.ts)
+  "{{js .appDescription}}": "Smoke test app",
   '{{or .packageManager "pnpm"}}': packageManager,
 };
 
