@@ -47,6 +47,7 @@ export function resolveToolkitFromProvider(
     if (key === null) continue;
 
     const slot = placeToolkitKey(out, pluginName, tool.name, key);
+    if (slot === null) continue;
     out[slot] = markStandIn(
       {
         __toolkitRef: true,
