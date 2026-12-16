@@ -126,15 +126,15 @@ describe("permission-denied DESCRIBE", () => {
 
     await expect(run()).resolves.toBeUndefined();
     expect(fs.readFileSync(outFile, "utf-8")).toBe(committed);
-    expect(
-      vi.mocked(console.warn).mock.calls.some((call) => {
-        const warning = call.map(String).join(" ");
-        return (
-          warning.includes("AppKit typegen: using committed types") &&
-          warning.includes(grant)
-        );
-      }),
-    ).toBe(true);
+    const warning = vi
+      .mocked(console.warn)
+      .mock.calls.map((call) => call.map(String).join(" "))
+      .find((message) =>
+        message.includes("AppKit typegen: using committed types"),
+      );
+    expect(warning).toContain(grant);
+    expect(warning).toContain("lacks a Unity Catalog grant");
+    expect(warning).not.toContain("please check warehouse status");
   });
 
   it("throws a fatal error with the missing grant when no types are committed", async () => {

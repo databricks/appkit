@@ -68,7 +68,7 @@ dotenv.config();
 const logger = createLogger("type-generator");
 
 function determineWarningMessage(
-  cause: "auth" | "unreachable" | "unavailable",
+  cause: "auth" | "unreachable" | "unavailable" | "denied",
   warehouseId: string,
   detail?: string,
   keptFiles: string[] = [],
@@ -80,7 +80,10 @@ function determineWarningMessage(
         ? "warehouse unreachable"
         : "warehouse unavailable";
   // Use a stable prefix for greppability and CI log matching.
-  const base = `AppKit typegen: using committed types — warehouse ${warehouseId} ${causeLabel}; please check warehouse status and retry`;
+  const base =
+    cause === "denied"
+      ? `AppKit typegen: using committed types — warehouse ${warehouseId} denied DESCRIBE: the build identity lacks a Unity Catalog grant; grant it or regenerate the types as a user with access`
+      : `AppKit typegen: using committed types — warehouse ${warehouseId} ${causeLabel}; please check warehouse status and retry`;
   if (!detail) return base;
   const kept =
     keptFiles.length > 0 ? `; kept existing ${keptFiles.join(", ")}` : "";
@@ -556,7 +559,11 @@ export async function generateFromEntryPoint(options: {
     if (missingCommittedTypes.length === 0) {
       // Committed types present: emit loud warning and exit 0.
       const warningMessage = determineWarningMessage(
-        environmentalCause ?? "unavailable",
+        !environmentalDetail &&
+          permissionErrors.length > 0 &&
+          (environmentalCause ?? "auth") === "auth"
+          ? "denied"
+          : (environmentalCause ?? "unavailable"),
         warehouseId,
         environmentalDetail ??
           (permissionErrors.length > 0

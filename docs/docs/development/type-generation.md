@@ -124,7 +124,7 @@ A **two-bucket failure taxonomy** determines whether the build crashes or falls 
 
 A `.sql` query whose DESCRIBE is rejected with `INSUFFICIENT_PERMISSIONS` or `PERMISSION_DENIED` (for example, when the service principal lacks SELECT on a table an `.obo.sql` query reads) is treated the same way. An object the identity cannot see at all is reported as `TABLE_OR_VIEW_NOT_FOUND`, which still fails the build. Metric views are not covered: a metric-view DESCRIBE rejected this way still fails the build.
 
-The loud warning is a single greppable stderr line naming the coarse cause (auth blocked / warehouse unreachable / warehouse unavailable) and the warehouse ID, so CI logs surface that the build fell back to committed types.
+The loud warning is a single greppable stderr line naming the coarse cause (missing grant / auth blocked / warehouse unreachable / warehouse unavailable) and the warehouse ID, so CI logs surface that the build fell back to committed types.
 
 For a Metric Views app, `metric-views.d.ts` must already exist before an environmental failure can fall back successfully — `analytics.d.ts` alone cannot satisfy the gate.
 
