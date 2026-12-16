@@ -95,6 +95,16 @@ const APP_TEMPLATES: AppTemplate[] = [
       "Node.js app with AI/BI Genie for natural language data queries",
   },
   {
+    name: "appkit-mcp-server",
+    features: ["mcp", "analytics"],
+    set: {
+      "analytics.sql-warehouse.id": "placeholder",
+      "analytics.sql-warehouse.authMode": "both",
+    },
+    description:
+      "Node.js app serving its tools as an MCP server on /mcp, for Unity Gateway and MCP clients",
+  },
+  {
     name: "appkit-files",
     features: ["files"],
     set: {

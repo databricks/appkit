@@ -111,23 +111,34 @@ const placeholders = {
 };
 
 const keepPluginBlocks = values["all-plugins"];
+// The body of a conditional with no further conditional inside. Matching
+// innermost first (and repeating until nothing changes) renders nested
+// conditionals of any depth, which the real Go template engine also handles.
+const INNERMOST_BODY = "((?:(?!{{-?\\s*if)[\\s\\S])*?)";
 const GO_CONDITIONALS: Record<
   string,
   { pattern: RegExp; render: (block: string, ...groups: string[]) => string }
 > = {
   ifOrAppEnvOrPlugin: {
-    pattern:
-      /{{-?\s*if\s+or((?:\s+\.(?:appEnv|plugins\.[a-zA-Z0-9_-]+))+)\s*-?\s*}}([\s\S]*?){{-?\s*end\s*-?\s*}}/g,
+    pattern: new RegExp(
+      `{{-?\\s*if\\s+or((?:\\s+\\.(?:appEnv|plugins\\.[a-zA-Z0-9_-]+))+)\\s*-?\\s*}}${INNERMOST_BODY}{{-?\\s*end\\s*-?\\s*}}`,
+      "g",
+    ),
     render: (_block, terms, body) =>
       keepPluginBlocks && terms.includes(".plugins.") ? body : "",
   },
   ifAppEnv: {
-    pattern: /{{-?\s*if\s+\.appEnv\s*}}[\s\S]*?{{-?\s*end\s*}}/g,
+    pattern: new RegExp(
+      `{{-?\\s*if\\s+\\.appEnv\\s*}}${INNERMOST_BODY}{{-?\\s*end\\s*-?\\s*}}`,
+      "g",
+    ),
     render: () => "",
   },
   ifPlugin: {
-    pattern:
-      /{{-?\s*if\s+\.plugins\.[a-zA-Z0-9_-]+\s*-?\s*}}([\s\S]*?){{-?\s*end\s*-?\s*}}/g,
+    pattern: new RegExp(
+      `{{-?\\s*if\\s+\\.plugins\\.[a-zA-Z0-9_-]+\\s*-?\\s*}}${INNERMOST_BODY}{{-?\\s*end\\s*-?\\s*}}`,
+      "g",
+    ),
     render: (_block, body) => (keepPluginBlocks ? body : ""),
   },
 };
@@ -177,11 +188,18 @@ function processAllFiles(dir: string): void {
         }
       }
 
-      for (const { pattern, render } of Object.values(GO_CONDITIONALS)) {
-        const rendered = content.replace(pattern, render);
-        if (rendered !== content) {
-          content = rendered;
-          modified = true;
+      // Repeat until nothing changes: a kept block's body can hold further
+      // conditionals, and removing an inner one exposes its outer block.
+      let settled = false;
+      while (!settled) {
+        settled = true;
+        for (const { pattern, render } of Object.values(GO_CONDITIONALS)) {
+          const rendered = content.replace(pattern, render);
+          if (rendered !== content) {
+            content = rendered;
+            modified = true;
+            settled = false;
+          }
         }
       }
 
@@ -205,10 +223,13 @@ if (existsSync(serverTsPath)) {
   const beta = names.filter((name) => plugins[name]?.stability === "beta");
   const stable = names.filter((name) => !beta.includes(name));
   // Apps set the AI Search index columns after scaffolding, as the plugin's setup steps say.
+  // The MCP server needs its config; a bare mcp() discovers server/mcp/, which the template has none of.
   const register = (name: string) =>
     name === "aiSearch"
       ? "aiSearch({ indexes: { default: { columns: ['id'] } } })"
-      : `${name}()`;
+      : name === "mcp"
+        ? "mcp(mcpConfig)"
+        : `${name}()`;
   const imports = [
     `import { ${["createApp", ...stable].join(", ")} } from '@databricks/appkit';`,
     ...(beta.length
@@ -221,7 +242,9 @@ if (existsSync(serverTsPath)) {
       imports.join("\n"),
     )
     .replace(
-      /{{- range \$name, \$_ := \.plugins}}\s*{{\$name}}\(\),\s*{{- end}}/,
+      // The loop's body holds one nested `{{if eq $name "mcp"}}`, so its own
+      // `{{- end}}` comes first; the pair of `{{- end}}`s closes the range.
+      /{{- range \$name, \$_ := \.plugins}}[\s\S]*?{{- end}}\s*{{- end}}/,
       names.map((name) => `    ${register(name)},`).join("\n"),
     );
   writeFileSync(serverTsPath, source);
@@ -252,6 +275,7 @@ const tmplRenames = [
   [".env.tmpl", ".env"],
   [".env.example.tmpl", ".env.example"],
   ["databricks.yml.tmpl", "databricks.yml"],
+  ["server/mcp-server.test.ts.tmpl", "server/mcp-server.test.ts"],
 ];
 
 for (const [src, dst] of tmplRenames) {

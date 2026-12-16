@@ -52,6 +52,9 @@ import { AiSearchPage } from './pages/ai-search/AiSearchPage';
 {{- if .plugins.jobs}}
 import { JobsPage } from './pages/jobs/JobsPage';
 {{- end}}
+{{- if .plugins.mcp}}
+import { McpPage } from './pages/mcp/McpPage';
+{{- end}}
 
 const navLinkClass = ({ isActive }: { isActive: boolean }) =>
   `px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
@@ -113,6 +116,11 @@ function NavLinks({ className, linkClass, onClick }: { className?: string; linkC
 {{- if .plugins.jobs}}
       <NavLink to="/jobs" className={linkClass} onClick={onClick}>
         Jobs
+      </NavLink>
+{{- end}}
+{{- if .plugins.mcp}}
+      <NavLink to="/mcp-server" className={linkClass} onClick={onClick}>
+        MCP Server
       </NavLink>
 {{- end}}
     </nav>
@@ -185,6 +193,9 @@ const router = createBrowserRouter([
 {{- end}}
 {{- if .plugins.jobs}}
       { path: '/jobs', element: <JobsPage /> },
+{{- end}}
+{{- if .plugins.mcp}}
+      { path: '/mcp-server', element: <McpPage /> },
 {{- end}}
       { path: '*', element: <NotFoundPage /> },
     ],

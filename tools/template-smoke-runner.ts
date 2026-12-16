@@ -390,7 +390,10 @@ export function checkAllPluginsTemplate(
         "oxlint findings in the scaffold with every plugin",
       );
       run(pm, ["run", "lint:ast-grep"]);
-      console.log(`${pm}: every plugin's code typechecks and lints`);
+      // The scaffold's own tests, including the MCP server's, run against the
+      // PR's SDK — the only CI place that exercises them this way.
+      run(pm, ["run", "test"]);
+      console.log(`${pm}: every plugin's code typechecks, lints, and tests`);
     },
     !localSdk,
   );

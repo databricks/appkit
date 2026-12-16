@@ -1,0 +1,159 @@
+{{if .plugins.mcp -}}
+import { mcp } from '@databricks/appkit/beta';
+import { createTestApp } from '@databricks/appkit/testing';
+import { describe, expect, test } from 'vitest';
+import { z } from 'zod';
+{{- if .plugins.analytics}}
+import { analytics } from '@databricks/appkit';
+{{- end}}
+import { mcpConfig } from './mcp-server';
+
+const headers = {
+  accept: 'application/json, text/event-stream',
+  'mcp-protocol-version': '2025-03-26',
+};
+
+const RpcResponse = z.object({
+  result: z
+    .object({
+      serverInfo: z.object({ name: z.string() }).optional(),
+      tools: z.array(z.object({ name: z.string() })).optional(),
+      isError: z.boolean().optional(),
+      content: z.array(z.object({ text: z.string().optional() })).optional(),
+    })
+    .optional(),
+  error: z.object({ message: z.string() }).optional(),
+});
+
+/** A JSON-RPC POST to /mcp; the reply may be plain JSON or an SSE event. */
+async function rpc(
+  app: { post: (path: string, options: object) => Promise<Response> },
+  method: string,
+  params: object = {},
+  extra: object = {},
+): Promise<z.output<typeof RpcResponse>> {
+  const response = await app.post('/mcp', {
+    ...extra,
+    headers,
+    body: { jsonrpc: '2.0', id: 1, method, params },
+  });
+  const raw = await response.text();
+  const data = raw.startsWith('event:')
+    ? (raw.split('\n').find((line) => line.startsWith('data: ')) ?? '').slice(6)
+    : raw;
+  return RpcResponse.parse(JSON.parse(data));
+}
+
+const initialize = {
+  protocolVersion: '2025-03-26',
+  capabilities: {},
+  clientInfo: { name: 'test', version: '1' },
+};
+
+// One mock answers the App and the caller alike, so these tests prove the
+// identity rule: without a caller, a user tool refuses; an App tool ignores
+// the caller. They cannot tell which WorkspaceClient ran the tool.
+const mockStatement = (args: { statement?: string }) => {
+  const currentUser = args.statement === 'SELECT current_user()';
+  return {
+    status: { state: 'SUCCEEDED' },
+    manifest: {
+      schema: {
+        columns: [{ name: currentUser ? 'current_user()' : 'value', type: 'STRING' }],
+      },
+    },
+    result: { dataArray: [currentUser ? ['caller@example.com'] : ['hello world']] },
+  };
+};
+
+describe('mcp server', () => {
+  test('serves the template tools at /mcp', async () => {
+    const app = await createTestApp({
+      plugins: [
+{{- if .plugins.analytics}}
+        analytics(),
+{{- end}}
+        mcp(mcpConfig),
+      ],
+      nodeEnv: 'production',
+      env: { DATABRICKS_WAREHOUSE_ID: 'test-warehouse' },
+      responses: { 'statementExecution.executeStatement': mockStatement },
+    });
+    try {
+      const boot = await rpc(app, 'initialize', initialize);
+      expect(boot.result?.serverInfo?.name).toBe('{{.projectName}}');
+
+      const expected = [
+        'app_identity',
+{{- if .plugins.analytics}}
+        'caller_identity',
+        'query.hello_world',
+{{- end}}
+      ];
+      const list = await rpc(app, 'tools/list');
+      expect(list.result?.tools?.map((tool) => tool.name)).toEqual(expected);
+
+      // The App tool serves the App service principal, with or without a caller.
+      for (const extra of [{}, { obo: true }]) {
+        const call = await rpc(app, 'tools/call', { name: 'app_identity', arguments: {} }, extra);
+        expect(call.result?.isError).toBeUndefined();
+        const identity = z
+          .object({ id: z.string(), userName: z.string() })
+          .parse(JSON.parse(call.result?.content?.[0]?.text ?? '{}'));
+        expect(identity).toMatchObject({ id: 'test-service-user', userName: 'test-service-user' });
+      }
+{{- if .plugins.analytics}}
+
+      // The named query runs as the App, with and without a caller.
+      for (const extra of [{}, { obo: true }]) {
+        const call = await rpc(
+          app,
+          'tools/call',
+          { name: 'query.hello_world', arguments: { message: 'hello world' } },
+          extra,
+        );
+        expect(call.result?.isError).toBeUndefined();
+        const rows = z
+          .object({ rows: z.array(z.object({ value: z.string() })) })
+          .parse(JSON.parse(call.result?.content?.[0]?.text ?? '{}'));
+        expect(rows.rows[0]).toEqual({ value: 'hello world' });
+      }
+{{- end}}
+    } finally {
+      await app.close();
+    }
+  });
+{{- if .plugins.analytics}}
+
+  test('a caller tool refuses to run without a caller', async () => {
+    const app = await createTestApp({
+      plugins: [analytics(), mcp(mcpConfig)],
+      nodeEnv: 'production',
+      env: { DATABRICKS_WAREHOUSE_ID: 'test-warehouse' },
+      responses: { 'statementExecution.executeStatement': mockStatement },
+    });
+    try {
+      // With a caller (obo), the tool runs.
+      const withCaller = await rpc(
+        app,
+        'tools/call',
+        { name: 'caller_identity', arguments: {} },
+        { obo: true },
+      );
+      expect(withCaller.result?.isError).toBeUndefined();
+      const user = z
+        .object({ user: z.string() })
+        .parse(JSON.parse(withCaller.result?.content?.[0]?.text ?? '{}'));
+      expect(user).toEqual({ user: 'caller@example.com' });
+
+      // Without one, the request is refused: no caller, no tool run.
+      const withoutCaller = await rpc(app, 'tools/call', { name: 'caller_identity', arguments: {} });
+      expect(withoutCaller.result?.isError).toBe(true);
+      expect(withoutCaller.result?.content?.[0]?.text).toContain('requires a user token');
+    } finally {
+      await app.close();
+    }
+  });
+{{- end}}
+});
+{{- end}}

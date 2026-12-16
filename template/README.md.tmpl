@@ -18,6 +18,9 @@ A Databricks App powered by [AppKit](https://developers.databricks.com/docs/appk
 {{- if .plugins.design}}
 - **Design** -- Dev-only design pages: `/design` renders `client/src/design/index.tsx`, `/design/<name>` renders `client/src/design/pages/<name>.tsx`, and `/design/__stream/<name>` shows a draft page while it's being written (404 in production)
 {{- end}}
+{{- if .plugins.mcp}}
+- **MCP Server** -- Serves the app's tools over MCP at `/mcp`, for Unity Gateway and MCP clients
+{{- end}}
 - **Server** -- Express HTTP server with static file serving and Vite dev mode
 
 ## Prerequisites
@@ -252,6 +255,95 @@ npx appkit db verify --deployed -t prod
 {{- end}}
 
 > **Restarting a stopped app:** apps stop after a period of inactivity. To start one again without redeploying, run `databricks apps start <APP_NAME>`.
+{{- if .plugins.mcp}}
+
+## MCP Server
+
+The app serves its tools over MCP at `/mcp`. The tools and the server name live
+in `server/mcp-server.ts`: `app_identity` runs as the app's service principal;
+a tool without `runAs: "app"` runs as the calling user instead, with its
+`scopes`. Add more with
+[`tool()`](https://developers.databricks.com/docs/appkit/v0/plugins/mcp) in
+`server/mcp-server.ts`.
+
+Which tools are served depends on the plugins: `caller_identity` and the named
+query `query.hello_world` come with the analytics plugin and its SQL warehouse;
+without analytics, only `app_identity` is served.
+
+### Test locally
+
+Start the app in dev mode, then call it with any MCP client or plain JSON-RPC:
+
+```bash
+{{or .packageManager "pnpm"}} run dev
+
+curl -s http://localhost:8000/mcp -H 'content-type: application/json' \
+  -H 'accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"curl","version":"1"}}}'
+curl -s http://localhost:8000/mcp -H 'content-type: application/json' \
+  -H 'accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
+curl -s http://localhost:8000/mcp -H 'content-type: application/json' \
+  -H 'accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"app_identity","arguments":{}}}'
+```
+
+Or point Claude Code at the local server:
+
+```bash
+claude mcp add --transport http {{.projectName}}-local http://localhost:8000/mcp
+```
+
+> **Warning:** a local request without a token runs with your own credentials
+> (the dev fallback), so the tools run as you, not as the deployed app's
+> service principal.
+
+The MCP tests run with the app's own test suite:
+
+```bash
+{{or .packageManager "pnpm"}} test
+```
+
+### Deploy
+
+Deploy as the
+[Deployment with Databricks Asset Bundles](#deployment-with-databricks-asset-bundles)
+section describes.
+
+### Register with Unity Gateway
+
+Register the deployed app as a Unity Catalog MCP Service (needs `CAN_MANAGE` on
+the app, and to create the service, rights on the schema: ownership or
+`CREATE_SERVICE` plus `USE_SCHEMA`, and `USE_CATALOG` on the catalog):
+
+```bash
+npx @databricks/appkit mcp register <catalog.schema.name> --grant <group>
+```
+
+The command prints the Unity Gateway URL to give MCP clients. `--grant` gives
+`EXECUTE` on the service and `CAN_USE` on the app; it does **not** give the
+callers `USE CATALOG` and `USE SCHEMA` on the service's catalog and schema, so
+grant those separately.
+
+Connect Claude Code to the registered service:
+
+```bash
+claude mcp add --transport http <name> https://<workspace-host>/ai-gateway/mcp-services/<catalog.schema.name>
+```
+
+### Scopes
+
+{{if .plugins.analytics}}`caller_identity` calls the SQL warehouse on behalf of the calling user, so
+it needs `sql` in the app's `user_api_scopes`. Giving the warehouse resource
+auth mode `both` (`--set analytics.sql-warehouse.authMode=both`, as the
+`appkit-mcp-server` template does) puts it there; otherwise add it to the
+`user_api_scopes` block in `databricks.yml`. A deployed app missing the scopes
+of one of its tools logs a warning at startup (the check runs only deployed,
+where `DATABRICKS_APP_NAME` is set; local runs don't check).{{end}}
+
+> **Note:** calls made directly to `/mcp` bypass Unity Gateway's governance.
+> Restrict access to the app accordingly.
+{{- end}}
 
 ## Project Structure
 
