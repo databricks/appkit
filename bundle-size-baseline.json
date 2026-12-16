@@ -3,7 +3,7 @@
     {
       "name": "@databricks/appkit",
       "tarball": {
-        "packed": 1595149,
+        "packed": 1595155,
         "unpacked": 5527972
       },
       "dist": {
@@ -292,25 +292,25 @@
     {
       "name": "@databricks/appkit-ui",
       "tarball": {
-        "packed": 527120,
-        "unpacked": 1984756
+        "packed": 526875,
+        "unpacked": 1984639
       },
       "dist": {
         "total": {
-          "raw": 1980781,
-          "gzip": 663122
+          "raw": 1980566,
+          "gzip": 662823
         },
         "js": {
-          "raw": 572737,
-          "gzip": 192108
+          "raw": 572612,
+          "gzip": 191948
         },
         "types": {
           "raw": 287901,
           "gzip": 104755
         },
         "maps": {
-          "raw": 1103745,
-          "gzip": 363003
+          "raw": 1103655,
+          "gzip": 362864
         },
         "css": {
           "raw": 16398,
@@ -371,17 +371,17 @@
         },
         {
           "id": "./react",
-          "gzip": 70137,
+          "gzip": 70107,
           "composition": {
-            "initialGzip": 488220,
+            "initialGzip": 566209,
             "lazyGzip": 49772,
-            "totalGzip": 537992,
-            "own": 233283,
-            "nodeModules": 1473182,
+            "totalGzip": 615981,
+            "own": 233337,
+            "nodeModules": 1755195,
             "chunks": [
               {
                 "label": "index.js",
-                "gzip": 486070,
+                "gzip": 564059,
                 "kind": "initial"
               },
               {
