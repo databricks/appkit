@@ -137,6 +137,24 @@ describe("permission-denied DESCRIBE", () => {
     expect(warning).not.toContain("please check warehouse status");
   });
 
+  it("reports permission-denied queries as DENIED, not OFFLINE", async () => {
+    writeCommitted();
+    mocks.executeStatement.mockResolvedValue(failed(selectDenied));
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+
+    await expect(run()).resolves.toBeUndefined();
+    const ansi = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
+    const lines = logSpy.mock.calls.map((call) =>
+      call.map(String).join(" ").replace(ansi, ""),
+    );
+    expect(lines).toEqual(
+      expect.arrayContaining([expect.stringMatching(/DENIED\s+orders/)]),
+    );
+    expect(lines.join("\n")).not.toContain("OFFLINE");
+    expect(lines.join("\n")).toContain("1 denied");
+    expect(lines.join("\n")).not.toContain("1 degraded");
+  });
+
   it("throws a fatal error with the missing grant when no types are committed", async () => {
     mocks.executeStatement.mockResolvedValue(failed(selectDenied));
     const error = await run().then(

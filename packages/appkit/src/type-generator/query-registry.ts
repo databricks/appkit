@@ -566,8 +566,9 @@ export async function generateQueriesFromDescribe(
     status: "HIT" | "MISS";
     // Absent for clean hits/misses. "syntax" = bad SQL on a reachable warehouse;
     // "connectivity" = environmental failure; "empty" = described but no columns;
-    // "fatal" = non-SQL setup/request failure surfaced after .d.ts emission.
-    kind?: "syntax" | "connectivity" | "empty" | "fatal";
+    // "fatal" = non-SQL setup/request failure surfaced after .d.ts emission;
+    // "denied" = DESCRIBE refused for a missing grant.
+    kind?: "syntax" | "connectivity" | "denied" | "empty" | "fatal";
     error?: { code?: string; message: string };
   }> = [];
 
@@ -963,7 +964,7 @@ export async function generateQueriesFromDescribe(
               logEntries.push({
                 queryName,
                 status: "MISS",
-                kind: "connectivity",
+                kind: "denied",
                 error: res.error,
               });
             } else if (res.status === "empty") {
@@ -1091,6 +1092,9 @@ export async function generateQueriesFromDescribe(
         case "connectivity":
           tag = pc.bold(pc.yellow("OFFLINE"));
           break;
+        case "denied":
+          tag = pc.bold(pc.yellow("DENIED "));
+          break;
         case "empty":
           tag = pc.dim("EMPTY  ");
           break;
@@ -1104,8 +1108,8 @@ export async function generateQueriesFromDescribe(
               : `cache ${pc.bold(pc.yellow("MISS "))}`;
       }
       const rawName = entry.queryName.padEnd(maxNameLen);
-      // Only genuine SQL errors are struck through. Connectivity/empty kept a
-      // usable type (reused or unknown), so they read as degraded, not broken.
+      // Only genuine SQL errors are struck through. Connectivity/denied/empty kept
+      // a usable type (reused or unknown), so they read as degraded, not broken.
       const name =
         entry.kind === "syntax" || entry.kind === "fatal"
           ? pc.dim(pc.strikethrough(rawName))
@@ -1122,6 +1126,7 @@ export async function generateQueriesFromDescribe(
     const offlineCount = logEntries.filter(
       (e) => e.kind === "connectivity",
     ).length;
+    const deniedCount = logEntries.filter((e) => e.kind === "denied").length;
     const emptyCount = logEntries.filter((e) => e.kind === "empty").length;
     const fatalCount = logEntries.filter((e) => e.kind === "fatal").length;
     console.log(`  ${separator}`);
@@ -1131,6 +1136,7 @@ export async function generateQueriesFromDescribe(
         `${syntaxCount} SQL ${syntaxCount === 1 ? "error" : "errors"}`,
       );
     if (offlineCount > 0) parts.push(`${offlineCount} degraded`);
+    if (deniedCount > 0) parts.push(`${deniedCount} denied`);
     if (emptyCount > 0) parts.push(`${emptyCount} empty`);
     if (fatalCount > 0)
       parts.push(
