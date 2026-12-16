@@ -106,23 +106,28 @@ export default tool({
 the tool runs as: the caller by default, the App with `runAs: "app"`. Use it
 for Databricks calls instead of `getCallerContext()`.
 
-In production, compile the tool files: the `@databricks/appkit/tsdown` preset
-adds each regular `.ts` file in `server/mcp/tools/` as an entry. A custom
-tsdown config must list the files the same way rather than use a glob, which
-would follow a symlink that development skips. Compiled `dist/mcp/tools` or
-`build/mcp/tools` (`.js`, `.mjs`) wins over the `.ts` sources, and a `.ts` file
-that the runtime cannot import fails startup. `mcp.md` is always read from
-source. Declaration files (`.d.ts`) and symlinks are not tools and are skipped.
-Deploy `server/mcp/` with the build: a compiled tool is served only while its
-`.ts` source in `server/mcp/tools/` exists as a regular file, so stale output of
-a deleted tool, or of a symlink a glob build followed, is not served. Tool files load once; restart to
-pick up changes.
+In development (`NODE_ENV=development`, as in the `dev` scripts' `tsx watch`),
+the `.ts` sources in `server/mcp/tools/` are served directly, so edits and new
+files need no build. In production, compile the tool files: the
+`@databricks/appkit/tsdown` preset adds each regular `.ts` file in
+`server/mcp/tools/` as an entry. A custom tsdown config must list the files the
+same way rather than use a glob, which would follow a symlink that development
+skips. Compiled `dist/mcp/tools` or `build/mcp/tools` (`.js`, `.mjs`) wins over
+the `.ts` sources, and a `.ts` file that the runtime cannot import fails
+startup. `mcp.md` is always read from source. Declaration files (`.d.ts`) and
+symlinks are not tools and are skipped. Deploy `server/mcp/` with the build: a
+compiled tool is served only while its `.ts` source in `server/mcp/tools/`
+exists as a regular file, so stale output of a deleted tool, or of a symlink a
+glob build followed, is not served, and neither is a source `.ts` with no
+compiled copy. Each skipped tool is logged with a warning. Tool files load
+once; restart to pick up changes.
 
 ## Configure in code
 
 Pass `tools(plugins)` to define the server in code. This turns discovery off:
-`server/mcp/` is not read. Without `tools`, `name`, `description` and
-`allowedOrigins` set in code override the matching `mcp.md` fields.
+`server/mcp/` is not read (an existing `mcp.md` logs a warning), so set `name`,
+`description` and `allowedOrigins` in code. Without `tools`, these code values
+override the matching `mcp.md` fields.
 
 `databricks apps init` does not offer this plugin yet. Add it to your server
 entry yourself:

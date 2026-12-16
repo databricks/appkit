@@ -57,8 +57,9 @@ const isStrings = (v: unknown) => Array.isArray(v) && v.every(isString);
 
 /**
  * Loads `<cwd>/server/mcp/`: `mcp.md` (frontmatter, body as instructions) and
- * one `tool()` per file in `tools/`, named after the file. Compiled
- * `dist/mcp/tools` / `build/mcp/tools` wins over the `.ts` sources.
+ * one `tool()` per file in `tools/`, named after the file. In development
+ * (`NODE_ENV=development`) the `.ts` sources are served; in production,
+ * compiled `dist/mcp/tools` / `build/mcp/tools` wins over the `.ts` sources.
  * Returns `undefined` when the folder is absent.
  */
 export async function loadMcpDir(
@@ -191,11 +192,16 @@ function checkToolkitOptions(opts: object | undefined, owner: string): void {
 }
 
 async function loadToolFiles(cwd: string): Promise<[string, AgentTool][]> {
-  const { dir, extensions } = resolveCodeAgentsDir({
-    cwd,
-    exists,
-    sourceDir: TOOLS_DIR,
-  });
+  const sourceDir = path.resolve(cwd, TOOLS_DIR);
+  // Development runs under a TS loader (the `dev` scripts use `tsx watch`):
+  // serve the .ts sources so edits and added tools are picked up without a
+  // build. Production keeps compiled-first so the plain-node bundle never
+  // import()s a .ts.
+  const devSources =
+    process.env.NODE_ENV === "development" && exists(sourceDir);
+  const { dir, extensions } = devSources
+    ? { dir: sourceDir, extensions: [".ts"] }
+    : resolveCodeAgentsDir({ cwd, exists, sourceDir: TOOLS_DIR });
   let names: string[];
   try {
     // Regular files only: symlinks and subfolders are skipped, as for agents.
@@ -213,7 +219,6 @@ async function loadToolFiles(cwd: string): Promise<[string, AgentTool][]> {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw err;
   }
-  const sourceDir = path.resolve(cwd, TOOLS_DIR);
   // server/mcp/ ships with the build (mcp.md is read from it), so serve what development would:
   // a compiled tool whose source is gone (stale output) or a symlink (a glob build follows it) is not.
   const checkSource = dir !== sourceDir;
@@ -224,18 +229,54 @@ async function loadToolFiles(cwd: string): Promise<[string, AgentTool][]> {
     if (
       checkSource &&
       !(await isRegularFile(path.join(sourceDir, `${stem}.ts`)))
-    )
+    ) {
+      logger.warn(
+        `Skipping MCP tool '${file}': its source '${TOOLS_DIR}/${stem}.ts' is missing or not a regular file ` +
+          `(stale build output, or a symlinked source).`,
+      );
       continue;
+    }
     const mod = await importCodeModule(file, "MCP tool");
     // Agents only warn here; a tool that silently goes missing is worse.
     if (!mod)
       throw new Error(
         `Cannot import MCP tool '${file}' under this runtime (no TypeScript loader). ` +
-          `A production build must compile ${TOOLS_DIR}/ to JS: add '${TOOLS_DIR}/*.ts' to the tsdown entries.`,
+          (devSources
+            ? `Run the server in development with a TypeScript loader (the \`dev\` scripts use tsx), or build ${TOOLS_DIR}/ to JS.`
+            : `A production build must compile ${TOOLS_DIR}/ to JS: add '${TOOLS_DIR}/*.ts' to the tsdown entries.`),
       );
     if (!isFunctionTool(mod.default))
       throw new Error(`MCP tool file '${file}' must default-export a tool().`);
     tools.push([stem, mod.default]);
+  }
+  if (checkSource) {
+    // A source tool with no compiled copy is invisible in production; name it
+    // rather than let a stale build silently decide the served set.
+    let sources: string[];
+    try {
+      sources = (await fs.readdir(sourceDir, { withFileTypes: true }))
+        .filter(
+          (e) =>
+            e.isFile() &&
+            /\.ts$/.test(e.name) &&
+            !/\.d\.[cm]?[jt]s$/.test(e.name),
+        )
+        .map((e) => e.name)
+        .sort();
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") return tools;
+      throw err;
+    }
+    const compiled = new Set(
+      names.map((n) => path.basename(n, path.extname(n))),
+    );
+    for (const name of sources) {
+      if (!compiled.has(path.basename(name, ".ts")))
+        logger.warn(
+          `MCP tool '${TOOLS_DIR}/${name}' has no compiled copy in ${dir}, so it is not served. ` +
+            `Add '${TOOLS_DIR}/*.ts' to the tsdown entries and rebuild.`,
+        );
+    }
   }
   return tools;
 }

@@ -14,6 +14,7 @@ beforeEach(() => {
 afterEach(() => {
   fs.rmSync(cwd, { recursive: true, force: true });
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 function write(rel: string, content: string) {
@@ -175,16 +176,51 @@ describe("loadMcpDir", () => {
     expect(await served()).toEqual(["whoami"]);
   });
 
-  it("skips compiled output whose source was deleted, also with no tools/ folder left", async () => {
+  it("skips compiled output whose source was deleted, also with no tools/ folder left, with a warning", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     write("server/mcp/tools/whoami.ts", toolFile("source"));
     write("dist/mcp/tools/whoami.js", toolFile("dist"));
     write("dist/mcp/tools/removed.js", toolFile("stale"));
     const served = async () =>
       Object.keys((await loadMcpDir(cwd))?.tools({} as Plugins) ?? {});
     expect(await served()).toEqual(["whoami"]);
+    expect(warn.mock.calls.flat().join("\n")).toContain(
+      "dist/mcp/tools/removed.js",
+    );
     // server/mcp/ still ships (mcp.md is read from it), so leftover output isn't served.
     fs.rmSync(path.join(cwd, "server/mcp/tools"), { recursive: true });
     expect(await served()).toEqual([]);
+  });
+
+  it("in development serves the .ts sources even when compiled output exists", async () => {
+    vi.stubEnv("NODE_ENV", "development");
+    write("server/mcp/tools/whoami.ts", toolFile("source"));
+    write("server/mcp/tools/added.ts", toolFile("added"));
+    write("dist/mcp/tools/whoami.js", toolFile("dist"));
+    const run = async () => {
+      const tools = (await loadMcpDir(cwd))?.tools({} as Plugins) ?? {};
+      return Object.fromEntries(
+        Object.entries(tools).map(([key, value]) => [
+          key,
+          (value as { description: string }).description,
+        ]),
+      );
+    };
+    // New source with no compiled copy is picked up too.
+    expect(await run()).toEqual({ whoami: "source", added: "added" });
+  });
+
+  it("in production warns about a source tool with no compiled copy", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    write("server/mcp/tools/whoami.ts", toolFile("source"));
+    write("server/mcp/tools/added.ts", toolFile("added"));
+    write("dist/mcp/tools/whoami.js", toolFile("dist"));
+    const served = async () =>
+      Object.keys((await loadMcpDir(cwd))?.tools({} as Plugins) ?? {});
+    expect(await served()).toEqual(["whoami"]);
+    const warned = warn.mock.calls.flat().join("\n");
+    expect(warned).toContain("server/mcp/tools/added.ts");
+    expect(warned).toContain("no compiled copy");
   });
 
   it("prefers dist/ then build/ over source", async () => {
