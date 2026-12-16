@@ -68,7 +68,7 @@ dotenv.config();
 const logger = createLogger("type-generator");
 
 function determineWarningMessage(
-  cause: "auth" | "unreachable" | "unavailable",
+  cause: "auth" | "unreachable" | "unavailable" | "denied",
   warehouseId: string,
   detail?: string,
   keptFiles: string[] = [],
@@ -80,7 +80,10 @@ function determineWarningMessage(
         ? "warehouse unreachable"
         : "warehouse unavailable";
   // Use a stable prefix for greppability and CI log matching.
-  const base = `AppKit typegen: using committed types — warehouse ${warehouseId} ${causeLabel}; please check warehouse status and retry`;
+  const base =
+    cause === "denied"
+      ? `AppKit typegen: using committed types — warehouse ${warehouseId} denied DESCRIBE: the build identity lacks a Unity Catalog grant; grant it or regenerate the types as a user with access`
+      : `AppKit typegen: using committed types — warehouse ${warehouseId} ${causeLabel}; please check warehouse status and retry`;
   if (!detail) return base;
   const kept =
     keptFiles.length > 0 ? `; kept existing ${keptFiles.join(", ")}` : "";
@@ -413,6 +416,7 @@ export async function generateFromEntryPoint(options: {
   let syntaxErrors: QuerySyntaxError[] = [];
   // Deterministic fatal errors only (404/400).
   let fatalErrors: QueryFatalError[] = [];
+  let permissionErrors: QueryFatalError[] = [];
   let queryHadEnvironmentalFailure = false;
   let metricsHadEnvironmentalFailure = false;
   // Track the coarse cause of the environmental failure for the warning message.
@@ -430,6 +434,7 @@ export async function generateFromEntryPoint(options: {
     queryRegistry = result.schemas;
     syntaxErrors = result.syntaxErrors ?? [];
     fatalErrors = result.fatalErrors ?? [];
+    permissionErrors = result.permissionErrors ?? [];
     queryHadEnvironmentalFailure = result.hadEnvironmentalFailure ?? false;
     environmentalCause =
       environmentalCause ?? result.environmentalCause ?? undefined;
@@ -554,13 +559,40 @@ export async function generateFromEntryPoint(options: {
     if (missingCommittedTypes.length === 0) {
       // Committed types present: emit loud warning and exit 0.
       const warningMessage = determineWarningMessage(
-        environmentalCause ?? "unavailable",
+        !environmentalDetail &&
+          permissionErrors.length > 0 &&
+          (environmentalCause ?? "auth") === "auth"
+          ? "denied"
+          : (environmentalCause ?? "unavailable"),
         warehouseId,
-        environmentalDetail,
+        environmentalDetail ??
+          (permissionErrors.length > 0
+            ? permissionErrors
+                .map(({ name, message }) => `${name}: ${message}`)
+                .join("; ")
+            : undefined),
         skippedFiles,
       );
       logger.warn(warningMessage);
     } else {
+      if (
+        queryHadEnvironmentalFailure &&
+        !existsSync(outFile) &&
+        permissionErrors.length > 0
+      ) {
+        const count = permissionErrors.length;
+        throw new TypegenFatalError(permissionErrors, warehouseId, {
+          summary: [
+            `The build identity lacks a Unity Catalog grant needed to describe ${count} ${plural(count, "query", "queries")} on warehouse ${pc.bold(warehouseId)}, and there are no committed types to use instead.`,
+            `Not written: ${skippedFiles.join(", ")}.`,
+          ],
+          causes: [
+            "the build runs as the app's service principal, which lacks SELECT, USE SCHEMA or USE CATALOG on a table a query reads (.obo.sql queries read as the viewer at runtime)",
+          ],
+          nextStep:
+            "Grant the build identity the privilege named above, or run 'npx @databricks/appkit generate-types --wait' as a user who can read those tables and commit the generated type files.",
+        });
+      }
       if (environmentalDetail) {
         throw warehouseUnavailableError(
           warehouseId,

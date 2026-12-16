@@ -16,6 +16,7 @@ import {
   classifyEnvironmentalCause,
   getErrorDiagnostic,
   isConnectivityError,
+  isPermissionDeniedStatement,
 } from "./errors";
 import { decidePreflight, type PreflightMode } from "./preflight";
 import { Spinner } from "./spinner";
@@ -227,8 +228,8 @@ function generateUnknownResultQuery(sql: string, queryName: string): string {
 }
 
 /**
- * Degrade gracefully when DESCRIBE can't produce a fresh schema (transient
- * connectivity outage, or a warehouse that's reachable but not ready). Reuse
+ * Degrade gracefully when DESCRIBE can't produce a fresh schema (permissions,
+ * connectivity, or a warehouse that's reachable but not ready). Reuse
  * the last-good cached type when the SQL hash is unchanged, otherwise emit
  * `unknown` from SQL alone. Never persists `result: unknown`.
  */
@@ -564,9 +565,10 @@ export async function generateQueriesFromDescribe(
     queryName: string;
     status: "HIT" | "MISS";
     // Absent for clean hits/misses. "syntax" = bad SQL on a reachable warehouse;
-    // "connectivity" = warehouse unreachable; "empty" = described but no columns;
-    // "fatal" = non-SQL setup/request failure surfaced after .d.ts emission.
-    kind?: "syntax" | "connectivity" | "empty" | "fatal";
+    // "connectivity" = environmental failure; "empty" = described but no columns;
+    // "fatal" = non-SQL setup/request failure surfaced after .d.ts emission;
+    // "denied" = DESCRIBE refused for a missing grant.
+    kind?: "syntax" | "connectivity" | "denied" | "empty" | "fatal";
     error?: { code?: string; message: string };
   }> = [];
 
@@ -633,6 +635,14 @@ export async function generateQueriesFromDescribe(
         error: { code?: string; message: string };
       }
     | {
+        // Reachable warehouse rejected DESCRIBE for a missing grant (the build
+        // identity is not the runtime viewer). Environmental; never cached.
+        status: "denied";
+        index: number;
+        schema: QuerySchema;
+        error: { code?: string; message: string };
+      }
+    | {
         // DESCRIBE succeeded but returned no columns — soft `unknown`. Not a
         // failure, not cached, retried next run.
         status: "empty";
@@ -655,6 +665,7 @@ export async function generateQueriesFromDescribe(
   // Deterministic fatal errors only (404/400). Environmental failures are
   // tracked separately below.
   const fatalErrors: QueryFatalError[] = [];
+  const permissionErrors: QueryFatalError[] = [];
   // Track whether an environmental failure occurred in blocking mode (for the
   // has-types gate in generateFromEntryPoint), plus its coarse cause so the
   // gate's warning can say why generation fell back to committed types.
@@ -848,10 +859,21 @@ export async function generateQueriesFromDescribe(
         );
 
         if (result.status.state === "FAILED") {
-          // The warehouse was reachable and ran DESCRIBE, but the statement
-          // failed — a genuine SQL error (bad table, syntax, incompatible type).
           const sqlError =
             result.status.error?.message || "Query execution failed";
+          // The warehouse ran DESCRIBE and the statement failed: a missing grant
+          // degrades like a 401/403; anything else is a genuine SQL error.
+          if (isPermissionDeniedStatement(result.status.error)) {
+            return {
+              status: "denied",
+              index,
+              schema: {
+                name: queryName,
+                ...degradedType(cache, queryName, sql, sqlHash),
+              },
+              error: parseError(sqlError),
+            };
+          }
           // The failure is surfaced once, formatted, by the aggregated
           // TypegenSyntaxError (and the summary table) — don't also log the raw
           // message here or every SQL error prints twice in dev.
@@ -927,6 +949,22 @@ export async function generateQueriesFromDescribe(
                 queryName,
                 status: "MISS",
                 kind: "syntax",
+                error: res.error,
+              });
+            } else if (res.status === "denied") {
+              if (mode === "blocking") {
+                hadEnvironmentalFailure = true;
+                environmentalCause = environmentalCause ?? "auth";
+              }
+              // One line: the warehouse message wraps after "Insufficient privileges:".
+              permissionErrors.push({
+                name: queryName,
+                message: res.error.message.replace(/\s+/g, " "),
+              });
+              logEntries.push({
+                queryName,
+                status: "MISS",
+                kind: "denied",
                 error: res.error,
               });
             } else if (res.status === "empty") {
@@ -1054,6 +1092,9 @@ export async function generateQueriesFromDescribe(
         case "connectivity":
           tag = pc.bold(pc.yellow("OFFLINE"));
           break;
+        case "denied":
+          tag = pc.bold(pc.yellow("DENIED "));
+          break;
         case "empty":
           tag = pc.dim("EMPTY  ");
           break;
@@ -1067,8 +1108,8 @@ export async function generateQueriesFromDescribe(
               : `cache ${pc.bold(pc.yellow("MISS "))}`;
       }
       const rawName = entry.queryName.padEnd(maxNameLen);
-      // Only genuine SQL errors are struck through. Connectivity/empty kept a
-      // usable type (reused or unknown), so they read as degraded, not broken.
+      // Only genuine SQL errors are struck through. Connectivity/denied/empty kept
+      // a usable type (reused or unknown), so they read as degraded, not broken.
       const name =
         entry.kind === "syntax" || entry.kind === "fatal"
           ? pc.dim(pc.strikethrough(rawName))
@@ -1085,6 +1126,7 @@ export async function generateQueriesFromDescribe(
     const offlineCount = logEntries.filter(
       (e) => e.kind === "connectivity",
     ).length;
+    const deniedCount = logEntries.filter((e) => e.kind === "denied").length;
     const emptyCount = logEntries.filter((e) => e.kind === "empty").length;
     const fatalCount = logEntries.filter((e) => e.kind === "fatal").length;
     console.log(`  ${separator}`);
@@ -1094,6 +1136,7 @@ export async function generateQueriesFromDescribe(
         `${syntaxCount} SQL ${syntaxCount === 1 ? "error" : "errors"}`,
       );
     if (offlineCount > 0) parts.push(`${offlineCount} degraded`);
+    if (deniedCount > 0) parts.push(`${deniedCount} denied`);
     if (emptyCount > 0) parts.push(`${emptyCount} empty`);
     if (fatalCount > 0)
       parts.push(
@@ -1112,6 +1155,7 @@ export async function generateQueriesFromDescribe(
     schemas,
     syntaxErrors,
     fatalErrors,
+    permissionErrors,
     hadEnvironmentalFailure,
     environmentalCause: hadEnvironmentalFailure
       ? environmentalCause

@@ -146,22 +146,27 @@ export interface QueryFatalError {
  * @property syntaxErrors - queries whose DESCRIBE failed against a reachable
  *   warehouse (genuine SQL errors). Connectivity failures are deliberately NOT
  *   included: they degrade silently (reuse last-known-good type or emit
- *   `unknown`) so a transient outage never fails a build.
+ *   `unknown`) so a transient outage never fails a build. Permission-denied
+ *   DESCRIBEs are not included either (see `permissionErrors`).
  * @property fatalErrors - deterministic non-SQL fatal describe request failures
  *   (404/400). These still produce `result: unknown` schemas so callers can write
  *   declarations before surfacing the error.
+ * @property permissionErrors - queries whose DESCRIBE the warehouse rejected for a
+ *   missing grant (`INSUFFICIENT_PERMISSIONS` / `PERMISSION_DENIED`). Environmental,
+ *   like a 401/403: the has-types gate reuses committed types or names the grant.
  * @property hadEnvironmentalFailure - `true` when an environmental failure occurred
  *   in blocking mode (auth, connectivity, timeouts, or other unrecognized failures).
  *   Used by {@link generateFromEntryPoint} to decide whether to apply the has-types
  *   gate. Always false in non-blocking mode.
  * @property environmentalCause - coarse cause label for the environmental failure,
- *   one of "auth" (401/403), "unreachable" (connectivity), or "unavailable" (other).
+ *   one of "auth" (401/403 or a denied grant), "unreachable" (connectivity), or "unavailable" (other).
  *   Only set when hadEnvironmentalFailure is true; used by the warning message.
  */
 export interface QueryGenerationResult {
   schemas: QuerySchema[];
   syntaxErrors: QuerySyntaxError[];
   fatalErrors: QueryFatalError[];
+  permissionErrors?: QueryFatalError[];
   hadEnvironmentalFailure?: boolean;
   environmentalCause?: "auth" | "unreachable" | "unavailable";
   /** Specific reason for the environmental failure (e.g. wait limit reached). */
