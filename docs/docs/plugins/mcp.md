@@ -383,6 +383,47 @@ AppKit dev server loads the same config, so in development a view is rebuilt
 when it or anything it imports changes. A view file added while the dev
 server runs needs a restart.
 
+### Reuse a view's UI in the app
+
+A view's default export reads `useToolResult()`, which only works inside the
+`McpViewProvider` the build wraps it in: rendered outside one, the hook
+throws. To show the same UI in the app, put it in a plain props component
+under `client/src/` and keep the view a thin wrapper that maps
+`useToolResult()` onto props. Host calls such as `callTool` stay in the view
+and reach the component as callbacks. An app page then feeds the same
+component from `useAnalyticsQuery` or a route.
+
+```tsx
+// client/src/components/zones-panel.tsx: plain props, no MCP imports
+export function ZonesPanel({ zones, error }: { zones: Zone[]; error?: string }) {
+  if (error) return <p role="alert">{error}</p>;
+  return <BarChart data={zones} xKey="zip" yKey="trips" />;
+}
+
+// client/mcp/views/zones.tsx: the view maps the tool result onto props
+export default function ZonesView() {
+  const { structuredContent, isError } = useToolResult<{ zones: Zone[] }>();
+  return (
+    <ZonesPanel
+      zones={structuredContent?.zones ?? []}
+      error={isError ? "The tool call failed." : undefined}
+    />
+  );
+}
+
+// client/src/routes/zones.route.tsx: the page feeds it from a query
+function ZonesRoute() {
+  const { data, error } = useAnalyticsQuery("top_zones", {});
+  const zones = (data ?? []).map((row) => ({ zip: row.zip, trips: row.trips }));
+  return <ZonesPanel zones={zones} error={error ?? undefined} />;
+}
+```
+
+The playground does this end to end: the panel
+(`apps/dev-playground/client/src/components/pickup-zones/pickup-zones-panel.tsx`),
+the `top_pickup_zones` view (`client/mcp/views/pickup-zones.tsx`) and the
+`/pickup-zones` page (`client/src/routes/pickup-zones.route.tsx`).
+
 ### Serving
 
 `mcp()` serves each view as the resource `ui://<server name>/<view>.html`,
@@ -416,18 +457,46 @@ The MCP Apps repository's
 renders views locally:
 
 1. Run the playground with `MCP_ALLOWED_ORIGINS=http://localhost:8080 pnpm dev`
-   in the AppKit repository. It serves
-   `/mcp` on `http://localhost:8000`. `top_pickup_zones` runs a SQL query, so
-   set `DATABRICKS_HOST` and `DATABRICKS_WAREHOUSE_ID` in
-   `apps/dev-playground/server/.env`.
+   in the AppKit repository. Copy
+   `apps/dev-playground/.env.dist` to `apps/dev-playground/.env`; it serves
+   `/mcp` on `http://localhost:8001` (`DATABRICKS_APP_PORT`). Set
+   `DATABRICKS_HOST` (the app signs in at startup), `APPKIT_DEV_OBO=false`,
+   `DATABRICKS_WAREHOUSE_ID` for `top_pickup_zones`, and
+   `DATABRICKS_VOLUME_PUBLIC_READ` (a `/Volumes/<catalog>/<schema>/<volume>`
+   path) for `files.public_read.list`. With `APPKIT_DEV_OBO=false` no request
+   is signed in as a user: tools that run as the user (`whoami`, `genie.*`,
+   `taxi.*`, `files.public_read.*`, `query.untagged_apps`) fall back to the
+   App's identity, which in local development is your own credentials. To
+   call them as a user, send `x-forwarded-access-token` and
+   `x-forwarded-user` with the request, as the Databricks Apps proxy does; a
+   browser host such as basic-host can't send them. The dev server listens on `0.0.0.0`, and with
+   dev OBO off it no longer refuses tokenless requests from other machines:
+   set `FLASK_RUN_HOST=127.0.0.1` so other machines can't call tools with
+   your credentials. That does not stop a web page in your own browser from
+   reaching `localhost` (for example through DNS rebinding), so run the dev
+   server only while you test.
+
+   The playground exercises the whole API surface:
+
+   | Example | Shows |
+   |---|---|
+   | `greet` | `schema` with required and optional described fields, `output` + `text`, the tiny `greeting` view |
+   | `counter` / `counter_increment` / `counter_reset` | one view shared by three tools; `visibility: "app"` write tools the view calls with `callTool`; write / destructive / idempotent annotations |
+   | `fail` | every error shape: `throw`, `bad_output`, `string`, and an invalid-arguments call, which the MCP server rejects against the input schema before `execute` runs; renders the `counter` view so its `isError` branch is visible |
+   | `top_pickup_zones` | a SQL tool with `runAs: "app"`, `output`/`text`, a chart-and-table view |
+   | `whoami` | the default `runAs: "user"`, `scopes`, a tool with no `output` |
+   | `server/mcp/mcp.md` | full frontmatter: bare, list and object `tools:` syntaxes, `queries`, `allowedOrigins` |
+   | `PLAYGROUND_MCP=code pnpm dev` | the same tools with the code form: `mcp({ name, description, tools })`, `toolkit()`, `queries()` |
+   | `http://localhost:8001/pickup-zones` | the `/pickup-zones` page: the same panel the `top_pickup_zones` view renders, fed from `useAnalyticsQuery` |
 2. Clone [ext-apps](https://github.com/modelcontextprotocol/ext-apps), run
    `npm install`, then in `examples/basic-host`:
 
    ```bash
-   SERVERS='["http://localhost:8000/mcp"]' npm start
+   SERVERS='["http://localhost:8001/mcp"]' npm start
    ```
 
-3. Open `http://localhost:8080`, select `top_pickup_zones` and call it.
+3. Open `http://localhost:8080`, select `greet` or `counter` (they need no
+   warehouse) — or `top_pickup_zones` — and call it.
 
 basic-host calls `/mcp` from the browser, so in development the playground reads
 its allowed origins from the comma-separated `MCP_ALLOWED_ORIGINS` variable.
@@ -436,8 +505,8 @@ production.
 
 #### Claude
 
-Claude cannot reach `localhost`, so trying a view in Claude means making your
-local App public.
+Claude cannot reach `localhost`, so trying a view in Claude needs an App it
+can reach over HTTPS.
 
 :::warning
 A tunnel exposes every route of the local App, not just `/mcp`. In local
@@ -447,14 +516,13 @@ call its tools. Tunnel only an App that serves the tools you are testing, keep
 the tunnel up only while you test, and do not share the URL.
 :::
 
-Prefer testing against a deployed App, or protect your tunnel hostname with
-authentication, for example [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/).
-
-The simplest option is a public quick tunnel, with the risks above. Expose the
-App over HTTPS, for example with Cloudflare's
-[`cloudflared`](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/)
-binary: `cloudflared tunnel --url http://localhost:8000`. Then add
-`https://<tunnel host>/mcp` as a custom connector. See
+Use a deployed App and add `https://<app host>/mcp` as a custom connector. If
+you must try a local App, expose it only through a tunnel that requires
+authentication, for example one protected by
+[Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/),
+and add `https://<tunnel host>/mcp`. Never use an open tunnel, such as a
+`cloudflared` quick tunnel: it serves the dev server's tools, with your
+credentials, to anyone who has the URL. See
 [Get started with custom connectors using remote MCP](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
 and [Add a connector that isn't in the directory](https://claude.com/docs/connectors/custom/add-unlisted).
 Stop the tunnel when you are done.

@@ -16,9 +16,11 @@ import {
 import { aiSearch, database, mcp } from "@databricks/appkit/beta";
 
 import { lakebaseExamples } from "./lakebase-examples-plugin";
+import { mcpCodeConfig } from "./mcp-code";
 import { mcpAllowedOrigins } from "./mcp-origins";
 import { reconnect } from "./reconnect-plugin";
 import { telemetryExamples } from "./telemetry-example-plugin";
+import { readInsideVolume } from "./volume-policies";
 
 function createMockClient() {
   const client = createWorkspaceClient({
@@ -59,6 +61,14 @@ const usersOnly: FilePolicy = (_action, _resource, user) => {
   return user.isServicePrincipal !== true;
 };
 
+// Cross-origin hosts may use developer credentials, so opt in only for local
+// testing, e.g. MCP_ALLOWED_ORIGINS=http://localhost:8080 for basic-host. Unset,
+// mcp.md's (or code mode's) allowedOrigins apply.
+const devMcpOrigins = mcpAllowedOrigins(
+  process.env.NODE_ENV,
+  process.env.MCP_ALLOWED_ORIGINS,
+);
+
 createApp({
   plugins: [
     server(),
@@ -84,8 +94,9 @@ createApp({
         files: { policy: files.policy.allowAll() },
         // baseline: everything allowed
         allow_all: { policy: files.policy.allowAll() },
-        // read-only: uploads/mkdir/delete return 403
-        public_read: { policy: files.policy.publicRead() },
+        // read-only: uploads/mkdir/delete return 403, and paths stay inside
+        // the volume (the MCP example lists it as files.public_read.list)
+        public_read: { policy: readInsideVolume },
         // locked: every action returns 403 (yes, even list)
         deny_all: { policy: files.policy.denyAll() },
         // SP can do everything, users can only read (docs example)
@@ -131,12 +142,11 @@ createApp({
         },
       },
     }),
-    // Cross-origin hosts may use developer credentials, so opt in only for local testing.
+    // Serves server/mcp/ (mcp.md and tools/*.ts) at POST /mcp, or with
+    // PLAYGROUND_MCP=code the same tools from the mcp({ tools }) form.
     mcp({
-      allowedOrigins: mcpAllowedOrigins(
-        process.env.NODE_ENV,
-        process.env.MCP_ALLOWED_ORIGINS,
-      ),
+      ...(process.env.PLAYGROUND_MCP === "code" && mcpCodeConfig),
+      ...(devMcpOrigins && { allowedOrigins: devMcpOrigins }),
     }),
   ],
   ...(process.env.APPKIT_E2E_TEST && { client: createMockClient() }),

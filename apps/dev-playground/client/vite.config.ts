@@ -8,6 +8,7 @@ import { defineConfig } from "vite";
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [
+    // Builds each view in client/mcp/views/<name>.tsx to dist/mcp/views/<name>.html.
     appKitMcpViewsPlugin(),
     react(),
     tanstackRouter({
