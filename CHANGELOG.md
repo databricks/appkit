@@ -274,6 +274,18 @@ All notable changes to this project will be documented in this file.
 
 # Changelog
 
+# Changelog
+
+## [0.114.0](https://github.com/databricks/appkit/compare/v0.113.1...v0.114.0) (2026-12-16)
+
+### appkit
+
+* **appkit:** add an MCP plugin that serves app tools at /mcp ([#757](https://github.com/databricks/appkit/issues/757)) ([97150af](https://github.com/databricks/appkit/commit/97150af34b629226fa2659ce2c57641d67c67734))
+* **appkit:** discover the MCP server from server/mcp/ ([#782](https://github.com/databricks/appkit/issues/782)) ([423383e](https://github.com/databricks/appkit/commit/423383e7a4235e1066b88737d825bf04d575de16))
+* **appkit:** expose named analytics queries as tools ([#756](https://github.com/databricks/appkit/issues/756)) ([98e25ab](https://github.com/databricks/appkit/commit/98e25ab2481f471146bb3627aa4c79a77b829484))
+* **appkit:** MCP Apps views and structured output for mcp() tools ([#787](https://github.com/databricks/appkit/issues/787)) ([4014918](https://github.com/databricks/appkit/commit/401491864a7123d42bb451889da7bd6f57e14ec5))
+
+
 ## [0.113.1](https://github.com/databricks/appkit/compare/v0.113.0...v0.113.1) (2026-12-16)
 
 ### appkit
