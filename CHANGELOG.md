@@ -272,6 +272,15 @@ All notable changes to this project will be documented in this file.
 
 # Changelog
 
+# Changelog
+
+## [0.113.1](https://github.com/databricks/appkit/compare/v0.113.0...v0.113.1) (2026-12-16)
+
+### appkit
+
+* **appkit:** typegen tolerates a permission-denied DESCRIBE ([#792](https://github.com/databricks/appkit/issues/792)) ([31515ca](https://github.com/databricks/appkit/commit/31515ca1fc0906fa3894a0fcaf3cec8f75e71969))
+
+
 ## [0.113.0](https://github.com/databricks/appkit/compare/v0.112.2...v0.113.0) (2026-12-15)
 
 ### shared
