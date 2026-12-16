@@ -23,6 +23,10 @@ export interface FunctionTool {
    * tool indexes.
    */
   annotations?: ToolAnnotations;
+  /** Honoured by mcp() only; agents use their own identity. */
+  runAs?: "user" | "app";
+  /** Honoured by mcp() only. */
+  scopes?: string[];
   /**
    * Returns any shape; downstream `normalizeToolResult` serializes to a
    * string before handing the value to the LLM.

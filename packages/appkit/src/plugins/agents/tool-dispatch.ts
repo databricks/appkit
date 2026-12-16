@@ -8,6 +8,7 @@ import { normalizeIdentityError } from "../../context/execution-context";
 import { createRequestScope } from "../../context/request-scope";
 import { consumeAdapterStream } from "../../core/agent/consume-adapter-stream";
 import { normalizeToolResult } from "../../core/agent/normalize-result";
+import { getRequiredScopes } from "../../core/agent/scope-error";
 import type {
   BaseSystemPromptOption,
   RegisteredAgent,
@@ -188,12 +189,8 @@ function describeMissingOboScope(
   err: unknown,
 ): Error | undefined {
   if (entry.source !== "toolkit" && entry.source !== "mcp") return undefined;
-  const message = err instanceof Error ? err.message : String(err);
-  // Platform wording: "...does not have required scopes: sql" — optionally a
-  // comma-separated list, optionally trailed by a "[ReqId: ...]" suffix.
-  const match = message.match(/required scopes?:\s*([^[\]]+)/i);
-  if (!match) return undefined;
-  const scopes = match[1].trim().replace(/\s+/g, " ");
+  const scopes = getRequiredScopes(err);
+  if (scopes === undefined) return undefined;
   const origin =
     entry.source === "toolkit"
       ? `from the '${entry.pluginName}' plugin`

@@ -39,3 +39,13 @@ optional rename: Record<string, string>;
 ```
 
 Remap specific local names to different keys (applied after prefix).
+
+***
+
+### runAs?
+
+```ts
+optional runAs: "user" | "app";
+```
+
+Honoured by mcp() only; agents use their own identity.
