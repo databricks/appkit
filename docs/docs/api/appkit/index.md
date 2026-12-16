@@ -208,6 +208,7 @@ surface with `@databricks/appkit/beta`. Not meant for application imports.
 | Function | Description |
 | ------ | ------ |
 | [agentIdFromMarkdownPath](Function.agentIdFromMarkdownPath.md) | Derives the logical agent id from a markdown path. When the file is named `agent.md`, the id is the parent directory name (folder-based layout); otherwise the id is the file stem (e.g. legacy single-file paths). |
+| [appKitMcpViewsPlugin](Function.appKitMcpViewsPlugin.md) | Builds every `client/mcp/views/<name>.tsx` into a single-file `dist/mcp/views/<name>.html` at the app root, once per client build, and in dev again whenever a file the view is built from changes. Add it once to the client's `vite.config.ts`; the AppKit dev server loads that same file, so this one line covers both. |
 | [appKitServingTypesPlugin](Function.appKitServingTypesPlugin.md) | Vite plugin to generate TypeScript types for AppKit serving endpoints. Fetches OpenAPI schemas from Databricks and generates a .d.ts with ServingEndpointRegistry module augmentation. |
 | [appKitTypesPlugin](Function.appKitTypesPlugin.md) | Vite plugin to generate types for AppKit queries. Calls generateFromEntryPoint under the hood. |
 | [bigid](Function.bigid.md) | - |

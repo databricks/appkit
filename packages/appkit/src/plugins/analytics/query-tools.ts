@@ -5,6 +5,12 @@ import { sql, type SQLTypeMarker } from "shared";
 import { z } from "zod";
 
 import {
+  QUERY_METADATA_BUNDLE_VERSION,
+  QUERY_METADATA_FILE,
+  type QueryMetadataBundle,
+  queryMetadataBundleSchema,
+} from "../../../../shared/src/schemas/query-metadata-bundle";
+import {
   defineTool,
   type ToolRegistry,
 } from "../../core/agent/tools/define-tool";
@@ -12,11 +18,90 @@ import { assertReadOnlySql } from "../../core/agent/tools/sql-policy";
 import { toolInputError } from "../../core/agent/tools/tool-input-error";
 import type { QueryToolsOptions } from "../../core/agent/types";
 import { createLogger } from "../../logging/logger";
+import { hashSQL } from "../../type-generator/cache";
 import { extractParameters } from "../../utils/sql-parameters";
 
 const logger = createLogger("analytics");
+type QueryColumns = QueryMetadataBundle["queries"][string]["columns"];
+
+const NUMBER_TYPES = new Set([
+  "TINYINT",
+  "SMALLINT",
+  "INT",
+  "BIGINT",
+  "FLOAT",
+  "DOUBLE",
+  "DECIMAL",
+]);
+const STRING_TYPES = new Set([
+  "DATE",
+  "TIMESTAMP",
+  "TIMESTAMP_NTZ",
+  "INTERVAL",
+  "BINARY",
+]);
+
 const paramLine =
   /^[ \t]*--[ \t]*@param[ \t]+(\w+)[ \t]+(STRING|NUMERIC|DECIMAL|BIGINT|TINYINT|SMALLINT|INT|FLOAT|DOUBLE|BOOLEAN|DATE|TIMESTAMP_NTZ|TIMESTAMP|BINARY)\b([^\r\n]*)/gim;
+
+/**
+ * Result columns the type generator wrote next to the queries. Read once per
+ * call; a missing or invalid file means no outputSchema, not a failed start.
+ */
+function readQueryMetadata(
+  directory: string,
+): QueryMetadataBundle["queries"] | undefined {
+  try {
+    const bundle = queryMetadataBundleSchema.parse(
+      JSON.parse(readFileSync(join(directory, QUERY_METADATA_FILE), "utf8")),
+    );
+    if (bundle.version !== QUERY_METADATA_BUNDLE_VERSION)
+      throw new Error(`written for bundle version ${bundle.version}`);
+    return bundle.queries;
+  } catch (error) {
+    logger.warn(
+      "Query tools have no outputSchema: cannot read %s (%s). Run type generation to write it.",
+      QUERY_METADATA_FILE,
+      error instanceof Error ? error.message : String(error),
+    );
+    return undefined;
+  }
+}
+
+/** The cell schema for one SQL type; `{}` accepts anything. */
+function cellSchema(sqlType: string): Record<string, unknown> {
+  const base = sqlType.split(/[(< ]/)[0].toUpperCase();
+  // Numbers stay strings for NaN and Infinity, and when the manifest has no types to coerce them.
+  if (NUMBER_TYPES.has(base)) return { type: ["number", "string", "null"] };
+  if (base === "BOOLEAN") return { type: ["boolean", "string", "null"] };
+  // The Arrow fallback parses STRING cells that look like JSON into objects or arrays.
+  if (base === "STRING") return { type: ["string", "object", "array", "null"] };
+  if (STRING_TYPES.has(base)) return { type: ["string", "null"] };
+  // Nested and spatial types arrive as JSON text or are not checked.
+  return {};
+}
+
+/** The shape the tool returns: `rows` and `rowCount`, plus `truncated` and `note` when capped. */
+function queryOutputSchema(columns: QueryColumns): Record<string, unknown> {
+  return {
+    type: "object",
+    properties: {
+      rows: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: Object.fromEntries(
+            columns.map((column) => [column.name, cellSchema(column.type)]),
+          ),
+        },
+      },
+      rowCount: { type: "integer" },
+      truncated: { type: "boolean" },
+      note: { type: "string" },
+    },
+    required: ["rows", "rowCount"],
+  };
+}
 
 export function buildQueryTools(
   directory: string,
@@ -44,6 +129,7 @@ export function buildQueryTools(
   for (const name of options?.only ?? []) {
     if (!names.has(name)) throw new Error(`Query not found: ${name}`);
   }
+  const metadata = names.size > 0 ? readQueryMetadata(directory) : undefined;
   const registry: ToolRegistry = {};
   for (const name of options?.only ?? names) {
     const obo = files.includes(`${name}.obo.sql`);
@@ -114,10 +200,24 @@ export function buildQueryTools(
           : description;
       shape[param] = hint ? schema.describe(hint) : schema;
     }
+    const entry =
+      metadata && Object.hasOwn(metadata, name) ? metadata[name] : undefined;
+    const sqlHash = hashSQL(query);
+    if (entry && entry.sqlHash !== sqlHash) {
+      // A stale schema would reject a valid new result as an isError mismatch,
+      // so the tool gets no outputSchema until type generation reruns.
+      logger.warn(
+        "Query %s's %s entry is stale (its SQL changed since type generation); no outputSchema. Rerun type generation.",
+        name,
+        QUERY_METADATA_FILE,
+      );
+    }
+    const columns = entry?.sqlHash === sqlHash ? entry.columns : undefined;
     registry[`query.${name}`] = defineTool({
       description:
         descriptions.join(" ") || `Run the "${name}" analytics query.`,
       schema: z.object(shape),
+      outputSchema: columns ? queryOutputSchema(columns) : undefined,
       annotations: obo
         ? { effect: "read", requiresUserContext: true }
         : { effect: "read" },

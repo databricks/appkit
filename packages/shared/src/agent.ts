@@ -48,6 +48,11 @@ export interface AgentToolDefinition {
   description: string;
   parameters: JSONSchema7;
   annotations?: ToolAnnotations;
+  /**
+   * Result schema, published as MCP `outputSchema` by mcp(). Model adapters
+   * do not send it to the model.
+   */
+  outputSchema?: JSONSchema7;
 }
 
 export interface ToolProvider {

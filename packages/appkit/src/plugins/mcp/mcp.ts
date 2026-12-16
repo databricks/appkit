@@ -2,11 +2,17 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { existsSync } from "node:fs";
 import path from "node:path";
 
+import {
+  registerAppResource,
+  registerAppTool,
+  RESOURCE_MIME_TYPE,
+} from "@modelcontextprotocol/ext-apps/server";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import {
   createMcpHandler,
   fromJsonSchema,
   McpServer,
+  type ServerContext,
 } from "@modelcontextprotocol/server";
 import type { Request, RequestHandler } from "express";
 import type { BasePluginConfig } from "shared";
@@ -20,6 +26,7 @@ import { mcpErrorHandler, originGuard } from "./http";
 import manifest from "./manifest.json";
 import { checkScopes, resolveTools } from "./tools";
 import type { McpPluginConfig } from "./types";
+import { checkViews, readView, viewUri } from "./views";
 
 const logger = createLogger("mcp");
 const MCP_MD = "server/mcp/mcp.md";
@@ -67,6 +74,9 @@ export class McpPlugin extends Plugin {
     const allowedOrigins = this.config.allowedOrigins ?? found?.allowedOrigins;
     const tools = resolveTools(this.context, build);
     await checkScopes(tools);
+    const cwd = process.cwd();
+    const views = [...new Set(tools.flatMap((tool) => tool.view ?? []))];
+    checkViews(cwd, views);
     const store = new AsyncLocalStorage<Request>();
     const descriptors = tools.map((tool) => ({
       tool,
@@ -81,20 +91,53 @@ export class McpPlugin extends Plugin {
       // "constructor" collide with Object.prototype; a prototype-free registry serves them. Revisit on SDK upgrade.
       (server as unknown as { _registeredTools: object })._registeredTools =
         Object.create(null);
-      for (const { tool, schema } of descriptors)
-        server.registerTool(
-          tool.name,
-          {
-            description: tool.description,
-            inputSchema: schema,
-            annotations: tool.annotations,
-          },
-          (args, ctx) => {
-            const req = store.getStore();
-            if (!req) throw new Error("MCP request context missing");
-            return tool.run(req, args, ctx.mcpReq.signal);
-          },
+      for (const view of views)
+        registerAppResource(
+          server,
+          view,
+          viewUri(name, view),
+          {},
+          async () => ({
+            contents: [
+              {
+                uri: viewUri(name, view),
+                mimeType: RESOURCE_MIME_TYPE,
+                text: await readView(cwd, view),
+              },
+            ],
+          }),
         );
+      for (const { tool, schema } of descriptors) {
+        const config = {
+          description: tool.description,
+          inputSchema: schema,
+          annotations: tool.annotations,
+          outputSchema: tool.outputSchema,
+        };
+        const handler = (args: Record<string, unknown>, ctx: ServerContext) => {
+          const req = store.getStore();
+          if (!req) throw new Error("MCP request context missing");
+          return tool.run(req, args, ctx.mcpReq.signal);
+        };
+        if (tool.view || tool.visibility)
+          registerAppTool(
+            server,
+            tool.name,
+            {
+              ...config,
+              _meta: {
+                ui: {
+                  ...(tool.view
+                    ? { resourceUri: viewUri(name, tool.view) }
+                    : {}),
+                  ...(tool.visibility ? { visibility: [tool.visibility] } : {}),
+                },
+              },
+            },
+            handler,
+          );
+        else server.registerTool(tool.name, config, handler);
+      }
       return server;
     };
     // Build once at startup so an invalid or duplicate tool name fails setup, not the first request.

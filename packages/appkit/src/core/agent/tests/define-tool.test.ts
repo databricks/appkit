@@ -131,4 +131,29 @@ describe("toolsFromRegistry", () => {
     const [def] = toolsFromRegistry(registry);
     expect(def.annotations).toBeUndefined();
   });
+
+  test("copies outputSchema into the definition", () => {
+    const registry: ToolRegistry = {
+      rows: defineTool({
+        description: "rows",
+        schema: z.object({}),
+        outputSchema: {
+          type: "object",
+          properties: { rows: { type: "array" } },
+        },
+        execute: () => ({ rows: [] }),
+      }),
+      plain: defineTool({
+        description: "plain",
+        schema: z.object({}),
+        execute: () => "ok",
+      }),
+    };
+    const [rows, plain] = toolsFromRegistry(registry);
+    expect(rows.outputSchema).toEqual({
+      type: "object",
+      properties: { rows: { type: "array" } },
+    });
+    expect(plain.outputSchema).toBeUndefined();
+  });
 });

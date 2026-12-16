@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { createLogger } from "../logging/logger";
 import type { MetricSchema } from "./mv-registry/types";
+import type { QueryColumn } from "./types";
 
 const logger = createLogger("type-generator:cache");
 
@@ -19,6 +20,8 @@ interface CacheEntry {
   hash: string;
   type: string;
   retry: boolean;
+  /** Written with the result columns; an entry without them is re-described. */
+  columns?: QueryColumn[];
 }
 
 /**

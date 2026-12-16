@@ -16,6 +16,7 @@ import {
 import { aiSearch, database, mcp } from "@databricks/appkit/beta";
 
 import { lakebaseExamples } from "./lakebase-examples-plugin";
+import { mcpAllowedOrigins } from "./mcp-origins";
 import { reconnect } from "./reconnect-plugin";
 import { telemetryExamples } from "./telemetry-example-plugin";
 
@@ -130,8 +131,13 @@ createApp({
         },
       },
     }),
-    // Serves server/mcp/ (mcp.md and tools/*.ts) at POST /mcp.
-    mcp(),
+    // Cross-origin hosts may use developer credentials, so opt in only for local testing.
+    mcp({
+      allowedOrigins: mcpAllowedOrigins(
+        process.env.NODE_ENV,
+        process.env.MCP_ALLOWED_ORIGINS,
+      ),
+    }),
   ],
   ...(process.env.APPKIT_E2E_TEST && { client: createMockClient() }),
   async onPluginsReady(appkit) {

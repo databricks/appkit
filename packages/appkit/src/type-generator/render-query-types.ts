@@ -1,4 +1,31 @@
+import {
+  QUERY_METADATA_BUNDLE_VERSION,
+  type QueryMetadataBundle,
+} from "../../../shared/src/schemas/query-metadata-bundle";
 import type { QuerySchema } from "./types";
+
+/**
+ * The runtime twin of {@link generateQueryTypeDeclarations}: result columns per
+ * query, read by the analytics plugin to give each query tool an outputSchema.
+ * Queries without columns (failed or empty DESCRIBE) are left out. Each entry
+ * carries the SQL fingerprint it was described from so the runtime can detect
+ * a bundle that no longer matches the query files.
+ */
+export function buildQueryMetadataBundle(
+  querySchemas: QuerySchema[] = [],
+): QueryMetadataBundle {
+  return {
+    version: QUERY_METADATA_BUNDLE_VERSION,
+    queries: Object.fromEntries(
+      querySchemas
+        .filter(({ columns }) => columns?.length)
+        .map(({ name, columns, sqlHash }) => [
+          name,
+          { columns: columns ?? [], sqlHash },
+        ]),
+    ),
+  };
+}
 
 /**
  * Generate type declarations for QueryRegistry

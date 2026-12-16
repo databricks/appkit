@@ -75,6 +75,17 @@ actually unwinds the call (analytics and lakebase both do this).
 
 ***
 
+### outputSchema?
+
+```ts
+optional outputSchema: Record<string, unknown>;
+```
+
+JSON Schema of the result, published by mcp() as `outputSchema`. Agents
+do not see it.
+
+***
+
 ### schema
 
 ```ts

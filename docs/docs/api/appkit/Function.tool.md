@@ -1,7 +1,7 @@
 # Function: tool()
 
 ```ts
-function tool<S>(config: ToolConfig<S>): FunctionTool;
+function tool<S, O>(config: ToolConfig<S, O>): FunctionTool;
 ```
 
 Factory for defining function tools with Zod schemas.
@@ -14,15 +14,16 @@ Factory for defining function tools with Zod schemas.
 
 ## Type Parameters
 
-| Type Parameter |
-| ------ |
-| `S` *extends* `ZodType`\<`unknown`, `unknown`, `$ZodTypeInternals`\<`unknown`, `unknown`\>\> |
+| Type Parameter | Default type |
+| ------ | ------ |
+| `S` *extends* `ZodType`\<`unknown`, `unknown`, `$ZodTypeInternals`\<`unknown`, `unknown`\>\> | - |
+| `O` *extends* `ZodObject`\<`$ZodLooseShape`, `$strip`\> \| `undefined` | `undefined` |
 
 ## Parameters
 
 | Parameter | Type |
 | ------ | ------ |
-| `config` | [`ToolConfig`](Interface.ToolConfig.md)\<`S`\> |
+| `config` | [`ToolConfig`](Interface.ToolConfig.md)\<`S`, `O`\> |
 
 ## Returns
 

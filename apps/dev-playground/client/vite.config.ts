@@ -1,5 +1,6 @@
 import path from "node:path";
 
+import { appKitMcpViewsPlugin } from "@databricks/appkit/beta";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
@@ -7,6 +8,7 @@ import { defineConfig } from "vite";
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [
+    appKitMcpViewsPlugin(),
     react(),
     tanstackRouter({
       target: "react",

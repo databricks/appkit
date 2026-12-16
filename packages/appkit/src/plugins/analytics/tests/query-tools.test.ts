@@ -4,8 +4,10 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { QUERY_METADATA_FILE } from "../../../../../shared/src/schemas/query-metadata-bundle";
 import { buildToolkitEntries } from "../../../core/agent/build-toolkit";
 import { executeFromRegistry } from "../../../core/agent/tools/define-tool";
+import { hashSQL } from "../../../type-generator/cache";
 import { buildQueryTools } from "../query-tools";
 
 describe("named query tools", () => {
@@ -19,6 +21,100 @@ describe("named query tools", () => {
   });
   const write = (name: string, sql: string) =>
     writeFileSync(join(dir, name), sql);
+
+  test("gives a query the outputSchema from its bundle entry, and none without one", async () => {
+    write("top.sql", "-- @description Top\nSELECT 1");
+    writeFileSync(
+      join(dir, QUERY_METADATA_FILE),
+      JSON.stringify({
+        version: 1,
+        queries: {
+          top: {
+            columns: [
+              { name: "id", type: "BIGINT" },
+              { name: "tags", type: "ARRAY<STRING>" },
+            ],
+            sqlHash: hashSQL("-- @description Top\nSELECT 1"),
+          },
+        },
+      }),
+    );
+    const registry = buildQueryTools(dir, undefined, vi.fn());
+    expect(registry["query.top"].outputSchema).toEqual({
+      type: "object",
+      properties: {
+        rows: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              id: { type: ["number", "string", "null"] },
+              tags: {},
+            },
+          },
+        },
+        rowCount: { type: "integer" },
+        truncated: { type: "boolean" },
+        note: { type: "string" },
+      },
+      required: ["rows", "rowCount"],
+    });
+
+    rmSync(join(dir, QUERY_METADATA_FILE));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const bare = buildQueryTools(dir, undefined, vi.fn());
+    expect(bare["query.top"].outputSchema).toBeUndefined();
+    expect(warn.mock.calls.flat().join(" ")).toContain(QUERY_METADATA_FILE);
+  });
+
+  test("a bundle entry without a fingerprint gives no outputSchema", () => {
+    write("top.sql", "-- @description Top\nSELECT 1");
+    writeFileSync(
+      join(dir, QUERY_METADATA_FILE),
+      JSON.stringify({
+        version: 1,
+        queries: {
+          top: { columns: [{ name: "id", type: "BIGINT" }] },
+        },
+      }),
+    );
+    const registry = buildQueryTools(dir, undefined, vi.fn());
+    expect(registry["query.top"].outputSchema).toBeUndefined();
+  });
+
+  test("changed SQL makes the metadata stale: no outputSchema and one warning", () => {
+    write("top.sql", "-- @description Top\nSELECT 2");
+    writeFileSync(
+      join(dir, QUERY_METADATA_FILE),
+      JSON.stringify({
+        version: 1,
+        queries: {
+          top: {
+            columns: [{ name: "id", type: "BIGINT" }],
+            sqlHash: hashSQL("-- @description Top\nSELECT 1"),
+          },
+        },
+      }),
+    );
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const registry = buildQueryTools(dir, undefined, vi.fn());
+    expect(registry["query.top"].outputSchema).toBeUndefined();
+    const stale = warn.mock.calls.flat().join(" ").match(/stale/g);
+    expect(stale).toHaveLength(1);
+    expect(warn.mock.calls.flat().join(" ")).toContain("Rerun type generation");
+  });
+
+  test("an invalid bundle warns and gives no outputSchema", () => {
+    write("top.sql", "-- @description Top\nSELECT 1");
+    writeFileSync(
+      join(dir, QUERY_METADATA_FILE),
+      '{"version": 9, "queries": {}}',
+    );
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const registry = buildQueryTools(dir, undefined, vi.fn());
+    expect(registry["query.top"].outputSchema).toBeUndefined();
+    expect(warn).toHaveBeenCalled();
+  });
 
   test("parses descriptions, required schemas, and SQL markers", async () => {
     write(

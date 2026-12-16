@@ -50,6 +50,10 @@ export function buildToolkitEntries(
     if (entry.annotations) {
       def.annotations = entry.annotations;
     }
+    if (entry.outputSchema) {
+      def.outputSchema =
+        entry.outputSchema as AgentToolDefinition["outputSchema"];
+    }
 
     out[slot] = markStandIn(
       {

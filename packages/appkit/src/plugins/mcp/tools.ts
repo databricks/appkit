@@ -1,3 +1,7 @@
+import {
+  fromJsonSchema,
+  type StandardSchemaWithJSON,
+} from "@modelcontextprotocol/server";
 import type { Request } from "express";
 import {
   SCOPE_BY_TYPE,
@@ -62,11 +66,19 @@ interface ServedTool {
   annotations: ReturnType<typeof mapAnnotations>;
   runAs: Identity;
   scopes: string[];
+  /** Checks each result; a result that does not match is a tool error. */
+  outputSchema?: StandardSchemaWithJSON;
+  view?: string;
+  visibility?: "app";
   run(
     req: Request,
     args: Record<string, unknown>,
     signal: AbortSignal,
-  ): Promise<{ content: { type: "text"; text: string }[]; isError?: boolean }>;
+  ): Promise<{
+    content: { type: "text"; text: string }[];
+    isError?: boolean;
+    structuredContent?: Record<string, unknown>;
+  }>;
 }
 
 /** A legacy flag saying "not read-only" wins over `effect`, as in the agents' approval gate. */
@@ -312,6 +324,10 @@ export function resolveTools(
           ? pluginScopes(provider as ToolProvider)
           : [...new Set(entry.scopes ?? [])];
     const definition = toolkit ? entry.def : entry;
+    const fn = isFunctionTool(entry) ? entry : undefined;
+    const outputSchema =
+      definition.outputSchema &&
+      fromJsonSchema(definition.outputSchema as Record<string, unknown>);
     const parameters = (definition.parameters ?? {
       type: "object",
       properties: {},
@@ -343,6 +359,9 @@ export function resolveTools(
       annotations: mapAnnotations(annotations),
       runAs,
       scopes,
+      outputSchema,
+      view: fn?.view,
+      visibility: fn?.visibility,
       async run(req, args, signal) {
         try {
           // A tool that rejects its arguments still returns text (agents show it to the model);
@@ -375,11 +394,42 @@ export function resolveTools(
               isError: true,
               content: [{ type: "text", text: inputError }],
             };
-          const text =
-            typeof result === "string"
+          if (outputSchema) {
+            // A string cannot be the structured output, so it is the tool's own error message.
+            if (typeof result === "string")
+              return {
+                isError: true,
+                content: [{ type: "text", text: result }],
+              };
+            const checked = await outputSchema["~standard"].validate(result);
+            if (checked.issues) {
+              logger.error(
+                'Tool "%s" returned output that does not match its output schema: %O',
+                name,
+                checked.issues,
+              );
+              return {
+                isError: true,
+                content: [
+                  {
+                    type: "text",
+                    text: `Tool "${name}" returned output that does not match its output schema.`,
+                  },
+                ],
+              };
+            }
+          }
+          const text = fn?.text
+            ? fn.text(result)
+            : typeof result === "string"
               ? result
               : (JSON.stringify(result) ?? "");
-          return { content: [{ type: "text", text }] };
+          return {
+            content: [{ type: "text", text }],
+            ...(outputSchema
+              ? { structuredContent: result as Record<string, unknown> }
+              : {}),
+          };
         } catch (error) {
           logger.error('Tool "%s" failed: %O', name, error);
           const missing = missingScopes(error, scopes);
