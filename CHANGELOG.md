@@ -276,6 +276,15 @@ All notable changes to this project will be documented in this file.
 
 # Changelog
 
+# Changelog
+
+## [0.115.0](https://github.com/databricks/appkit/compare/v0.114.0...v0.115.0) (2026-12-17)
+
+### appkit
+
+* **appkit:** add an MCP server template ([#794](https://github.com/databricks/appkit/issues/794)) ([a2b6214](https://github.com/databricks/appkit/commit/a2b621470464a6dcda3f72ec6690d62fc27fdfe9))
+
+
 ## [0.114.0](https://github.com/databricks/appkit/compare/v0.113.1...v0.114.0) (2026-12-16)
 
 ### appkit
