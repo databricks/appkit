@@ -268,11 +268,15 @@ the calling user's. Add more with
 
 ### Test locally
 
-Start the app in dev mode, then call it with any MCP client or plain JSON-RPC:
+Start the app in dev mode in one terminal:
 
 ```bash
 {{or .packageManager "pnpm"}} run dev
+```
 
+Then, in a second terminal, call it with any MCP client or plain JSON-RPC:
+
+```bash
 curl -s http://localhost:8000/mcp -H 'content-type: application/json' \
   -H 'accept: application/json, text/event-stream' \
   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"curl","version":"1"}}}'

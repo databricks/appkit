@@ -224,12 +224,29 @@ function postProcess(appDir: string, app: AppTemplate): void {
   // The rendered mcp-server.ts keeps THIS scaffold's name and description, so
   // also ship the source template's file as .tmpl: on a second
   // `apps init --template <variant>`, the CLI's lexical walk lets the .tmpl
-  // overwrite the rendered file with the new project's values.
+  // overwrite the rendered file with the new project's values. The wrapper is
+  // stripped so the file always renders, matching the static server.ts, which
+  // already registers mcp — a later `appkit plugin sync --write` in a
+  // scaffolded variant drops the requiredByTemplate flag below, so the re-init
+  // may not select mcp, and a wrapped .tmpl would render empty and be dropped,
+  // leaving the stale rendered file in place.
   if (existsSync(join(appDir, "server/mcp-server.ts"))) {
-    writeFileSync(
-      join(appDir, "server/mcp-server.ts.tmpl"),
-      readFileSync(join(TEMPLATE_PATH, "server/mcp-server.ts"), "utf-8"),
+    const source = readFileSync(
+      join(TEMPLATE_PATH, "server/mcp-server.ts"),
+      "utf-8",
     );
+    if (
+      !source.startsWith("{{if .plugins.mcp -}}\n") ||
+      !source.trimEnd().endsWith("{{- end}}")
+    ) {
+      throw new Error(
+        "template/server/mcp-server.ts must be wrapped in `{{if .plugins.mcp -}}…{{- end}}` so postProcess can strip the wrapper for the variant's .tmpl copy",
+      );
+    }
+    const body = source
+      .replace(/^{{if \.plugins\.mcp -}}\n/, "")
+      .replace(/\n\{\{- end\}\}\s*$/, "\n");
+    writeFileSync(join(appDir, "server/mcp-server.ts.tmpl"), body);
   }
 
   // 3. Sync appkit.plugins.json based on server imports (discovers available plugins

@@ -57,9 +57,10 @@ async function listTools(): Promise<ServedToolList> {
   });
   if (!response.ok) throw new Error(`/mcp responded ${response.status}`);
   const raw = await response.text();
-  const data = raw.startsWith('event:')
-    ? (raw.split('\n').find((line) => line.startsWith('data: ')) ?? '').slice(6)
-    : raw;
+  // The reply is plain JSON or an SSE stream whose events may open with
+  // comments (`: keepalive`); use its first `data: ` line if there is one.
+  const dataLine = raw.split('\n').find((line) => line.startsWith('data: '));
+  const data = dataLine ? dataLine.slice(6) : raw;
   const body = ToolsListResponse.safeParse(JSON.parse(data));
   if (!body.success) throw new Error('Unexpected /mcp response');
   if (body.data.error) throw new Error(body.data.error.message);

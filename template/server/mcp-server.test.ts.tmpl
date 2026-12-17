@@ -35,9 +35,10 @@ async function rpc(
     body: { jsonrpc: '2.0', id: 1, method, params },
   });
   const raw = await response.text();
-  const data = raw.startsWith('event:')
-    ? (raw.split('\n').find((line) => line.startsWith('data: ')) ?? '').slice(6)
-    : raw;
+  // The reply is plain JSON or an SSE stream whose events may open with
+  // comments (`: keepalive`); use its first `data: ` line if there is one.
+  const dataLine = raw.split('\n').find((line) => line.startsWith('data: '));
+  const data = dataLine ? dataLine.slice(6) : raw;
   return RpcResponse.parse(JSON.parse(data));
 }
 
