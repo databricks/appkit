@@ -21,13 +21,12 @@ resources:
   only scope source for CLIs older than per-resource auth mode (they never set
   .bundle.userApiScopes) and for the new CLI in pure service-principal mode,
   where a genie app still needs a user scope because genie routes always run
-  on behalf of the user, and an mcp+analytics app because its caller tool runs
-  SQL as the calling user. Remove it once the minimum supported CLI includes
+  on behalf of the user. Remove it once the minimum supported CLI includes
   auth mode AND the CLI emits plugin-level scopes in service-principal mode. */}}
 {{- if .bundle.userApiScopes}}
       user_api_scopes:
 {{.bundle.userApiScopes}}
-{{- else if or .plugins.genie .plugins.files .plugins.serving (and .plugins.mcp .plugins.analytics)}}
+{{- else if or .plugins.genie .plugins.files .plugins.serving}}
       user_api_scopes:
 {{- if .plugins.genie}}
         - dashboards.genie
@@ -37,9 +36,6 @@ resources:
 {{- end}}
 {{- if .plugins.serving}}
         - serving.serving-endpoints
-{{- end}}
-{{- if and .plugins.mcp .plugins.analytics}}
-        - sql
 {{- end}}
 {{- else}}
       # Uncomment to enable on behalf of user API scopes. Available scopes: sql, genie, files, model-serving

@@ -96,11 +96,7 @@ const APP_TEMPLATES: AppTemplate[] = [
   },
   {
     name: "appkit-mcp-server",
-    features: ["mcp", "analytics"],
-    set: {
-      "analytics.sql-warehouse.id": "placeholder",
-      "analytics.sql-warehouse.authMode": "both",
-    },
+    features: ["mcp"],
     description:
       "Node.js app serving its tools as an MCP server on /mcp, for Unity Gateway and MCP clients",
   },

@@ -1,12 +1,9 @@
 {{if .plugins.mcp -}}
 import { mcp } from '@databricks/appkit/beta';
-import { createTestApp{{if .plugins.analytics}}, createMockWorkspaceClient{{end}} } from '@databricks/appkit/testing';
+import { createTestApp } from '@databricks/appkit/testing';
 import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
-{{- if .plugins.analytics}}
-import { analytics } from '@databricks/appkit';
-{{- end}}
-import { mcpConfig{{if .plugins.analytics}}, selectCurrentUser{{end}} } from './mcp-server';
+import { mcpConfig } from './mcp-server';
 
 const headers = {
   accept: 'application/json, text/event-stream',
@@ -50,90 +47,36 @@ const initialize = {
   clientInfo: { name: 'test', version: '1' },
 };
 
-// One mock answers the App and the caller alike, so these tests prove the
-// identity rule: without a caller, a user tool refuses; an App tool ignores
-// the caller. They cannot tell which WorkspaceClient ran the tool.
-const mockStatement = (args: { statement?: string }) => {
-  const currentUser = args.statement === 'SELECT current_user()';
-  return {
-    status: { state: 'SUCCEEDED' },
-    manifest: {
-      schema: {
-        columns: [{ name: currentUser ? 'current_user()' : 'value', type: 'STRING' }],
-      },
-    },
-    result: { dataArray: [currentUser ? ['caller@example.com'] : ['hello world']] },
-  };
-};
+const Identity = z.object({ id: z.string(), userName: z.string() });
 
 describe('mcp server', () => {
   test('serves the template tools at /mcp', async () => {
     const app = await createTestApp({
-      plugins: [
-{{- if .plugins.analytics}}
-        analytics(),
-{{- end}}
-        mcp(mcpConfig),
-      ],
+      plugins: [mcp(mcpConfig)],
       nodeEnv: 'production',
-      env: { DATABRICKS_WAREHOUSE_ID: 'test-warehouse' },
-      responses: { 'statementExecution.executeStatement': mockStatement },
     });
     try {
       const boot = await rpc(app, 'initialize', initialize);
       expect(boot.result?.serverInfo?.name).toBe(mcpConfig.name);
 
-      const expected = [
-        'app_identity',
-{{- if .plugins.analytics}}
-        'caller_identity',
-        'query.hello_world',
-{{- end}}
-      ];
       const list = await rpc(app, 'tools/list');
-      expect(list.result?.tools?.map((tool) => tool.name)).toEqual(expected);
+      expect(list.result?.tools?.map((tool) => tool.name)).toEqual([
+        'app_identity',
+        'caller_identity',
+      ]);
 
       // The App tool serves the App service principal, with or without a caller.
       for (const extra of [{}, { obo: true }]) {
         const call = await rpc(app, 'tools/call', { name: 'app_identity', arguments: {} }, extra);
         expect(call.result?.isError).toBeUndefined();
-        const identity = z
-          .object({ id: z.string(), userName: z.string() })
-          .parse(JSON.parse(call.result?.content?.[0]?.text ?? '{}'));
+        const identity = Identity.parse(JSON.parse(call.result?.content?.[0]?.text ?? '{}'));
         expect(identity).toMatchObject({ id: 'test-service-user', userName: 'test-service-user' });
       }
-{{- if .plugins.analytics}}
 
-      // The named query runs as the App, with and without a caller.
-      for (const extra of [{}, { obo: true }]) {
-        const call = await rpc(
-          app,
-          'tools/call',
-          { name: 'query.hello_world', arguments: { message: 'hello world' } },
-          extra,
-        );
-        expect(call.result?.isError).toBeUndefined();
-        const rows = z
-          .object({ rows: z.array(z.object({ value: z.string() })) })
-          .parse(JSON.parse(call.result?.content?.[0]?.text ?? '{}'));
-        expect(rows.rows[0]).toEqual({ value: 'hello world' });
-      }
-{{- end}}
-    } finally {
-      await app.close();
-    }
-  });
-{{- if .plugins.analytics}}
-
-  test('a caller tool refuses to run without a caller', async () => {
-    const app = await createTestApp({
-      plugins: [analytics(), mcp(mcpConfig)],
-      nodeEnv: 'production',
-      env: { DATABRICKS_WAREHOUSE_ID: 'test-warehouse' },
-      responses: { 'statementExecution.executeStatement': mockStatement },
-    });
-    try {
-      // With a caller (obo), the tool runs.
+      // With a caller (obo), the user tool runs as the caller.
+      // One mock answers the App and the caller alike, so these assertions
+      // prove the identity rule — a user tool runs with a caller and is
+      // refused without one — but cannot tell which client ran the tool.
       const withCaller = await rpc(
         app,
         'tools/call',
@@ -141,10 +84,8 @@ describe('mcp server', () => {
         { obo: true },
       );
       expect(withCaller.result?.isError).toBeUndefined();
-      const user = z
-        .object({ user: z.string() })
-        .parse(JSON.parse(withCaller.result?.content?.[0]?.text ?? '{}'));
-      expect(user).toEqual({ user: 'caller@example.com' });
+      const caller = Identity.parse(JSON.parse(withCaller.result?.content?.[0]?.text ?? '{}'));
+      expect(caller).toMatchObject({ id: 'test-service-user', userName: 'test-service-user' });
 
       // Without one, the request is refused: no caller, no tool run.
       const withoutCaller = await rpc(app, 'tools/call', { name: 'caller_identity', arguments: {} });
@@ -153,73 +94,6 @@ describe('mcp server', () => {
     } finally {
       await app.close();
     }
-
-    // A statement still PENDING after the wait is polled to its end.
-    const pendingApp = await createTestApp({
-      plugins: [analytics(), mcp(mcpConfig)],
-      nodeEnv: 'production',
-      env: { DATABRICKS_WAREHOUSE_ID: 'test-warehouse' },
-      responses: {
-        'statementExecution.executeStatement': () => ({
-          status: { state: 'PENDING' },
-          statementId: 'stmt-1',
-        }),
-        'statementExecution.getStatementResult': {
-          status: { state: 'SUCCEEDED' },
-          manifest: { schema: { columns: [{ name: 'current_user()', type: 'STRING' }] } },
-          result: { dataArray: [['caller@example.com']] },
-        },
-      },
-    });
-    try {
-      const polled = await rpc(
-        pendingApp,
-        'tools/call',
-        { name: 'caller_identity', arguments: {} },
-        { obo: true },
-      );
-      expect(polled.result?.isError).toBeUndefined();
-      const polledUser = z
-        .object({ user: z.string() })
-        .parse(JSON.parse(polled.result?.content?.[0]?.text ?? '{}'));
-      expect(polledUser).toEqual({ user: 'caller@example.com' });
-    } finally {
-      await pendingApp.close();
-    }
   });
-
-  test('selectCurrentUser cancels a statement that outlives the deadline', async () => {
-    let cancelled = 0;
-    // getStatementResult hangs until its signal aborts, like a stalled request;
-    // cancelStatement never settles, so the timeout error must not wait for it.
-    const client = createMockWorkspaceClient({
-      responses: {
-        'statementExecution.executeStatement': {
-          status: { state: 'PENDING' },
-          statementId: 'stmt-1',
-        },
-        'statementExecution.getStatementResult': (
-          _args: object,
-          options?: { signal?: AbortSignal },
-        ) =>
-          new Promise((_resolve, reject) => {
-            options?.signal?.addEventListener('abort', () =>
-              reject(new Error('the statement request was aborted')),
-            );
-          }),
-        'statementExecution.cancelStatement': () => {
-          cancelled += 1;
-          return new Promise(() => {});
-        },
-      },
-    });
-    const started = Date.now();
-    await expect(selectCurrentUser(client, 'test-warehouse', 50)).rejects.toThrow(
-      'did not finish in time',
-    );
-    expect(Date.now() - started).toBeLessThan(1000);
-    expect(cancelled).toBe(1);
-  });
-{{- end}}
 });
 {{- end}}

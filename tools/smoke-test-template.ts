@@ -113,34 +113,23 @@ const placeholders = {
 };
 
 const keepPluginBlocks = values["all-plugins"];
-// The body of a conditional with no further conditional inside. Matching
-// innermost first (and repeating until nothing changes) renders nested
-// conditionals of any depth, which the real Go template engine also handles.
-const INNERMOST_BODY = "((?:(?!{{-?\\s*if)[\\s\\S])*?)";
 const GO_CONDITIONALS: Record<
   string,
   { pattern: RegExp; render: (block: string, ...groups: string[]) => string }
 > = {
   ifOrAppEnvOrPlugin: {
-    pattern: new RegExp(
-      `{{-?\\s*if\\s+or((?:\\s+\\.(?:appEnv|plugins\\.[a-zA-Z0-9_-]+))+)\\s*-?\\s*}}${INNERMOST_BODY}{{-?\\s*end\\s*-?\\s*}}`,
-      "g",
-    ),
+    pattern:
+      /{{-?\s*if\s+or((?:\s+\.(?:appEnv|plugins\.[a-zA-Z0-9_-]+))+)\s*-?\s*}}([\s\S]*?){{-?\s*end\s*-?\s*}}/g,
     render: (_block, terms, body) =>
       keepPluginBlocks && terms.includes(".plugins.") ? body : "",
   },
   ifAppEnv: {
-    pattern: new RegExp(
-      `{{-?\\s*if\\s+\\.appEnv\\s*}}${INNERMOST_BODY}{{-?\\s*end\\s*-?\\s*}}`,
-      "g",
-    ),
+    pattern: /{{-?\s*if\s+\.appEnv\s*}}[\s\S]*?{{-?\s*end\s*}}/g,
     render: () => "",
   },
   ifPlugin: {
-    pattern: new RegExp(
-      `{{-?\\s*if\\s+\\.plugins\\.[a-zA-Z0-9_-]+\\s*-?\\s*}}${INNERMOST_BODY}{{-?\\s*end\\s*-?\\s*}}`,
-      "g",
-    ),
+    pattern:
+      /{{-?\s*if\s+\.plugins\.[a-zA-Z0-9_-]+\s*-?\s*}}([\s\S]*?){{-?\s*end\s*-?\s*}}/g,
     render: (_block, body) => (keepPluginBlocks ? body : ""),
   },
 };
@@ -190,18 +179,11 @@ function processAllFiles(dir: string): void {
         }
       }
 
-      // Repeat until nothing changes: a kept block's body can hold further
-      // conditionals, and removing an inner one exposes its outer block.
-      let settled = false;
-      while (!settled) {
-        settled = true;
-        for (const { pattern, render } of Object.values(GO_CONDITIONALS)) {
-          const rendered = content.replace(pattern, render);
-          if (rendered !== content) {
-            content = rendered;
-            modified = true;
-            settled = false;
-          }
+      for (const { pattern, render } of Object.values(GO_CONDITIONALS)) {
+        const rendered = content.replace(pattern, render);
+        if (rendered !== content) {
+          content = rendered;
+          modified = true;
         }
       }
 
@@ -224,6 +206,7 @@ if (existsSync(serverTsPath)) {
   const names = keepPluginBlocks ? Object.keys(plugins).sort() : ["server"];
   const beta = names.filter((name) => plugins[name]?.stability === "beta");
   const stable = names.filter((name) => !beta.includes(name));
+  // Apps set the AI Search index columns after scaffolding, as the plugin's setup steps say.
   // Apps set the AI Search index columns after scaffolding, as the plugin's setup steps say.
   // The MCP server needs its config; a bare mcp() discovers server/mcp/, which the template has none of.
   const register = (name: string) =>

@@ -9,7 +9,7 @@ const template = fs.readFileSync(
 );
 
 // Old CLIs never set .bundle.userApiScopes, so this branch must stay byte-for-byte.
-const LEGACY_BLOCK = `{{- else if or .plugins.genie .plugins.files .plugins.serving (and .plugins.mcp .plugins.analytics)}}
+const LEGACY_BLOCK = `{{- else if or .plugins.genie .plugins.files .plugins.serving}}
       user_api_scopes:
 {{- if .plugins.genie}}
         - dashboards.genie
@@ -19,9 +19,6 @@ const LEGACY_BLOCK = `{{- else if or .plugins.genie .plugins.files .plugins.serv
 {{- end}}
 {{- if .plugins.serving}}
         - serving.serving-endpoints
-{{- end}}
-{{- if and .plugins.mcp .plugins.analytics}}
-        - sql
 {{- end}}
 {{- else}}
       # Uncomment to enable on behalf of user API scopes. Available scopes: sql, genie, files, model-serving
@@ -38,11 +35,5 @@ describe("template databricks.yml user_api_scopes", () => {
 
   it("falls back to the unchanged plugin-presence block", () => {
     expect(template).toContain(`{{.bundle.userApiScopes}}\n${LEGACY_BLOCK}`);
-  });
-
-  it("carries - sql for an mcp+analytics app's caller tool", () => {
-    expect(template).toContain(
-      "{{- if and .plugins.mcp .plugins.analytics}}\n        - sql\n{{- end}}",
-    );
   });
 });

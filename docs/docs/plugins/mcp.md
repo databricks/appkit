@@ -133,13 +133,8 @@ override the matching `mcp.md` fields.
 Scaffold an app with this plugin by adding `mcp` to the features:
 
 ```bash
-databricks apps init --features mcp,analytics --set analytics.sql-warehouse.id=<warehouse-id>
+databricks apps init --features mcp
 ```
-
-The template puts `sql` in the app's `user_api_scopes` for the caller tool.
-One caveat: when the CLI itself writes `user_api_scopes` because some other
-resource runs on behalf of the user while the warehouse stays
-service-principal, add `sql` to that list yourself.
 
 Or add it to your server entry yourself:
 

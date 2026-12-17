@@ -98,7 +98,7 @@ test(
 );
 
 test(
-  "with --all-plugins, the MCP server registers with its config, ships its test, and renders its nested conditionals",
+  "with --all-plugins, the MCP server registers with its config and ships its test",
   {
     timeout: 60_000,
   },
@@ -110,10 +110,9 @@ test(
     expect(
       readFileSync(join(app, "server/mcp-server.test.ts"), "utf-8"),
     ).toBeTruthy();
-    // mcp keeps the file, and the nested analytics conditional keeps its body.
     const mcpServer = readFileSync(join(app, "server/mcp-server.ts"), "utf-8");
+    expect(mcpServer).toContain("app_identity");
     expect(mcpServer).toContain("caller_identity");
-    expect(mcpServer).toContain("query.hello_world");
     expect(mcpServer).not.toContain("{{");
   },
 );

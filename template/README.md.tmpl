@@ -260,15 +260,11 @@ npx appkit db verify --deployed -t prod
 ## MCP Server
 
 The app serves its tools over MCP at `/mcp`. The tools and the server name live
-in `server/mcp-server.ts`: `app_identity` runs as the app's service principal;
-a tool without `runAs: "app"` runs as the calling user instead, with its
-`scopes`. Add more with
+in `server/mcp-server.ts`, which serves two example tools: `app_identity`
+returns the app service principal's identity, and `caller_identity` returns
+the calling user's. Add more with
 [`tool()`](https://developers.databricks.com/docs/appkit/v0/plugins/mcp) in
 `server/mcp-server.ts`.
-
-Which tools are served depends on the plugins: `caller_identity` and the named
-query `query.hello_world` come with the analytics plugin and its SQL warehouse;
-without analytics, only `app_identity` is served.
 
 ### Test locally
 
@@ -333,14 +329,11 @@ claude mcp add --transport http <name> https://<workspace-host>/ai-gateway/mcp-s
 
 ### Scopes
 
-{{if .plugins.analytics}}`caller_identity` calls the SQL warehouse on behalf of the calling user, so
-it needs `sql` in the app's `user_api_scopes`. The template puts it there.
-One caveat: when the CLI itself writes `user_api_scopes` because some other
-resource runs on behalf of the user while the warehouse stays
-service-principal, add `sql` to that list in `databricks.yml` yourself. A
-deployed app missing the scopes of one of its tools logs a warning at startup
-(the check runs only deployed, where `DATABRICKS_APP_NAME` is set; local runs
-don't check).{{end}}
+`caller_identity` reads only the caller's identity, which uses the default
+`iam.current-user:read` scope every app has, so it needs nothing in
+`databricks.yml`. A tool you add that calls other APIs as the user needs those
+scopes in `user_api_scopes`, for example `sql` for SQL warehouse calls; the
+identity scopes `iam.*` are not listed there.
 
 > **Note:** calls made directly to `/mcp` bypass Unity Gateway's governance.
 > Restrict access to the app accordingly.
