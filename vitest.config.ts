@@ -51,11 +51,66 @@ export default defineConfig({
           environment: "node",
           include: ["*.test.ts"],
         },
-      },
-      {
-        plugins: [react()],
+        // The tools tests import the workspace SDK from source: the root
+        // node_modules does not link @databricks/appkit, and the smoke tests
+        // boot scaffolds whose files import it.
         resolve: {
           alias: {
+            "@databricks/appkit/beta": path.resolve(
+              __dirname,
+              "./packages/appkit/src/beta.ts",
+            ),
+            "@databricks/appkit/testing": path.resolve(
+              __dirname,
+              "./packages/appkit/src/testing/index.ts",
+            ),
+            "@databricks/appkit": path.resolve(
+              __dirname,
+              "./packages/appkit/src/index.ts",
+            ),
+          },
+        },
+      },
+      {
+        plugins: [
+          {
+            name: "render-mcp-page-template",
+            enforce: "pre",
+            transform(code, id) {
+              if (
+                !id.endsWith("/template/client/src/pages/mcp/McpPage.tsx") &&
+                !id.endsWith("/template/shared/mcp-rpc.ts")
+              )
+                return;
+              return code
+                .replace(/^{{if \.plugins\.mcp -}}\n/, "")
+                .replace(/\n{{- end}}\s*$/, "\n");
+            },
+          },
+          react(),
+        ],
+        resolve: {
+          alias: {
+            react: path.resolve(
+              __dirname,
+              "./packages/appkit-ui/node_modules/react",
+            ),
+            "react-dom": path.resolve(
+              __dirname,
+              "./packages/appkit-ui/node_modules/react-dom",
+            ),
+            "virtual:mcp-rpc": path.resolve(
+              __dirname,
+              "./template/shared/mcp-rpc.ts",
+            ),
+            "virtual:mcp-template-page": path.resolve(
+              __dirname,
+              "./template/client/src/pages/mcp/McpPage.tsx",
+            ),
+            "@databricks/appkit-ui/react": path.resolve(
+              __dirname,
+              "./packages/appkit-ui/src/react/index.ts",
+            ),
             "@": path.resolve(__dirname, "./packages/appkit-ui/src"),
           },
         },
