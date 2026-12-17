@@ -45,10 +45,11 @@ const MCP_HEADERS = {
 // SSE event; only its `data: ` line carries the JSON-RPC response.
 type ServedToolList = z.output<typeof ServedTool>[];
 
-async function listTools(): Promise<ServedToolList> {
+async function listTools(signal: AbortSignal): Promise<ServedToolList> {
   const response = await fetch('/mcp', {
     method: 'POST',
     headers: MCP_HEADERS,
+    signal,
     body: JSON.stringify({
       jsonrpc: '2.0',
       id: 1,
@@ -77,18 +78,17 @@ export function McpPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    let cancelled = false;
-    listTools().then(
+    // Strict Mode runs this effect twice: abort the first request and drop its result.
+    const controller = new AbortController();
+    listTools(controller.signal).then(
       (served) => {
-        if (!cancelled) setTools(served);
+        if (!controller.signal.aborted) setTools(served);
       },
       (e: unknown) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+        if (!controller.signal.aborted) setError(e instanceof Error ? e.message : String(e));
       },
     );
-    return () => {
-      cancelled = true;
-    };
+    return () => controller.abort();
   }, []);
 
   return (

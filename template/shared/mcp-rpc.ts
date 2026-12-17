@@ -15,7 +15,7 @@ function parseMessage(data: string): z.output<typeof RpcMessage> {
 /** Read a JSON-RPC response, including from an SSE stream that stays open. */
 export async function readRpcResponse(response: Response, id: number | string): Promise<unknown> {
   if (!response.ok) throw new Error(`/mcp responded ${response.status}`);
-  if (!response.headers.get('content-type')?.includes('text/event-stream')) {
+  if (!response.headers.get('content-type')?.toLowerCase().includes('text/event-stream')) {
     const message = parseMessage(await response.text());
     if (message.id !== id) throw new Error('Unexpected /mcp response ID');
     return message;

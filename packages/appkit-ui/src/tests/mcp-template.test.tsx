@@ -126,6 +126,16 @@ describe("template MCP page", () => {
     expect(screen.queryByText("stale_tool")).toBeNull();
     expect(screen.queryByText("fresh_tool")).not.toBeNull();
   });
+
+  it("aborts the pending request on unmount", () => {
+    const fetch = vi.fn(
+      (_url: string, _init: RequestInit) => new Promise<Response>(() => {}),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const { unmount } = render(<page.McpPage />);
+    unmount();
+    expect(fetch.mock.calls[0]?.[1].signal?.aborted).toBe(true);
+  });
 });
 
 describe("shared JSON/SSE response decoder", () => {
@@ -161,6 +171,20 @@ describe("shared JSON/SSE response decoder", () => {
       ),
     ).rejects.toThrow();
   });
+  it("reads an open SSE stream whatever the media type's case", async () => {
+    const { readRpcResponse } = await decoder();
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(
+          new TextEncoder().encode(`data: ${JSON.stringify(reply)}\n\n`),
+        );
+      },
+    });
+    const response = new Response(stream, {
+      headers: { "content-type": "Text/Event-Stream" },
+    });
+    expect(await readRpcResponse(response, 1)).toEqual(reply);
+  }, 1000);
   it("rejects a stream that ends without the matching response", async () => {
     const { readRpcResponse } = await decoder();
     const response = new Response(
