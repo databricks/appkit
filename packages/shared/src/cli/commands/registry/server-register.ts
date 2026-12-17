@@ -3,7 +3,10 @@ import path from "node:path";
 
 import { Lang, parse, type SgNode } from "@ast-grep/napi";
 
-import { assertSinglePostgresPlugin } from "../../../plugin";
+import {
+  assertSinglePostgresPlugin,
+  hasConflictingPostgresPlugins,
+} from "../../../plugin";
 import { JS_IDENTIFIER } from "./constants";
 
 /** Server entry candidates within the server root, in priority order. */
@@ -174,9 +177,12 @@ function registerInSource(
   }
 
   const registered = arrayElementNames(arr);
-  assertSinglePostgresPlugin(new Set([...registered, exportName]));
   if (registered.has(exportName)) {
     return { status: "already" };
+  }
+  // Existing apps may run both pools. Only reject a new conflict.
+  if (!hasConflictingPostgresPlugins(registered)) {
+    assertSinglePostgresPlugin(new Set([...registered, exportName]));
   }
 
   const edits = [];

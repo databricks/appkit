@@ -54,6 +54,33 @@ describe("registerPluginsInServer", () => {
     expect(fs.readFileSync(file, "utf8")).toBe(before);
   });
 
+  it("adds files and permits reruns when both Postgres plugins are already registered", () => {
+    const dir = makeTempDir();
+    const file = writeServer(
+      dir,
+      "server.ts",
+      "server(), database(), lakebase()",
+    );
+    const importPath = "@databricks/appkit";
+
+    expect(registerPluginInServer(dir, importPath, "files").status).toBe(
+      "wired",
+    );
+    const wired = fs.readFileSync(file, "utf8");
+    expect(wired).toContain("[files(), server(), database(), lakebase()]");
+
+    const entries = ["files", "database", "lakebase"].map((exportName) => ({
+      importPath,
+      exportName,
+    }));
+    expect(registerPluginsInServer(dir, entries).map((r) => r.status)).toEqual([
+      "already",
+      "already",
+      "already",
+    ]);
+    expect(fs.readFileSync(file, "utf8")).toBe(wired);
+  });
+
   it("registers several plugins with one write, and none on a rerun", () => {
     const dir = makeTempDir();
     const file = writeServer(dir, "server.ts", "server()");
