@@ -22,6 +22,7 @@ on-behalf-of-user agent), otherwise the App's service principal.
 readonly plugins: ToolPlugins;
 ```
 
-Registered plugins' public APIs (`appkit.<name>`), called as the identity
-`client` belongs to. An unregistered name throws; a custom plugin's API is
-`unknown`, so cast it.
+Registered plugins' public APIs (`appkit.<name>`), called in the identity
+`client` belongs to, as through `appkit.asUser(req)`. A plugin that chooses
+its own identity keeps it: analytics runs a `.sql` query as the App. An
+unregistered name throws; a custom plugin's API is `unknown`, so cast it.

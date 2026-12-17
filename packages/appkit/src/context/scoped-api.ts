@@ -147,13 +147,17 @@ export function scopeApi<T>(
 }
 
 /**
- * Stricter than scopeApi for ctx.plugins: values read, returned or yielded,
- * including class members, run in scope and cannot expose asUser. Plain data,
- * bytes, dates, errors and native streams pass through; stream bodies are data.
+ * Stricter than scopeApi for ctx.plugins: values read, written, returned or
+ * yielded, class members and prototypes included, run in scope and cannot
+ * expose asUser; values a plugin hands to a tool's callback are scoped too.
+ * Plain data, bytes, dates, errors and native streams pass through; stream
+ * bodies are data. A handle's prototype is scoped, so it is not instanceof its
+ * raw class.
  */
 export function createScopeMembrane(scope: RequestScope): <T>(value: T) => T {
   const proxies = new WeakMap<object, object>();
   const originals = new WeakMap<object, object>();
+  const callbacks = new WeakMap<object, unknown>();
 
   const unwrap = (value: unknown): unknown =>
     value !== null && (typeof value === "object" || typeof value === "function")
@@ -188,6 +192,21 @@ export function createScopeMembrane(scope: RequestScope): <T>(value: T) => T {
     });
   };
 
+  // A tool's own callback reaches the plugin wrapped, so what the plugin passes it is scoped.
+  const toPlugin = (arg: unknown): unknown => {
+    const raw = unwrap(arg);
+    if (raw !== arg || typeof arg !== "function") return raw;
+    let callback = callbacks.get(arg);
+    if (!callback) {
+      const fn = arg as (...args: unknown[]) => unknown;
+      callback = function (this: unknown, ...args: unknown[]) {
+        return toPlugin(Reflect.apply(fn, wrap(this), args.map(wrap)));
+      };
+      callbacks.set(arg, callback);
+    }
+    return callback;
+  };
+
   const wrap = <T>(value: T): T => {
     if (
       value === null ||
@@ -203,7 +222,7 @@ export function createScopeMembrane(scope: RequestScope): <T>(value: T) => T {
       originals.set(result, value);
       return result as T;
     }
-    if (!isLive(value)) return value;
+    if (!scope.run(() => isLive(value))) return value;
 
     const shell =
       typeof value === "function" ? () => {} : Array.isArray(value) ? [] : {};
@@ -214,46 +233,63 @@ export function createScopeMembrane(scope: RequestScope): <T>(value: T) => T {
     const proxy = new Proxy(shell, {
       get: (_target, key) => read(key),
       apply: (_target, self, args) => {
-        // shortcut: arguments are unwrapped one level; a handle nested inside an argument reaches the plugin as its proxy. Unwrap deeper if a plugin needs that.
+        // shortcut: arguments are converted one level; a handle or callback nested inside an argument reaches the plugin as is. Go deeper if a plugin needs that.
         return wrap(
           scope.run(() =>
             Reflect.apply(
               value as (...args: unknown[]) => unknown,
               unwrap(self),
-              args.map(unwrap),
+              args.map(toPlugin),
             ),
           ),
         );
       },
-      set: (_target, key, next) => Reflect.set(value, key, unwrap(next)),
-      has: (_target, key) => !isIdentityMethod(key) && Reflect.has(value, key),
+      set: (_target, key, next) =>
+        scope.run(() => Reflect.set(value, key, toPlugin(next), value)),
+      has: (_target, key) =>
+        !isIdentityMethod(key) && scope.run(() => Reflect.has(value, key)),
       ownKeys: () =>
-        Reflect.ownKeys(value).filter((key) => !isIdentityMethod(key)),
-      deleteProperty: (_target, key) => Reflect.deleteProperty(value, key),
+        scope
+          .run(() => Reflect.ownKeys(value))
+          .filter((key) => !isIdentityMethod(key)),
+      deleteProperty: (_target, key) =>
+        scope.run(() => Reflect.deleteProperty(value, key)),
       defineProperty: (_target, key, descriptor) =>
-        Reflect.defineProperty(value, key, descriptor),
-      getPrototypeOf: () => Reflect.getPrototypeOf(value),
+        scope.run(() => Reflect.defineProperty(value, key, descriptor)),
+      getPrototypeOf: () =>
+        wrap(scope.run(() => Reflect.getPrototypeOf(value))),
       getOwnPropertyDescriptor: (target, key) => {
         if (isIdentityMethod(key)) return undefined;
-        const own = Reflect.getOwnPropertyDescriptor(value, key);
+        const own = scope.run(() =>
+          Reflect.getOwnPropertyDescriptor(value, key),
+        );
         if (!own) return undefined;
         if ("get" in own || "set" in own)
           return {
             get: () => read(key),
             set: own.set
               ? (next: unknown) => {
-                  Reflect.set(value, key, unwrap(next));
+                  scope.run(() =>
+                    Reflect.set(value, key, toPlugin(next), value),
+                  );
                 }
               : undefined,
             enumerable: own.enumerable,
             configurable: true,
           };
+        const shellOwn = Reflect.getOwnPropertyDescriptor(target, key);
+        if (shellOwn?.configurable === false)
+          return {
+            value: read(key),
+            writable: shellOwn.writable,
+            enumerable: shellOwn.enumerable,
+            configurable: false,
+          };
         return {
           value: read(key),
           writable: own.writable,
           enumerable: own.enumerable,
-          configurable:
-            Reflect.getOwnPropertyDescriptor(target, key)?.configurable ?? true,
+          configurable: true,
         };
       },
     });

@@ -121,9 +121,12 @@ export default tool({
 });
 ```
 
-Plugin calls use the tool's identity (the caller by default, the App with
-`runAs: "app"`). An unregistered name throws; custom plugin APIs are `unknown`
-and must be cast to their API type.
+Plugin calls run in the tool's identity (the caller by default, the App with
+`runAs: "app"`), as they do through `appkit.asUser(req)`. A plugin that chooses
+its own identity keeps it: `runQuery` runs a `.sql` query as the App even in a
+user-run tool, and only a `.obo.sql` query (here `top_zones.obo.sql`) as the
+caller, so check what each call exposes. An unregistered name throws; custom
+plugin APIs are `unknown` and must be cast to their API type.
 
 In development (`NODE_ENV=development`, as in the `dev` scripts' `tsx watch`),
 the `.ts` sources in `server/mcp/tools/` are served directly, so edits and new

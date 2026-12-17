@@ -303,6 +303,7 @@ describe("tool()", () => {
       },
       frozen: () => frozen,
       array: () => [raw],
+      frozenArray: () => Object.freeze([raw]),
       accepts: (value: Handle) => value === raw,
       get lazy() {
         reads++;
@@ -330,7 +331,10 @@ describe("tool()", () => {
       expect(reads).toBe(0);
       expect(captured.lazy).toBe("alice");
       expect(reads).toBe(1);
-      expect(handle).toBeInstanceOf(Handle);
+      expect(Object.getPrototypeOf(handle).whoami.call(handle)).toBe(
+        "handle:alice",
+      );
+      expect(Object.getPrototypeOf(handle).asUser).toBeUndefined();
       expect(handle.whoami()).toBe("handle:alice");
       expect(handle.asUser).toBeUndefined();
       expect("asUser" in handle).toBe(false);
@@ -345,12 +349,86 @@ describe("tool()", () => {
       expect(Object.keys(handles)).toEqual(["0"]);
       expect(handles[0]).toBe(handle);
       expect(handles[0].whoami()).toBe("handle:alice");
+      const frozenHandles = captured.frozenArray();
+      expect(Object.keys(frozenHandles)).toEqual(["0"]);
+      expect(frozenHandles[0].whoami()).toBe("handle:alice");
       const items = [];
       for await (const item of captured.stream()) items.push(item);
       expect(items[0]).toBe(handle);
       return items[0].whoami();
     });
     expect(results).toBe("handle:alice");
+  });
+
+  test("ctx.plugins scopes setters, callbacks a plugin calls and thenables", async () => {
+    const caller = (name: string) =>
+      snapshotCallerContext({
+        client: { name } as unknown as WorkspaceClient,
+        principal: { type: "user", userId: name },
+        tokenFingerprint: name,
+        workspaceId: Promise.resolve("ws"),
+      });
+    const whoami = () => getCallerContext()?.principal.userId;
+    class Handle {
+      whoami() {
+        return whoami();
+      }
+      asUser() {
+        return "not allowed";
+      }
+    }
+    class Settable {
+      lastSetBy: string | undefined;
+      set value(_next: unknown) {
+        this.lastSetBy = whoami();
+      }
+    }
+    const raw = new Handle();
+    const settable = new Settable();
+    const listeners = new Set<(handle: Handle) => void>();
+    const api = {
+      settable: () => settable,
+      on: (listener: (handle: Handle) => void) => listeners.add(listener),
+      off: (listener: (handle: Handle) => void) => listeners.delete(listener),
+      thenable: () => ({
+        // oxlint-disable-next-line unicorn/no-thenable -- a non-native thenable is the case under test
+        then: (resolve: (handle: Handle) => void) => resolve(raw),
+      }),
+    };
+    const t = tool({
+      description: "capture a plugin",
+      schema: z.object({}),
+      execute: (_args, ctx) => ctx.plugins.a as typeof api,
+    });
+    const captured = (await runInCallerContext(caller("alice"), () =>
+      t.execute({}, { plugins: { a: api } }),
+    )) as typeof api;
+    const received: Handle[] = [];
+    const listener = (handle: Handle) => {
+      received.push(handle);
+    };
+    const results = await runInCallerContext(caller("bob"), async () => {
+      const target = captured.settable();
+      target.value = 1;
+      captured.on(listener);
+      for (const notify of listeners) notify(raw);
+      const resolved =
+        await (captured.thenable() as unknown as Promise<Handle>);
+      return {
+        setter: settable.lastSetBy,
+        callback: received[0].whoami(),
+        callbackAsUser: received[0].asUser,
+        thenable: resolved.whoami(),
+        removed: captured.off(listener),
+      };
+    });
+    expect(results).toEqual({
+      setter: "alice",
+      callback: "alice",
+      callbackAsUser: undefined,
+      thenable: "alice",
+      removed: true,
+    });
   });
 
   test("ctx.plugins preserves plain data, bytes and other opaque values", async () => {
