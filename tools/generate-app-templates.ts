@@ -261,19 +261,27 @@ function postProcess(appDir: string, app: AppTemplate): void {
     process.exit(syncStatus);
   }
 
-  // 3b. The sync marks mcp required=False (it declares no resources), so a
-  // second `apps init --template <variant>` would not enable it by default.
-  // requiredByTemplate is what the CLI scaffolds by default (server has it),
-  // so mark mcp for the MCP variants.
+  // 3b. The installed SDK's manifest may still hide mcp until a release ships
+  // it un-hidden, so the sync above can drop the entry entirely. A second
+  // `apps init --template <variant>` selects what requiredByTemplate marks
+  // (server has it), so restore mcp from the source template if needed and
+  // mark it for the MCP variants.
   if (app.features.includes("mcp")) {
     const pluginsPath = join(appDir, "appkit.plugins.json");
     const plugins = JSON.parse(readFileSync(pluginsPath, "utf-8")) as {
-      plugins?: Record<string, Record<string, unknown>>;
+      plugins: Record<string, Record<string, unknown>>;
     };
-    if (plugins.plugins?.mcp) {
-      plugins.plugins.mcp.requiredByTemplate = true;
-      writeFileSync(pluginsPath, `${JSON.stringify(plugins, null, 2)}\n`);
+    const templatePlugins = JSON.parse(
+      readFileSync(join(TEMPLATE_PATH, "appkit.plugins.json"), "utf-8"),
+    ) as { plugins: Record<string, Record<string, unknown>> };
+    const entry = plugins.plugins.mcp ?? templatePlugins.plugins.mcp;
+    if (!entry) {
+      throw new Error(
+        "No mcp entry in the variant's or the source template's appkit.plugins.json",
+      );
     }
+    plugins.plugins.mcp = { ...entry, requiredByTemplate: true };
+    writeFileSync(pluginsPath, `${JSON.stringify(plugins, null, 2)}\n`);
   }
 
   // 4. Replace the resolved workspace host URL with a placeholder.
