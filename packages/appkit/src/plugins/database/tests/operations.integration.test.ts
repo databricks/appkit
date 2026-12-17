@@ -348,6 +348,7 @@ async function boot(
     // names, which the boot payload must still publish intact.
     env: {
       DATABRICKS_HOST: workspace.url,
+      DATABRICKS_WORKSPACE_ID: "12345",
       DATABRICKS_APP_NAME: "notes",
       PGHOST: "lakebase.invalid",
       PGDATABASE: "notes",
@@ -501,6 +502,48 @@ describe("a database plugin without routes", () => {
 });
 
 describe("a database plugin with routes", () => {
+  test("uses the Apps gateway caller for reads and writes without a user token", async () => {
+    const ran = executions();
+    const { request } = await boot({ routes: fixtureRoutes(ran) });
+    const id = "9007199254740993";
+    const page = { "sec-fetch-site": "same-origin" };
+    const body = JSON.stringify({ title: "Plan" });
+    const created = await request(
+      "POST",
+      "/api/database/operations/notes.create",
+      {
+        body,
+        headers: {
+          ...page,
+          "x-forwarded-user": `${id}@12345`,
+          "x-forwarded-email": SENTINEL.email,
+        },
+      },
+    );
+    expect(created.status).toBe(201);
+    const note = PublicNote.parse(json(created));
+    expect(note.ownerId).toBe(id);
+    expect(created.headers.get("x-appkit-database-actor")).toBe(
+      discriminator(id),
+    );
+
+    const get = (user: string) =>
+      request(
+        "GET",
+        `/api/database/operations/notes.get?input=${encodeURIComponent(JSON.stringify({ id: note.id }))}`,
+        { headers: { "x-forwarded-user": user } },
+      );
+    // A bare id, as some deployed paths send it, names the same caller.
+    for (const user of [`${id}@12345`, id]) {
+      const read = await get(user);
+      expect(read.status).toBe(200);
+      expect(json(read)).toEqual(note);
+    }
+    expect((await get("456@12345")).status).toBe(404);
+    expect((await get(`${id}@54321`)).status).toBe(401);
+    expect(workspace.authorizations).toEqual([]);
+  });
+
   test("publishes each served operation in the boot payload and round-trips GET and POST as JSON", async () => {
     const ran = executions();
     const { payload, call } = await boot({ routes: fixtureRoutes(ran) });
