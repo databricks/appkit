@@ -24,7 +24,8 @@
     "noFallthroughCasesInSwitch": true,
     "noUncheckedSideEffectImports": true,
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@databricks/appkit-ui/*": ["../../../packages/appkit-ui/dist/*"]
     }
   },
   "include": ["src", "mcp", "../shared/appkit-types"]

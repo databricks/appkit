@@ -9,139 +9,34 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as UiVariantsRouteRouteImport } from './routes/ui-variants.route'
-import { Route as TypeSafetyRouteRouteImport } from './routes/type-safety.route'
-import { Route as TelemetryRouteRouteImport } from './routes/telemetry.route'
-import { Route as SqlHelpersRouteRouteImport } from './routes/sql-helpers.route'
-import { Route as SmartDashboardRouteRouteImport } from './routes/smart-dashboard.route'
-import { Route as ServingRouteRouteImport } from './routes/serving.route'
-import { Route as ReconnectRouteRouteImport } from './routes/reconnect.route'
-import { Route as QueryDedupRouteRouteImport } from './routes/query-dedup.route'
-import { Route as PolicyMatrixRouteRouteImport } from './routes/policy-matrix.route'
-import { Route as PickupZonesRouteRouteImport } from './routes/pickup-zones.route'
-import { Route as MetricViewsRouteRouteImport } from './routes/metric-views.route'
-import { Route as LakebaseRouteRouteImport } from './routes/lakebase.route'
-import { Route as JobsRouteRouteImport } from './routes/jobs.route'
-import { Route as GenieRouteRouteImport } from './routes/genie.route'
-import { Route as FilesRouteRouteImport } from './routes/files.route'
-import { Route as ErrorPageRouteRouteImport } from './routes/error-page.route'
-import { Route as DatabaseRouteRouteImport } from './routes/database.route'
-import { Route as DataVisualizationRouteRouteImport } from './routes/data-visualization.route'
-import { Route as ChartInferenceRouteRouteImport } from './routes/chart-inference.route'
-import { Route as ArrowAnalyticsRouteRouteImport } from './routes/arrow-analytics.route'
-import { Route as AnalyticsRouteRouteImport } from './routes/analytics.route'
-import { Route as AiSearchRouteRouteImport } from './routes/ai-search.route'
-import { Route as AgentRouteRouteImport } from './routes/agent.route'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AgentRouteRouteImport } from './routes/agent.route'
+import { Route as AiSearchRouteRouteImport } from './routes/ai-search.route'
+import { Route as AnalyticsRouteRouteImport } from './routes/analytics.route'
+import { Route as ArrowAnalyticsRouteRouteImport } from './routes/arrow-analytics.route'
+import { Route as ChartInferenceRouteRouteImport } from './routes/chart-inference.route'
+import { Route as DataVisualizationRouteRouteImport } from './routes/data-visualization.route'
+import { Route as DatabaseRouteRouteImport } from './routes/database.route'
+import { Route as ErrorPageRouteRouteImport } from './routes/error-page.route'
+import { Route as FilesRouteRouteImport } from './routes/files.route'
+import { Route as GenieRouteRouteImport } from './routes/genie.route'
+import { Route as JobsRouteRouteImport } from './routes/jobs.route'
+import { Route as LakebaseRouteRouteImport } from './routes/lakebase.route'
+import { Route as MetricViewsRouteRouteImport } from './routes/metric-views.route'
+import { Route as PickupZonesRouteRouteImport } from './routes/pickup-zones.route'
+import { Route as PolicyMatrixRouteRouteImport } from './routes/policy-matrix.route'
+import { Route as QueryDedupRouteRouteImport } from './routes/query-dedup.route'
+import { Route as ReconnectRouteRouteImport } from './routes/reconnect.route'
+import { Route as ServingRouteRouteImport } from './routes/serving.route'
+import { Route as SmartDashboardRouteRouteImport } from './routes/smart-dashboard.route'
+import { Route as SqlHelpersRouteRouteImport } from './routes/sql-helpers.route'
+import { Route as TelemetryRouteRouteImport } from './routes/telemetry.route'
+import { Route as TypeSafetyRouteRouteImport } from './routes/type-safety.route'
+import { Route as UiVariantsRouteRouteImport } from './routes/ui-variants.route'
 
-const UiVariantsRouteRoute = UiVariantsRouteRouteImport.update({
-  id: '/ui-variants',
-  path: '/ui-variants',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const TypeSafetyRouteRoute = TypeSafetyRouteRouteImport.update({
-  id: '/type-safety',
-  path: '/type-safety',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const TelemetryRouteRoute = TelemetryRouteRouteImport.update({
-  id: '/telemetry',
-  path: '/telemetry',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SqlHelpersRouteRoute = SqlHelpersRouteRouteImport.update({
-  id: '/sql-helpers',
-  path: '/sql-helpers',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SmartDashboardRouteRoute = SmartDashboardRouteRouteImport.update({
-  id: '/smart-dashboard',
-  path: '/smart-dashboard',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ServingRouteRoute = ServingRouteRouteImport.update({
-  id: '/serving',
-  path: '/serving',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ReconnectRouteRoute = ReconnectRouteRouteImport.update({
-  id: '/reconnect',
-  path: '/reconnect',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const QueryDedupRouteRoute = QueryDedupRouteRouteImport.update({
-  id: '/query-dedup',
-  path: '/query-dedup',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const PolicyMatrixRouteRoute = PolicyMatrixRouteRouteImport.update({
-  id: '/policy-matrix',
-  path: '/policy-matrix',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const PickupZonesRouteRoute = PickupZonesRouteRouteImport.update({
-  id: '/pickup-zones',
-  path: '/pickup-zones',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const MetricViewsRouteRoute = MetricViewsRouteRouteImport.update({
-  id: '/metric-views',
-  path: '/metric-views',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const LakebaseRouteRoute = LakebaseRouteRouteImport.update({
-  id: '/lakebase',
-  path: '/lakebase',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const JobsRouteRoute = JobsRouteRouteImport.update({
-  id: '/jobs',
-  path: '/jobs',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const GenieRouteRoute = GenieRouteRouteImport.update({
-  id: '/genie',
-  path: '/genie',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const FilesRouteRoute = FilesRouteRouteImport.update({
-  id: '/files',
-  path: '/files',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ErrorPageRouteRoute = ErrorPageRouteRouteImport.update({
-  id: '/error-page',
-  path: '/error-page',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const DatabaseRouteRoute = DatabaseRouteRouteImport.update({
-  id: '/database',
-  path: '/database',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const DataVisualizationRouteRoute = DataVisualizationRouteRouteImport.update({
-  id: '/data-visualization',
-  path: '/data-visualization',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ChartInferenceRouteRoute = ChartInferenceRouteRouteImport.update({
-  id: '/chart-inference',
-  path: '/chart-inference',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ArrowAnalyticsRouteRoute = ArrowAnalyticsRouteRouteImport.update({
-  id: '/arrow-analytics',
-  path: '/arrow-analytics',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AnalyticsRouteRoute = AnalyticsRouteRouteImport.update({
-  id: '/analytics',
-  path: '/analytics',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AiSearchRouteRoute = AiSearchRouteRouteImport.update({
-  id: '/ai-search',
-  path: '/ai-search',
+const IndexRoute = IndexRouteImport.update({
+  id: '/',
+  path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AgentRouteRoute = AgentRouteRouteImport.update({
@@ -149,9 +44,114 @@ const AgentRouteRoute = AgentRouteRouteImport.update({
   path: '/agent',
   getParentRoute: () => rootRouteImport,
 } as any)
-const IndexRoute = IndexRouteImport.update({
-  id: '/',
-  path: '/',
+const AiSearchRouteRoute = AiSearchRouteRouteImport.update({
+  id: '/ai-search',
+  path: '/ai-search',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AnalyticsRouteRoute = AnalyticsRouteRouteImport.update({
+  id: '/analytics',
+  path: '/analytics',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ArrowAnalyticsRouteRoute = ArrowAnalyticsRouteRouteImport.update({
+  id: '/arrow-analytics',
+  path: '/arrow-analytics',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ChartInferenceRouteRoute = ChartInferenceRouteRouteImport.update({
+  id: '/chart-inference',
+  path: '/chart-inference',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DataVisualizationRouteRoute = DataVisualizationRouteRouteImport.update({
+  id: '/data-visualization',
+  path: '/data-visualization',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DatabaseRouteRoute = DatabaseRouteRouteImport.update({
+  id: '/database',
+  path: '/database',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ErrorPageRouteRoute = ErrorPageRouteRouteImport.update({
+  id: '/error-page',
+  path: '/error-page',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FilesRouteRoute = FilesRouteRouteImport.update({
+  id: '/files',
+  path: '/files',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GenieRouteRoute = GenieRouteRouteImport.update({
+  id: '/genie',
+  path: '/genie',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const JobsRouteRoute = JobsRouteRouteImport.update({
+  id: '/jobs',
+  path: '/jobs',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LakebaseRouteRoute = LakebaseRouteRouteImport.update({
+  id: '/lakebase',
+  path: '/lakebase',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MetricViewsRouteRoute = MetricViewsRouteRouteImport.update({
+  id: '/metric-views',
+  path: '/metric-views',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PickupZonesRouteRoute = PickupZonesRouteRouteImport.update({
+  id: '/pickup-zones',
+  path: '/pickup-zones',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PolicyMatrixRouteRoute = PolicyMatrixRouteRouteImport.update({
+  id: '/policy-matrix',
+  path: '/policy-matrix',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const QueryDedupRouteRoute = QueryDedupRouteRouteImport.update({
+  id: '/query-dedup',
+  path: '/query-dedup',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ReconnectRouteRoute = ReconnectRouteRouteImport.update({
+  id: '/reconnect',
+  path: '/reconnect',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ServingRouteRoute = ServingRouteRouteImport.update({
+  id: '/serving',
+  path: '/serving',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SmartDashboardRouteRoute = SmartDashboardRouteRouteImport.update({
+  id: '/smart-dashboard',
+  path: '/smart-dashboard',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SqlHelpersRouteRoute = SqlHelpersRouteRouteImport.update({
+  id: '/sql-helpers',
+  path: '/sql-helpers',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TelemetryRouteRoute = TelemetryRouteRouteImport.update({
+  id: '/telemetry',
+  path: '/telemetry',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TypeSafetyRouteRoute = TypeSafetyRouteRouteImport.update({
+  id: '/type-safety',
+  path: '/type-safety',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const UiVariantsRouteRoute = UiVariantsRouteRouteImport.update({
+  id: '/ui-variants',
+  path: '/ui-variants',
   getParentRoute: () => rootRouteImport,
 } as any)
 
@@ -344,158 +344,11 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/ui-variants': {
-      id: '/ui-variants'
-      path: '/ui-variants'
-      fullPath: '/ui-variants'
-      preLoaderRoute: typeof UiVariantsRouteRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/type-safety': {
-      id: '/type-safety'
-      path: '/type-safety'
-      fullPath: '/type-safety'
-      preLoaderRoute: typeof TypeSafetyRouteRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/telemetry': {
-      id: '/telemetry'
-      path: '/telemetry'
-      fullPath: '/telemetry'
-      preLoaderRoute: typeof TelemetryRouteRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/sql-helpers': {
-      id: '/sql-helpers'
-      path: '/sql-helpers'
-      fullPath: '/sql-helpers'
-      preLoaderRoute: typeof SqlHelpersRouteRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/smart-dashboard': {
-      id: '/smart-dashboard'
-      path: '/smart-dashboard'
-      fullPath: '/smart-dashboard'
-      preLoaderRoute: typeof SmartDashboardRouteRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/serving': {
-      id: '/serving'
-      path: '/serving'
-      fullPath: '/serving'
-      preLoaderRoute: typeof ServingRouteRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/reconnect': {
-      id: '/reconnect'
-      path: '/reconnect'
-      fullPath: '/reconnect'
-      preLoaderRoute: typeof ReconnectRouteRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/query-dedup': {
-      id: '/query-dedup'
-      path: '/query-dedup'
-      fullPath: '/query-dedup'
-      preLoaderRoute: typeof QueryDedupRouteRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/policy-matrix': {
-      id: '/policy-matrix'
-      path: '/policy-matrix'
-      fullPath: '/policy-matrix'
-      preLoaderRoute: typeof PolicyMatrixRouteRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/pickup-zones': {
-      id: '/pickup-zones'
-      path: '/pickup-zones'
-      fullPath: '/pickup-zones'
-      preLoaderRoute: typeof PickupZonesRouteRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/metric-views': {
-      id: '/metric-views'
-      path: '/metric-views'
-      fullPath: '/metric-views'
-      preLoaderRoute: typeof MetricViewsRouteRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/lakebase': {
-      id: '/lakebase'
-      path: '/lakebase'
-      fullPath: '/lakebase'
-      preLoaderRoute: typeof LakebaseRouteRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/jobs': {
-      id: '/jobs'
-      path: '/jobs'
-      fullPath: '/jobs'
-      preLoaderRoute: typeof JobsRouteRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/genie': {
-      id: '/genie'
-      path: '/genie'
-      fullPath: '/genie'
-      preLoaderRoute: typeof GenieRouteRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/files': {
-      id: '/files'
-      path: '/files'
-      fullPath: '/files'
-      preLoaderRoute: typeof FilesRouteRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/error-page': {
-      id: '/error-page'
-      path: '/error-page'
-      fullPath: '/error-page'
-      preLoaderRoute: typeof ErrorPageRouteRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/database': {
-      id: '/database'
-      path: '/database'
-      fullPath: '/database'
-      preLoaderRoute: typeof DatabaseRouteRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/data-visualization': {
-      id: '/data-visualization'
-      path: '/data-visualization'
-      fullPath: '/data-visualization'
-      preLoaderRoute: typeof DataVisualizationRouteRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/chart-inference': {
-      id: '/chart-inference'
-      path: '/chart-inference'
-      fullPath: '/chart-inference'
-      preLoaderRoute: typeof ChartInferenceRouteRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/arrow-analytics': {
-      id: '/arrow-analytics'
-      path: '/arrow-analytics'
-      fullPath: '/arrow-analytics'
-      preLoaderRoute: typeof ArrowAnalyticsRouteRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/analytics': {
-      id: '/analytics'
-      path: '/analytics'
-      fullPath: '/analytics'
-      preLoaderRoute: typeof AnalyticsRouteRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/ai-search': {
-      id: '/ai-search'
-      path: '/ai-search'
-      fullPath: '/ai-search'
-      preLoaderRoute: typeof AiSearchRouteRouteImport
+    '/': {
+      id: '/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/agent': {
@@ -505,11 +358,158 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AgentRouteRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/': {
-      id: '/'
-      path: '/'
-      fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
+    '/ai-search': {
+      id: '/ai-search'
+      path: '/ai-search'
+      fullPath: '/ai-search'
+      preLoaderRoute: typeof AiSearchRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/analytics': {
+      id: '/analytics'
+      path: '/analytics'
+      fullPath: '/analytics'
+      preLoaderRoute: typeof AnalyticsRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/arrow-analytics': {
+      id: '/arrow-analytics'
+      path: '/arrow-analytics'
+      fullPath: '/arrow-analytics'
+      preLoaderRoute: typeof ArrowAnalyticsRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/chart-inference': {
+      id: '/chart-inference'
+      path: '/chart-inference'
+      fullPath: '/chart-inference'
+      preLoaderRoute: typeof ChartInferenceRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/data-visualization': {
+      id: '/data-visualization'
+      path: '/data-visualization'
+      fullPath: '/data-visualization'
+      preLoaderRoute: typeof DataVisualizationRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/database': {
+      id: '/database'
+      path: '/database'
+      fullPath: '/database'
+      preLoaderRoute: typeof DatabaseRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/error-page': {
+      id: '/error-page'
+      path: '/error-page'
+      fullPath: '/error-page'
+      preLoaderRoute: typeof ErrorPageRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/files': {
+      id: '/files'
+      path: '/files'
+      fullPath: '/files'
+      preLoaderRoute: typeof FilesRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/genie': {
+      id: '/genie'
+      path: '/genie'
+      fullPath: '/genie'
+      preLoaderRoute: typeof GenieRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/jobs': {
+      id: '/jobs'
+      path: '/jobs'
+      fullPath: '/jobs'
+      preLoaderRoute: typeof JobsRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lakebase': {
+      id: '/lakebase'
+      path: '/lakebase'
+      fullPath: '/lakebase'
+      preLoaderRoute: typeof LakebaseRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/metric-views': {
+      id: '/metric-views'
+      path: '/metric-views'
+      fullPath: '/metric-views'
+      preLoaderRoute: typeof MetricViewsRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pickup-zones': {
+      id: '/pickup-zones'
+      path: '/pickup-zones'
+      fullPath: '/pickup-zones'
+      preLoaderRoute: typeof PickupZonesRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/policy-matrix': {
+      id: '/policy-matrix'
+      path: '/policy-matrix'
+      fullPath: '/policy-matrix'
+      preLoaderRoute: typeof PolicyMatrixRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/query-dedup': {
+      id: '/query-dedup'
+      path: '/query-dedup'
+      fullPath: '/query-dedup'
+      preLoaderRoute: typeof QueryDedupRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reconnect': {
+      id: '/reconnect'
+      path: '/reconnect'
+      fullPath: '/reconnect'
+      preLoaderRoute: typeof ReconnectRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/serving': {
+      id: '/serving'
+      path: '/serving'
+      fullPath: '/serving'
+      preLoaderRoute: typeof ServingRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/smart-dashboard': {
+      id: '/smart-dashboard'
+      path: '/smart-dashboard'
+      fullPath: '/smart-dashboard'
+      preLoaderRoute: typeof SmartDashboardRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sql-helpers': {
+      id: '/sql-helpers'
+      path: '/sql-helpers'
+      fullPath: '/sql-helpers'
+      preLoaderRoute: typeof SqlHelpersRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/telemetry': {
+      id: '/telemetry'
+      path: '/telemetry'
+      fullPath: '/telemetry'
+      preLoaderRoute: typeof TelemetryRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/type-safety': {
+      id: '/type-safety'
+      path: '/type-safety'
+      fullPath: '/type-safety'
+      preLoaderRoute: typeof TypeSafetyRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ui-variants': {
+      id: '/ui-variants'
+      path: '/ui-variants'
+      fullPath: '/ui-variants'
+      preLoaderRoute: typeof UiVariantsRouteRouteImport
       parentRoute: typeof rootRouteImport
     }
   }

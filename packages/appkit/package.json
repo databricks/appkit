@@ -126,7 +126,7 @@
     "obug": "2.1.1",
     "pg": "8.18.0",
     "picocolors": "1.1.1",
-    "semver": "7.7.3",
+    "semver": "7.8.6",
     "shared": "workspace:*",
     "vite": "8.4.1",
     "vite-plugin-singlefile": "2.3.4",

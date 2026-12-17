@@ -371,7 +371,11 @@ describe("parseDepSpec", () => {
 describe("reconcileDeps (never-downgrade guard)", () => {
   it("installs a package that is not already present", () => {
     const res = reconcileDeps(["lucide-react@^0.554.0"], {}, semver);
-    expect(res).toEqual({ install: ["lucide-react@^0.554.0"], skipped: [] });
+    expect(res).toEqual({
+      install: ["lucide-react@^0.554.0"],
+      skipped: [],
+      warnings: [],
+    });
   });
 
   // ^0.x locks the minor, so 0.73.0 is outside ^0.41.0 — must not be downgraded.
@@ -384,6 +388,7 @@ describe("reconcileDeps (never-downgrade guard)", () => {
     expect(res).toEqual({
       install: [],
       skipped: ["@databricks/appkit-ui@^0.41.0"],
+      warnings: [],
     });
   });
 
@@ -396,12 +401,17 @@ describe("reconcileDeps (never-downgrade guard)", () => {
     expect(res).toEqual({
       install: ["@databricks/appkit-ui@^0.41.0"],
       skipped: [],
+      warnings: [],
     });
   });
 
   it("skips when the installed exact version equals the requested one", () => {
     const res = reconcileDeps(["react@19.2.0"], { react: "19.2.0" }, semver);
-    expect(res).toEqual({ install: [], skipped: ["react@19.2.0"] });
+    expect(res).toEqual({
+      install: [],
+      skipped: ["react@19.2.0"],
+      warnings: [],
+    });
   });
 
   it("skips a caret-range dep already satisfied by a newer install", () => {
@@ -410,10 +420,14 @@ describe("reconcileDeps (never-downgrade guard)", () => {
       { typescript: "^5.9.0" },
       semver,
     );
-    expect(res).toEqual({ install: [], skipped: ["typescript@^5.0.0"] });
+    expect(res).toEqual({
+      install: [],
+      skipped: ["typescript@^5.0.0"],
+      warnings: [],
+    });
   });
 
-  it("leaves an unparseable installed range untouched (workspace:*)", () => {
+  it("leaves an unparseable installed range untouched (workspace:*), with a warning", () => {
     const res = reconcileDeps(
       ["@databricks/appkit-ui@^0.41.0"],
       { "@databricks/appkit-ui": "workspace:*" },
@@ -422,11 +436,80 @@ describe("reconcileDeps (never-downgrade guard)", () => {
     expect(res).toEqual({
       install: [],
       skipped: ["@databricks/appkit-ui@^0.41.0"],
+      warnings: [
+        '@databricks/appkit-ui: requested "^0.41.0" and installed "workspace:*" can\'t be compared, so "^0.41.0" was not applied.',
+      ],
     });
+  });
+
+  // Regression (PR #795 review): semver 7.8.6 rejects `0.x.3`, which used to make
+  // the requested lucide-react upgrade silently skip after the component files
+  // were written. A legacy numeric installed range is now upgraded, with a warning.
+  it("upgrades a legacy installed range (0.x.3) instead of skipping it", () => {
+    const res = reconcileDeps(
+      ["lucide-react@^0.554.0"],
+      { "lucide-react": "0.x.3" },
+      semver,
+    );
+    expect(res.install).toEqual(["lucide-react@^0.554.0"]);
+    expect(res.skipped).toEqual([]);
+    expect(res.warnings).toEqual([
+      'lucide-react: installed range "0.x.3" isn\'t parsed by this semver version; compared using its lower bound 0.0.0.',
+    ]);
+  });
+
+  // Legacy installed ranges are compared by their lower bound, never forced.
+  it("compares other legacy installed ranges by their lower bound (no downgrade)", () => {
+    // 0.x → lower bound 0.0.0 → upgrade; 1.x.3 → 1.0.0 ≥ 0.554.0 → keep;
+    // 0.554 is parseable and equal to the floor → keep.
+    expect(
+      reconcileDeps(
+        ["lucide-react@^0.554.0"],
+        { "lucide-react": "0.x" },
+        semver,
+      ).install,
+    ).toEqual(["lucide-react@^0.554.0"]);
+    expect(
+      reconcileDeps(
+        ["lucide-react@^0.554.0"],
+        { "lucide-react": "1.x.3" },
+        semver,
+      ).install,
+    ).toEqual([]);
+    expect(
+      reconcileDeps(
+        ["lucide-react@^0.554.0"],
+        { "lucide-react": "0.554" },
+        semver,
+      ).install,
+    ).toEqual([]);
+  });
+
+  it("uses a legacy requested range's lower bound (1.x.3 upgrades ^0.554.0)", () => {
+    const res = reconcileDeps(
+      ["lucide-react@1.x.3"],
+      { "lucide-react": "^0.554.0" },
+      semver,
+    );
+    expect(res.install).toEqual(["lucide-react@1.x.3"]);
+    expect(res.skipped).toEqual([]);
+  });
+
+  it("warns when a requested range cannot be compared (not silent)", () => {
+    const res = reconcileDeps(
+      ["lucide-react@latest"],
+      { "lucide-react": "^0.554.0" },
+      semver,
+    );
+    expect(res.install).toEqual([]);
+    expect(res.skipped).toEqual(["lucide-react@latest"]);
+    expect(res.warnings).toEqual([
+      'lucide-react: requested "latest" and installed "^0.554.0" can\'t be compared, so "latest" was not applied.',
+    ]);
   });
 
   it("keeps a present package when the registry asks for no specific version", () => {
     const res = reconcileDeps(["lodash"], { lodash: "^4.17.0" }, semver);
-    expect(res).toEqual({ install: [], skipped: ["lodash"] });
+    expect(res).toEqual({ install: [], skipped: ["lodash"], warnings: [] });
   });
 });
