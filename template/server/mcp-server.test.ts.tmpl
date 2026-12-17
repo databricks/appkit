@@ -1,0 +1,100 @@
+{{if .plugins.mcp -}}
+import { mcp } from '@databricks/appkit/beta';
+import { createTestApp } from '@databricks/appkit/testing';
+import { describe, expect, test } from 'vitest';
+import { z } from 'zod';
+import { mcpConfig } from './mcp-server';
+
+const headers = {
+  accept: 'application/json, text/event-stream',
+  'mcp-protocol-version': '2025-03-26',
+};
+
+const RpcResponse = z.object({
+  result: z
+    .object({
+      serverInfo: z.object({ name: z.string() }).optional(),
+      tools: z.array(z.object({ name: z.string() })).optional(),
+      isError: z.boolean().optional(),
+      content: z.array(z.object({ text: z.string().optional() })).optional(),
+    })
+    .optional(),
+  error: z.object({ message: z.string() }).optional(),
+});
+
+/** A JSON-RPC POST to /mcp; the reply may be plain JSON or an SSE event. */
+async function rpc(
+  app: { post: (path: string, options: object) => Promise<Response> },
+  method: string,
+  params: object = {},
+  extra: object = {},
+): Promise<z.output<typeof RpcResponse>> {
+  const response = await app.post('/mcp', {
+    ...extra,
+    headers,
+    body: { jsonrpc: '2.0', id: 1, method, params },
+  });
+  const raw = await response.text();
+  // The reply is plain JSON or an SSE stream whose events may open with
+  // comments (`: keepalive`); use its first `data: ` line if there is one.
+  const dataLine = raw.split('\n').find((line) => line.startsWith('data: '));
+  const data = dataLine ? dataLine.slice(6) : raw;
+  return RpcResponse.parse(JSON.parse(data));
+}
+
+const initialize = {
+  protocolVersion: '2025-03-26',
+  capabilities: {},
+  clientInfo: { name: 'test', version: '1' },
+};
+
+const Identity = z.object({ id: z.string(), userName: z.string() });
+
+describe('mcp server', () => {
+  test('serves the template tools at /mcp', async () => {
+    const app = await createTestApp({
+      plugins: [mcp(mcpConfig)],
+      nodeEnv: 'production',
+    });
+    try {
+      const boot = await rpc(app, 'initialize', initialize);
+      expect(boot.result?.serverInfo?.name).toBe(mcpConfig.name);
+
+      const list = await rpc(app, 'tools/list');
+      expect(list.result?.tools?.map((tool) => tool.name)).toEqual([
+        'app_identity',
+        'caller_identity',
+      ]);
+
+      // The App tool serves the App service principal, with or without a caller.
+      for (const extra of [{}, { obo: true }]) {
+        const call = await rpc(app, 'tools/call', { name: 'app_identity', arguments: {} }, extra);
+        expect(call.result?.isError).toBeUndefined();
+        const identity = Identity.parse(JSON.parse(call.result?.content?.[0]?.text ?? '{}'));
+        expect(identity).toMatchObject({ id: 'test-service-user', userName: 'test-service-user' });
+      }
+
+      // With a caller (obo), the user tool runs as the caller.
+      // One mock answers the App and the caller alike, so these assertions
+      // prove the identity rule — a user tool runs with a caller and is
+      // refused without one — but cannot tell which client ran the tool.
+      const withCaller = await rpc(
+        app,
+        'tools/call',
+        { name: 'caller_identity', arguments: {} },
+        { obo: true },
+      );
+      expect(withCaller.result?.isError).toBeUndefined();
+      const caller = Identity.parse(JSON.parse(withCaller.result?.content?.[0]?.text ?? '{}'));
+      expect(caller).toMatchObject({ id: 'test-service-user', userName: 'test-service-user' });
+
+      // Without one, the request is refused: no caller, no tool run.
+      const withoutCaller = await rpc(app, 'tools/call', { name: 'caller_identity', arguments: {} });
+      expect(withoutCaller.result?.isError).toBe(true);
+      expect(withoutCaller.result?.content?.[0]?.text).toContain('requires a user token');
+    } finally {
+      await app.close();
+    }
+  });
+});
+{{- end}}

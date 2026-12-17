@@ -107,6 +107,8 @@ selectSmokePackageManager(SCRATCH_DIR, packageManager);
 const placeholders = {
   "{{.projectName}}": "smoke-test-app",
   "{{.appDescription}}": "Smoke test app",
+  // js-escaped for a JS string literal (template/server/mcp-server.ts)
+  "{{js .appDescription}}": "Smoke test app",
   '{{or .packageManager "pnpm"}}': packageManager,
 };
 
@@ -205,10 +207,14 @@ if (existsSync(serverTsPath)) {
   const beta = names.filter((name) => plugins[name]?.stability === "beta");
   const stable = names.filter((name) => !beta.includes(name));
   // Apps set the AI Search index columns after scaffolding, as the plugin's setup steps say.
+  // Apps set the AI Search index columns after scaffolding, as the plugin's setup steps say.
+  // The MCP server needs its config; a bare mcp() discovers server/mcp/, which the template has none of.
   const register = (name: string) =>
     name === "aiSearch"
       ? "aiSearch({ indexes: { default: { columns: ['id'] } } })"
-      : `${name}()`;
+      : name === "mcp"
+        ? "mcp(mcpConfig)"
+        : `${name}()`;
   const imports = [
     `import { ${["createApp", ...stable].join(", ")} } from '@databricks/appkit';`,
     ...(beta.length
@@ -221,7 +227,9 @@ if (existsSync(serverTsPath)) {
       imports.join("\n"),
     )
     .replace(
-      /{{- range \$name, \$_ := \.plugins}}\s*{{\$name}}\(\),\s*{{- end}}/,
+      // The loop's body holds one nested `{{if eq $name "mcp"}}`, so its own
+      // `{{- end}}` comes first; the pair of `{{- end}}`s closes the range.
+      /{{- range \$name, \$_ := \.plugins}}[\s\S]*?{{- end}}\s*{{- end}}/,
       names.map((name) => `    ${register(name)},`).join("\n"),
     );
   writeFileSync(serverTsPath, source);
@@ -252,6 +260,7 @@ const tmplRenames = [
   [".env.tmpl", ".env"],
   [".env.example.tmpl", ".env.example"],
   ["databricks.yml.tmpl", "databricks.yml"],
+  ["server/mcp-server.test.ts.tmpl", "server/mcp-server.test.ts"],
 ];
 
 for (const [src, dst] of tmplRenames) {

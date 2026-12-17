@@ -130,8 +130,13 @@ Pass `tools(plugins)` to define the server in code. This turns discovery off:
 `description` and `allowedOrigins` in code. Without `tools`, these code values
 override the matching `mcp.md` fields.
 
-`databricks apps init` does not offer this plugin yet. Add it to your server
-entry yourself:
+Scaffold an app with this plugin by adding `mcp` to the features:
+
+```bash
+databricks apps init --features mcp
+```
+
+Or add it to your server entry yourself:
 
 ```ts
 import { createApp, genie, server, tool } from "@databricks/appkit";

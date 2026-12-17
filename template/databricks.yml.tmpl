@@ -48,6 +48,13 @@ resources:
       resources:
 {{.bundle.resources}}
 {{- end}}
+{{- if .plugins.mcp}}
+
+# MCP: after deploy, register the app as a Unity Catalog MCP service with
+#   npx @databricks/appkit mcp register <catalog.schema.name> --grant <group>
+# The command prints the Unity Gateway URL to give MCP clients. Declare the
+# App-backed MCP service here once bundles support `source_app`.
+{{- end}}
 
 targets:
   default:

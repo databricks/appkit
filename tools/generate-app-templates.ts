@@ -95,6 +95,12 @@ const APP_TEMPLATES: AppTemplate[] = [
       "Node.js app with AI/BI Genie for natural language data queries",
   },
   {
+    name: "appkit-mcp-server",
+    features: ["mcp"],
+    description:
+      "Node.js app serving its tools as an MCP server on /mcp, for Unity Gateway and MCP clients",
+  },
+  {
     name: "appkit-files",
     features: ["files"],
     set: {
@@ -215,6 +221,34 @@ function postProcess(appDir: string, app: AppTemplate): void {
   );
   writeFileSync(join(appDir, "databricks.yml.tmpl"), databricksYmlTmpl);
 
+  // The rendered mcp-server.ts keeps THIS scaffold's name and description, so
+  // also ship the source template's file as .tmpl: on a second
+  // `apps init --template <variant>`, the CLI's lexical walk lets the .tmpl
+  // overwrite the rendered file with the new project's values. The wrapper is
+  // stripped so the file always renders, matching the static server.ts, which
+  // already registers mcp — a later `appkit plugin sync --write` in a
+  // scaffolded variant drops the requiredByTemplate flag below, so the re-init
+  // may not select mcp, and a wrapped .tmpl would render empty and be dropped,
+  // leaving the stale rendered file in place.
+  if (existsSync(join(appDir, "server/mcp-server.ts"))) {
+    const source = readFileSync(
+      join(TEMPLATE_PATH, "server/mcp-server.ts"),
+      "utf-8",
+    );
+    if (
+      !source.startsWith("{{if .plugins.mcp -}}\n") ||
+      !source.trimEnd().endsWith("{{- end}}")
+    ) {
+      throw new Error(
+        "template/server/mcp-server.ts must be wrapped in `{{if .plugins.mcp -}}…{{- end}}` so postProcess can strip the wrapper for the variant's .tmpl copy",
+      );
+    }
+    const body = source
+      .replace(/^{{if \.plugins\.mcp -}}\n/, "")
+      .replace(/\n\{\{- end\}\}\s*$/, "\n");
+    writeFileSync(join(appDir, "server/mcp-server.ts.tmpl"), body);
+  }
+
   // 3. Sync appkit.plugins.json based on server imports (discovers available plugins
   //    and marks the ones used in the plugins array as required).
   const syncStatus = run(
@@ -225,6 +259,29 @@ function postProcess(appDir: string, app: AppTemplate): void {
   if (syncStatus !== 0) {
     console.error(`  Failed to sync plugins for ${app.name}`);
     process.exit(syncStatus);
+  }
+
+  // 3b. The installed SDK's manifest may still hide mcp until a release ships
+  // it un-hidden, so the sync above can drop the entry entirely. A second
+  // `apps init --template <variant>` selects what requiredByTemplate marks
+  // (server has it), so restore mcp from the source template if needed and
+  // mark it for the MCP variants.
+  if (app.features.includes("mcp")) {
+    const pluginsPath = join(appDir, "appkit.plugins.json");
+    const plugins = JSON.parse(readFileSync(pluginsPath, "utf-8")) as {
+      plugins: Record<string, Record<string, unknown>>;
+    };
+    const templatePlugins = JSON.parse(
+      readFileSync(join(TEMPLATE_PATH, "appkit.plugins.json"), "utf-8"),
+    ) as { plugins: Record<string, Record<string, unknown>> };
+    const entry = plugins.plugins.mcp ?? templatePlugins.plugins.mcp;
+    if (!entry) {
+      throw new Error(
+        "No mcp entry in the variant's or the source template's appkit.plugins.json",
+      );
+    }
+    plugins.plugins.mcp = { ...entry, requiredByTemplate: true };
+    writeFileSync(pluginsPath, `${JSON.stringify(plugins, null, 2)}\n`);
   }
 
   // 4. Replace the resolved workspace host URL with a placeholder.

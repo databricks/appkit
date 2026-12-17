@@ -212,6 +212,7 @@ export {
   type PolicyDenial,
 } from "./plugins/database/operations";
 
-// Hidden from the template until a release ships it, so exported here, not by the generated barrel.
-export { mcp, type McpPluginConfig } from "./plugins/mcp";
+// The mcp factory ships via the generated barrel above; the views Vite plugin
+// is not a plugin factory, so it stays a hand export.
+export type { McpPluginConfig } from "./plugins/mcp";
 export { appKitMcpViewsPlugin } from "./plugins/mcp/vite-plugin";
