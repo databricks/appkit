@@ -9,6 +9,7 @@ import { createRequestScope } from "../../context/request-scope";
 import { consumeAdapterStream } from "../../core/agent/consume-adapter-stream";
 import { normalizeToolResult } from "../../core/agent/normalize-result";
 import { getRequiredScopes } from "../../core/agent/scope-error";
+import { createToolPlugins } from "../../core/agent/tool-plugins";
 import type {
   BaseSystemPromptOption,
   RegisteredAgent,
@@ -241,8 +242,12 @@ async function runToolEntry(
           `Function tool '${name}' received non-object arguments (got ${args === null ? "null" : Array.isArray(args) ? "array" : typeof args}); expected a JSON object.`,
         );
       }
+      const context = deps.context;
       return entry.functionTool.execute(args as Record<string, unknown>, {
-        plugins: deps.context?.getServiceApi(),
+        plugins: context
+          ? (caller) =>
+              createToolPlugins(context, runState.req, runState.signal, caller)
+          : undefined,
       });
     }
     case "mcp": {

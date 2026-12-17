@@ -61,12 +61,17 @@ export {
   resolveHostedTools,
   type ToolConfig,
   type ToolContext,
-  type ToolPlugins,
   type ToolEntry,
   type ToolRegistry,
   tool,
   toolsFromRegistry,
 } from "./core/agent/tools";
+export type {
+  CallToolResult,
+  QueryRegistry,
+  ToolMethod,
+  ToolPlugins,
+} from "./core/agent/tool-plugins";
 
 // Agent types
 export type {

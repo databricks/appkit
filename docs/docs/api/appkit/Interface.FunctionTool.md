@@ -29,21 +29,22 @@ optional description: string | null;
 
 ```ts
 execute: (args: Record<string, unknown>, host?: {
-  plugins?: Readonly<Record<string, unknown>>;
+  plugins?: (caller: ToolPluginsCaller) => ToolPlugins;
 }) => unknown;
 ```
 
 Returns any shape; downstream `normalizeToolResult` serializes to a
 string before handing the value to the LLM.
-The host passes the plugins' public APIs when running the tool.
+The server running the tool (`mcp()` or the agents plugin) passes `host`,
+which builds the tool's `ctx.plugins`.
 
 #### Parameters
 
 | Parameter | Type |
 | ------ | ------ |
 | `args` | `Record`\<`string`, `unknown`\> |
-| `host?` | \{ `plugins?`: `Readonly`\<`Record`\<`string`, `unknown`\>\>; \} |
-| `host.plugins?` | `Readonly`\<`Record`\<`string`, `unknown`\>\> |
+| `host?` | \{ `plugins?`: (`caller`: `ToolPluginsCaller`) => [`ToolPlugins`](TypeAlias.ToolPlugins.md); \} |
+| `host.plugins?` | (`caller`: `ToolPluginsCaller`) => [`ToolPlugins`](TypeAlias.ToolPlugins.md) |
 
 #### Returns
 

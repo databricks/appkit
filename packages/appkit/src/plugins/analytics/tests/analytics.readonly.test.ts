@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 
+import { servedOutput } from "../../../core/agent/tool-plugins";
 import { useTestCache } from "../../../testing/test-cache";
 import { AnalyticsPlugin } from "../analytics";
 
@@ -29,6 +30,42 @@ describe("AnalyticsPlugin.query agent tool — annotations", () => {
       effect: "read",
       requiresUserContext: true,
     });
+  });
+});
+
+async function acceptsOutput(
+  def: { outputSchema?: unknown } | undefined,
+  value: unknown,
+): Promise<{ wrapped: boolean; issues: unknown }> {
+  const output = servedOutput(
+    def?.outputSchema as Record<string, unknown> | undefined,
+  );
+  if (!output) throw new Error("the tool has no output schema");
+  const checked = await output.schema["~standard"].validate(
+    output.wrapped ? { result: value } : value,
+  );
+  return { wrapped: output.wrapped, issues: checked.issues };
+}
+
+describe("AnalyticsPlugin.query agent tool — output schema", () => {
+  test("accepts the statement results query() returns", async () => {
+    const def = makePlugin()
+      .getAgentTools()
+      .find((tool) => tool.name === "query");
+    // The JSON path's result, and a result without rows.
+    for (const result of [
+      {
+        data: [{ id: 1, name: "a", tags: { x: 1 } }],
+        columnNames: ["id", "name", "tags"],
+        columnTypes: ["INT", "STRING", undefined],
+        statement_id: "s1",
+      },
+      { row_count: 0 },
+    ])
+      expect(await acceptsOutput(def, result)).toEqual({
+        wrapped: false,
+        issues: undefined,
+      });
   });
 });
 

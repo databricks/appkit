@@ -21,6 +21,7 @@ import {
   type ToolRegistry,
   toolsFromRegistry,
 } from "../../core/agent/tools/define-tool";
+import { toToolJSONSchema } from "../../core/agent/tools/json-schema";
 import { createLogger } from "../../logging";
 import { Plugin, toPlugin } from "../../plugin";
 import { defineManifest } from "../../registry";
@@ -34,6 +35,14 @@ import type {
 } from "./types";
 
 const logger = createLogger("genie");
+
+// What `<space>.sendMessage` (the stream's events) and `.getConversation` return.
+const genieSendMessageOutput = z.array(z.looseObject({ type: z.string() }));
+const genieConversationOutput = z.looseObject({
+  conversationId: z.string(),
+  spaceId: z.string(),
+  messages: z.array(z.looseObject({})),
+});
 
 export class GeniePlugin extends Plugin implements ToolProvider {
   static manifest = defineManifest<"genie">(manifest);
@@ -110,6 +119,7 @@ export class GeniePlugin extends Plugin implements ToolProvider {
               "Optional conversation ID to continue an existing conversation",
             ),
         }),
+        outputSchema: toToolJSONSchema(genieSendMessageOutput),
         annotations: { effect: "read", requiresUserContext: true },
         execute: async (args, signal) => {
           const events: GenieStreamEvent[] = [];
@@ -131,6 +141,7 @@ export class GeniePlugin extends Plugin implements ToolProvider {
             .string()
             .describe("The conversation ID to retrieve"),
         }),
+        outputSchema: toToolJSONSchema(genieConversationOutput),
         annotations: { effect: "read", requiresUserContext: true },
         autoInheritable: true,
         execute: (args, signal) =>

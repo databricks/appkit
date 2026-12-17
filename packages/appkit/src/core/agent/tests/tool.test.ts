@@ -15,6 +15,11 @@ import {
   mockServiceContext,
 } from "../../../testing/fixtures";
 import type { WorkspaceClient } from "../../../workspace-client";
+import type {
+  CallToolResult,
+  ToolPlugins,
+  ToolPluginsCaller,
+} from "../tool-plugins";
 import { formatZodError, tool } from "../tools/tool";
 
 describe("tool()", () => {
@@ -198,288 +203,64 @@ describe("tool()", () => {
     expect(await pending).toBe("alice");
   });
 
-  test("ctx.plugins reports unregistered names and standalone hosts", async () => {
+  test("ctx.plugins comes from the host, built once for the calling tool", async () => {
+    const caller = (name: string) =>
+      snapshotCallerContext({
+        client: { name } as unknown as WorkspaceClient,
+        principal: { type: "user", userId: name },
+        tokenFingerprint: name,
+        workspaceId: Promise.resolve("ws"),
+      });
+    const built: ToolPluginsCaller[] = [];
+    const plugins = {} as ToolPlugins;
+    const host = {
+      plugins: (call: ToolPluginsCaller) => {
+        built.push(call);
+        return plugins;
+      },
+    };
+    const reader = tool({
+      name: "reader",
+      description: "reads",
+      schema: z.object({}),
+      annotations: { effect: "read" },
+      execute: (_args, ctx) => [ctx.plugins, ctx.plugins],
+    });
+    const writer = tool({
+      name: "writer",
+      description: "writes",
+      schema: z.object({}),
+      annotations: { effect: "write" },
+      execute: (_args, ctx) => ctx.plugins,
+    });
+    expect(await reader.execute({}, host)).toEqual([plugins, plugins]);
+    await writer.execute({}, host);
+    await runInCallerContext(caller("alice"), () => reader.execute({}, host));
+    expect(
+      built.map(({ label, writes, runAs }) => ({ label, writes, runAs })),
+    ).toEqual([
+      { label: "reader", writes: false, runAs: "app" },
+      { label: "writer", writes: true, runAs: "app" },
+      { label: "reader", writes: false, runAs: "user" },
+    ]);
+    // A call made later, in another caller's scope, runs in the scope the tool started in.
+    expect(
+      runInCallerContext(caller("bob"), () =>
+        built[2].run(() => getCallerContext()?.principal.userId),
+      ),
+    ).toBe("alice");
+  });
+
+  test("ctx.plugins without a host names no plugins", async () => {
     const t = tool({
       name: "x",
-      description: "reads an unknown plugin",
+      description: "reads a plugin",
       schema: z.object({}),
-      execute: (_args, ctx) => ctx.plugins.nope,
+      execute: (_args, ctx) => ctx.plugins.files,
     });
-    await expect(t.execute({}, { plugins: { a: {} } })).rejects.toThrow(
-      "Tool \"x\": ctx.plugins referenced plugin 'nope', but it is not registered. Available: a.",
+    await expect(t.execute({})).rejects.toThrow(
+      "Tool \"x\": ctx.plugins referenced plugin 'files', but it is not registered. Available: (none).",
     );
-    await expect(t.execute({})).rejects.toThrow("Available: (none).");
-  });
-
-  test("ctx.plugins keeps the captured caller for reads, calls, returned handles and streams", async () => {
-    const caller = (name: string) =>
-      snapshotCallerContext({
-        client: { name } as unknown as WorkspaceClient,
-        principal: { type: "user", userId: name },
-        tokenFingerprint: name,
-        workspaceId: Promise.resolve("ws"),
-      });
-    const name = () => getCallerContext()?.principal.userId;
-    const emitter = new EventEmitter();
-    const host = {
-      plugins: {
-        get a() {
-          expect(name()).toBe("alice");
-          return {
-            get read() {
-              expect(name()).toBe("alice");
-              return name;
-            },
-            handle: async () => ({ read: name }),
-            stream: async function* () {
-              yield name();
-            },
-            asUser: () => "not allowed",
-          };
-        },
-      },
-    };
-    const t = tool({
-      description: "reads a plugin in a callback",
-      schema: z.object({}),
-      execute: (_args, ctx) =>
-        new Promise((resolve, reject) => {
-          emitter.once("free", async () => {
-            try {
-              const a = ctx.plugins.a as {
-                read: () => string;
-                handle: () => Promise<{ read: () => string }>;
-                stream: () => AsyncIterable<string>;
-                asUser?: unknown;
-              };
-              const handle = await a.handle();
-              const stream = [];
-              for await (const item of a.stream()) stream.push(item);
-              resolve([a.read(), handle.read(), stream, a.asUser]);
-            } catch (err) {
-              reject(err);
-            }
-          });
-        }),
-    });
-    const pending = runInCallerContext(caller("alice"), () =>
-      t.execute({}, host),
-    );
-    runInCallerContext(caller("bob"), () => emitter.emit("free"));
-    expect(await pending).toEqual(["alice", "alice", ["alice"], undefined]);
-  });
-
-  test("ctx.plugins scopes deferred class handles, callable getters, streams and arrays", async () => {
-    const caller = (name: string) =>
-      snapshotCallerContext({
-        client: { name } as unknown as WorkspaceClient,
-        principal: { type: "user", userId: name },
-        tokenFingerprint: name,
-        workspaceId: Promise.resolve("ws"),
-      });
-    const whoami = () => getCallerContext()?.principal.userId;
-    class Handle {
-      #name = "handle";
-      whoami() {
-        return `${this.#name}:${whoami()}`;
-      }
-      asUser() {
-        return "not allowed";
-      }
-    }
-    const raw = new Handle();
-    const callable = Object.assign(() => "ok", { ordinary: whoami });
-    Object.defineProperty(callable, "current", {
-      get: whoami,
-      enumerable: true,
-    });
-    const frozen = Object.freeze({ whoami, asUser: () => "not allowed" });
-    let reads = 0;
-    const api = {
-      handle: () => raw,
-      callable,
-      stream: async function* () {
-        yield raw;
-      },
-      frozen: () => frozen,
-      array: () => [raw],
-      frozenArray: () => Object.freeze([raw]),
-      accepts: (value: Handle) => value === raw,
-      get lazy() {
-        reads++;
-        return whoami();
-      },
-    };
-    const t = tool({
-      description: "capture a plugin",
-      schema: z.object({}),
-      execute: (_args, ctx) => {
-        expect(ctx.plugins).toBe(ctx.plugins);
-        return ctx.plugins.a as typeof api;
-      },
-    });
-    const captured = (await runInCallerContext(caller("alice"), () =>
-      t.execute({}, { plugins: { a: api } }),
-    )) as typeof api;
-    const handle = runInCallerContext(caller("alice"), () => captured.handle());
-    const results = await runInCallerContext(caller("bob"), async () => {
-      expect(Object.keys(captured)).toContain("lazy");
-      expect(reads).toBe(0);
-      expect(Object.getOwnPropertyDescriptor(captured, "lazy")?.get).toBeTypeOf(
-        "function",
-      );
-      expect(reads).toBe(0);
-      expect(captured.lazy).toBe("alice");
-      expect(reads).toBe(1);
-      expect(Object.getPrototypeOf(handle).whoami.call(handle)).toBe(
-        "handle:alice",
-      );
-      expect(Object.getPrototypeOf(handle).asUser).toBeUndefined();
-      expect(handle.whoami()).toBe("handle:alice");
-      expect(handle.asUser).toBeUndefined();
-      expect("asUser" in handle).toBe(false);
-      expect(captured.accepts(handle)).toBe(true);
-      expect(captured.handle()).toBe(handle);
-      expect(captured.callable.ordinary()).toBe("alice");
-      expect(Reflect.get(captured.callable, "current")).toBe("alice");
-      expect(captured.frozen().whoami()).toBe("alice");
-      expect(captured.frozen().asUser).toBeUndefined();
-      const handles = captured.array();
-      expect(Array.isArray(handles)).toBe(true);
-      expect(Object.keys(handles)).toEqual(["0"]);
-      expect(handles[0]).toBe(handle);
-      expect(handles[0].whoami()).toBe("handle:alice");
-      const frozenHandles = captured.frozenArray();
-      expect(Object.keys(frozenHandles)).toEqual(["0"]);
-      expect(frozenHandles[0].whoami()).toBe("handle:alice");
-      const items = [];
-      for await (const item of captured.stream()) items.push(item);
-      expect(items[0]).toBe(handle);
-      return items[0].whoami();
-    });
-    expect(results).toBe("handle:alice");
-  });
-
-  test("ctx.plugins scopes setters, callbacks a plugin calls and thenables", async () => {
-    const caller = (name: string) =>
-      snapshotCallerContext({
-        client: { name } as unknown as WorkspaceClient,
-        principal: { type: "user", userId: name },
-        tokenFingerprint: name,
-        workspaceId: Promise.resolve("ws"),
-      });
-    const whoami = () => getCallerContext()?.principal.userId;
-    class Handle {
-      whoami() {
-        return whoami();
-      }
-      asUser() {
-        return "not allowed";
-      }
-    }
-    class Settable {
-      lastSetBy: string | undefined;
-      set value(_next: unknown) {
-        this.lastSetBy = whoami();
-      }
-    }
-    const raw = new Handle();
-    const settable = new Settable();
-    const setBy: Record<string, string | undefined> = {};
-    const setterOnly = {
-      set value(_next: unknown) {
-        setBy.prototype = whoami();
-      },
-    };
-    const ownSetter = {
-      set value(_next: unknown) {
-        setBy.own = whoami();
-      },
-    };
-    const listeners = new Set<(handle: Handle) => void>();
-    const api = {
-      settable: () => settable,
-      setterOnlyHandle: () => Object.create(setterOnly) as object,
-      ownSetter: () => ownSetter,
-      on: (listener: (handle: Handle) => void) => listeners.add(listener),
-      off: (listener: (handle: Handle) => void) => listeners.delete(listener),
-      thenable: () => ({
-        // oxlint-disable-next-line unicorn/no-thenable -- a non-native thenable is the case under test
-        then: (resolve: (handle: Handle) => void) => resolve(raw),
-      }),
-    };
-    const t = tool({
-      description: "capture a plugin",
-      schema: z.object({}),
-      execute: (_args, ctx) => ctx.plugins.a as typeof api,
-    });
-    const captured = (await runInCallerContext(caller("alice"), () =>
-      t.execute({}, { plugins: { a: api } }),
-    )) as typeof api;
-    const received: Handle[] = [];
-    const listener = (handle: Handle) => {
-      received.push(handle);
-    };
-    const results = await runInCallerContext(caller("bob"), async () => {
-      const target = captured.settable();
-      target.value = 1;
-      (
-        Object.getPrototypeOf(captured.setterOnlyHandle()) as { value: number }
-      ).value = 1;
-      captured.ownSetter().value = 1;
-      captured.on(listener);
-      for (const notify of listeners) notify(raw);
-      const resolved =
-        await (captured.thenable() as unknown as Promise<Handle>);
-      return {
-        setter: settable.lastSetBy,
-        setterOnlyPrototype: setBy.prototype,
-        ownSetterOnly: setBy.own,
-        callback: received[0].whoami(),
-        callbackAsUser: received[0].asUser,
-        thenable: resolved.whoami(),
-        removed: captured.off(listener),
-      };
-    });
-    expect(results).toEqual({
-      setter: "alice",
-      setterOnlyPrototype: "alice",
-      ownSetterOnly: "alice",
-      callback: "alice",
-      callbackAsUser: undefined,
-      thenable: "alice",
-      removed: true,
-    });
-  });
-
-  test("ctx.plugins preserves plain data, bytes and other opaque values", async () => {
-    const rows = [{ id: 1 }, { id: 2 }];
-    const bytes = Buffer.from("hello");
-    const date = new Date();
-    const error = new Error("test");
-    const stream = new ReadableStream();
-    const api = {
-      rows: () => rows,
-      bytes: () => bytes,
-      date: () => date,
-      error: () => error,
-      stream: () => stream,
-    };
-    const t = tool({
-      description: "read plugin values",
-      schema: z.object({}),
-      execute: (_args, ctx) => {
-        const plugin = ctx.plugins.a as typeof api;
-        expect(plugin.rows()).toBe(rows);
-        expect(structuredClone(plugin.rows())).toEqual(rows);
-        expect(Buffer.isBuffer(plugin.bytes())).toBe(true);
-        expect(plugin.bytes()).toBe(bytes);
-        expect(plugin.date()).toBe(date);
-        expect(plugin.error()).toBe(error);
-        expect(plugin.stream()).toBe(stream);
-      },
-    });
-    await t.execute({}, { plugins: { a: api } });
   });
 
   test('a runAs "user" tool requires a caller before reading ctx.plugins', async () => {
@@ -490,22 +271,36 @@ describe("tool()", () => {
       runAs: "user",
       execute: (_args, ctx) => ctx.plugins,
     });
-    await expect(t.execute({}, { plugins: { a: {} } })).rejects.toThrow(
+    await expect(
+      t.execute({}, { plugins: () => ({}) as ToolPlugins }),
+    ).rejects.toThrow(
       'Tool "whoami" declares runAs: "user", but no caller is in scope',
     );
   });
 
-  test("ctx.plugins exposes typed SDK APIs without identity switching", () => {
+  test("ctx.plugins types each toolkit call", () => {
     tool({
       description: "checks plugin types",
       schema: z.object({}),
       execute: (_args, ctx) => {
+        expectTypeOf(ctx.plugins.analytics.query)
+          .parameter(0)
+          .toEqualTypeOf<{ query: string }>();
         expectTypeOf(
-          ctx.plugins.analytics.runQuery("top_zones", {}),
-        ).toEqualTypeOf<Promise<Record<string, unknown>[]>>();
-        expectTypeOf(ctx.plugins.files).toBeFunction();
-        // @ts-expect-error scoped plugin APIs do not expose asUser
-        void ctx.plugins.analytics.asUser;
+          ctx.plugins.analytics.query({ query: "SELECT 1" }),
+        ).toEqualTypeOf<Promise<CallToolResult>>();
+        expectTypeOf(ctx.plugins.lakebase.query)
+          .parameter(0)
+          .toEqualTypeOf<{ text: string; values?: unknown[] }>();
+        // Volume keys and space aliases aren't typed, so these take any arguments.
+        expectTypeOf(ctx.plugins.files["uploads.read"])
+          .parameter(0)
+          .toEqualTypeOf<Record<string, unknown>>();
+        expectTypeOf(ctx.plugins.analytics["query.any_name"])
+          .parameter(0)
+          .toEqualTypeOf<Record<string, unknown>>();
+        // @ts-expect-error the analytics query tool takes { query }
+        void ctx.plugins.analytics.query({ sql: "SELECT 1" });
       },
     });
   });

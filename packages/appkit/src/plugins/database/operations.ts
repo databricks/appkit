@@ -19,7 +19,7 @@ export interface Actor {
   readonly email?: string;
 }
 
-export type SdkPluginFactory =
+type SdkPluginFactory =
   | (typeof gaPlugins)[keyof typeof gaPlugins]
   | (typeof betaPlugins)[keyof typeof betaPlugins];
 

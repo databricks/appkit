@@ -1039,7 +1039,7 @@ describe("MCP tools", () => {
     }
   });
 
-  it("serves discovered tool() files with the requested plugin identity", async () => {
+  it("serves discovered tool() files whose ctx.plugins calls run as the tool's identity", async () => {
     const sp = createMockWorkspaceClient();
     const user = createMockWorkspaceClient();
     const services = mockServiceContext({
@@ -1047,7 +1047,7 @@ describe("MCP tools", () => {
       userDatabricksClient: user,
     });
     const dir = mkdtempSync(join(tmpdir(), "mcp-plugin-files-"));
-    // A temp file cannot import this source tree, so the bridge gives it the same tool() and context modules.
+    // A temp file cannot import this source tree, so the bridge gives it the same tool() module.
     const key = Symbol.for("appkit.mcp.test.tool");
     Object.defineProperty(globalThis, key, {
       value: { tool, z },
@@ -1060,25 +1060,21 @@ describe("MCP tools", () => {
       mkdirSync(compiled, { recursive: true });
       for (const runAs of ["user", "app"]) {
         const code = `const { tool, z } = globalThis[Symbol.for("appkit.mcp.test.tool")];
-export default tool({ description: "whoami", schema: z.object({}), runAs: "${runAs}", execute: (_args, ctx) => ctx.plugins.fake.whoami() });`;
+export default tool({ description: "whoami", schema: z.object({}), runAs: "${runAs}", execute: async (_args, ctx) => (await ctx.plugins.identity.whoami({})).content[0].text });`;
         writeFileSync(join(source, `${runAs}.ts`), code);
         writeFileSync(join(compiled, `${runAs}.mjs`), code);
       }
-      const fake = createTestPluginContext({});
-      fake.ctx.registerServiceApi(
-        Object.freeze({
-          fake: {
-            whoami: () =>
-              getWorkspaceClient() === user
-                ? "user"
-                : getWorkspaceClient() === sp
-                  ? "sp"
-                  : "other",
-          },
-        }),
-      );
+      const fake = createTestPluginContext({
+        identity: {
+          whoami: () =>
+            getWorkspaceClient() === user
+              ? "user"
+              : getWorkspaceClient() === sp
+                ? "sp"
+                : "other",
+        },
+      });
       const discovered = await loadMcpDir(dir);
-      expect(discovered).toBeDefined();
       if (!discovered) throw new Error("MCP tools not discovered");
       const tools = resolveTools(fake.ctx, discovered.tools);
       const req = createMockRequest({ obo: true });
@@ -1097,7 +1093,7 @@ export default tool({ description: "whoami", schema: z.object({}), runAs: "${run
     }
   });
 
-  it("serves inline tool() plugin calls with the requested identity", async () => {
+  it("gives tools(plugins) tools ctx.plugins as their own identity, with the result mcp() serves", async () => {
     const sp = createMockWorkspaceClient();
     const user = createMockWorkspaceClient();
     const services = mockServiceContext({
@@ -1105,48 +1101,44 @@ export default tool({ description: "whoami", schema: z.object({}), runAs: "${run
       userDatabricksClient: user,
     });
     try {
-      const fake = createTestPluginContext({});
-      fake.ctx.registerServiceApi(
-        Object.freeze({
-          fake: {
-            whoami: () =>
-              getWorkspaceClient() === user
-                ? "user"
-                : getWorkspaceClient() === sp
-                  ? "sp"
-                  : "other",
-          },
-        }),
-      );
-      const whoami = (runAs: "user" | "app") =>
+      const fake = createTestPluginContext({
+        identity: {
+          whoami: () => (getCallerContext() ? "user" : "sp"),
+        },
+      });
+      const probe = (runAs: "user" | "app") =>
         tool({
-          description: "whoami",
+          description: "calls identity.whoami",
           schema: z.object({}),
           runAs,
-          execute: (_args, ctx) =>
-            (ctx.plugins.fake as { whoami: () => string }).whoami(),
+          execute: (_args, ctx) => ctx.plugins.identity.whoami({}),
         });
-      const tools = resolveTools(fake.ctx, (_plugins) => ({
-        user: whoami("user"),
-        app: whoami("app"),
+      const tools = resolveTools(fake.ctx, (plugins) => ({
+        ...plugins.identity.toolkit({ only: ["whoami"] }),
+        caller: probe("user"),
+        app: probe("app"),
       }));
       const req = createMockRequest({ obo: true });
       const signal = new AbortController().signal;
-      const texts = await Promise.all(
-        tools.map(
-          async (entry) => (await entry.run(req, {}, signal)).content[0].text,
-        ),
-      );
-      expect(texts).toEqual(["user", "sp"]);
+      const run = async (name: string) => {
+        const served = tools.find((entry) => entry.name === name);
+        if (!served) throw new Error(`no tool ${name}`);
+        return served.run(req, {}, signal);
+      };
+      const direct = await run("identity.whoami");
+      const viaCaller = JSON.parse((await run("caller")).content[0].text);
+      const viaApp = JSON.parse((await run("app")).content[0].text);
+      expect(direct).toEqual({ content: [{ type: "text", text: "user" }] });
+      expect(viaCaller).toEqual(direct);
+      expect(viaApp).toEqual({ content: [{ type: "text", text: "sp" }] });
     } finally {
       services.restore();
     }
   });
 
-  it("logs an unknown plugin and returns a sanitized tool error", async () => {
+  it("serves a tool error when ctx.plugins names an unregistered plugin", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const fake = createTestPluginContext({});
-    fake.ctx.registerServiceApi(Object.freeze({ registered: {} }));
+    const fake = createTestPluginContext({ registered: { ping: "pong" } });
     const [entry] = resolveTools(fake.ctx, () => ({
       broken: tool({
         name: "broken",

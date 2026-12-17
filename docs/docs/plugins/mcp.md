@@ -106,27 +106,38 @@ export default tool({
 the tool runs as: the caller by default, the App with `runAs: "app"`. Use it
 for Databricks calls instead of `getCallerContext()`.
 
-Registered plugin APIs are also available through `ctx.plugins`:
+`ctx.plugins` calls other registered plugins' tools: every tool in a plugin's
+toolkit, keyed by its local name, whether or not this server serves it:
 
 ```ts
-// server/mcp/tools/top-zones.ts
-import { sql, tool } from "@databricks/appkit";
+// server/mcp/tools/top-customers.ts
+import { tool } from "@databricks/appkit";
 import { z } from "zod";
 
 export default tool({
-  description: "Returns the top pickup zones.",
+  description: "Returns the top customers, and the uploaded notes about them.",
   schema: z.object({ limit: z.number().int() }),
-  execute: ({ limit }, ctx) =>
-    ctx.plugins.analytics.runQuery("top_zones", { limit: sql.int(limit) }),
+  annotations: { effect: "read" },
+  execute: async ({ limit }, ctx) => {
+    const customers = await ctx.plugins.analytics["query.top_customers"]({
+      limit,
+    });
+    if (customers.isError) return customers.content[0].text;
+    const notes = await ctx.plugins.files["uploads.read"]({ path: "notes.md" });
+    return { customers: customers.structuredContent, notes: notes.content[0].text };
+  },
 });
 ```
 
-Plugin calls run in the tool's identity (the caller by default, the App with
-`runAs: "app"`), as they do through `appkit.asUser(req)`. A plugin that chooses
-its own identity keeps it: `runQuery` runs a `.sql` query as the App even in a
-user-run tool, and only a `.obo.sql` query (here `top_zones.obo.sql`) as the
-caller, so check what each call exposes. An unregistered name throws; custom
-plugin APIs are `unknown` and must be cast to their API type.
+Each call returns the `CallToolResult` an MCP client gets from `tools/call` for
+that tool: `content`, `structuredContent` when the tool has an output schema,
+and `isError: true` for bad arguments or a failure. It runs as the calling
+tool's identity, like `ctx.client`. Calling an unknown plugin or tool throws,
+and so does calling a write tool (`effect: "write"`, `"update"` or
+`"destructive"`) from a tool that isn't marked as writing itself: mark the
+calling tool `effect: "write"` to allow it. Arguments are typed for analytics
+(named queries from the generated query types) and lakebase. Files and Genie
+tools are keyed by volume and space, so their arguments are untyped.
 
 In development (`NODE_ENV=development`, as in the `dev` scripts' `tsx watch`),
 the `.ts` sources in `server/mcp/tools/` are served directly, so edits and new
@@ -223,8 +234,8 @@ runs as the caller. `runAs` does not apply to it.
 `runAs: "user"` is the default and uses the caller's forwarded token.
 `runAs: "app"` executes as the App's service principal. Set it on `tool()` or
 on `toolkit()` (or a `tools:` entry in `mcp.md`); the caller cannot choose it.
-Any other value fails startup. `ctx.client` and `ctx.plugins` both use the
-identity the tool runs as. App-run tools are logged with a
+Any other value fails startup. `ctx.client` and `ctx.plugins` calls both use
+the identity the tool runs as. App-run tools are logged with a
 warning. `runAs` and `scopes` are honoured by `mcp()` only: agents sharing
 these tools continue to use their own identity, except that a tool declaring
 `runAs: "user"` throws when it reads `ctx.client` or `ctx.plugins` with no

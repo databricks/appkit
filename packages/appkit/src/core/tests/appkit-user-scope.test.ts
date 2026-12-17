@@ -589,16 +589,16 @@ describe("agents on-behalf-of-user mode", () => {
   );
 
   test.each([
-    ["on-behalf-of-user", "bound:user:alice"],
-    [undefined, "bound:app"],
+    ["on-behalf-of-user", "identity=user:alice"],
+    [undefined, "identity=app"],
   ] as const)(
-    "function tool plugin APIs use agent identity %s",
+    "a function tool's ctx.plugins calls run as the agent's identity %s",
     async (auth, expected) => {
       const getIdentity = tool({
-        description: "Read the identity plugin API",
+        description: "Read the identity plugin's tool",
         schema: z.object({}),
-        execute: (_args, ctx) =>
-          (ctx.plugins.identity as { read: () => string }).read(),
+        execute: async (_args, ctx) =>
+          `identity=${(await ctx.plugins.identity.read({})).content[0].text}`,
       });
       const model: AgentAdapter = {
         async *run(_input, ctx) {

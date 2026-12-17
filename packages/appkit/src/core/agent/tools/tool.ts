@@ -1,24 +1,20 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
-import type { ScopedPluginMap, ToolAnnotations } from "shared";
+import type { ToolAnnotations } from "shared";
 import type { z } from "zod";
 
 import {
   getCallerContext,
   inDevNoTokenFallback,
 } from "../../../context/execution-context";
-import { createScopeMembrane } from "../../../context/scoped-api";
 import { ServiceContext } from "../../../context/service-context";
-import type { SdkPluginFactory } from "../../../plugins/database/operations";
+import { requiresApproval } from "../../../plugins/agents/approval";
 import type { WorkspaceClient } from "../../../workspace-client";
 import { createPluginsProxy } from "../plugins-map";
+import type { ToolPlugins } from "../tool-plugins";
 import type { FunctionTool } from "./function-tool";
 import { toToolJSONSchema } from "./json-schema";
 import { toolInputError } from "./tool-input-error";
-
-/** The SDK plugin APIs available to a tool; cast custom plugin APIs from unknown. */
-export type ToolPlugins = ScopedPluginMap<ReturnType<SdkPluginFactory>[]> &
-  Readonly<Record<string, unknown>>;
 
 /** Second argument of a {@link ToolConfig.execute}. */
 export interface ToolContext {
@@ -29,10 +25,12 @@ export interface ToolContext {
    */
   readonly client: WorkspaceClient;
   /**
-   * Registered plugins' public APIs (`appkit.<name>`), called in the identity
-   * `client` belongs to, as through `appkit.asUser(req)`. A plugin that chooses
-   * its own identity keeps it: analytics runs a `.sql` query as the App. An
-   * unregistered name throws; a custom plugin's API is `unknown`, so cast it.
+   * Every registered plugin's toolkit tools, keyed by their exact local names:
+   * `ctx.plugins.files["uploads.read"]({ path })`. A call returns the
+   * `CallToolResult` an MCP client gets from `tools/call`, runs as the identity
+   * `client` belongs to, and reports bad arguments and failures as `isError`.
+   * It throws for an unknown plugin or tool, and for a write tool called from a
+   * tool that isn't itself `effect: "write"`.
    */
   readonly plugins: ToolPlugins;
 }
@@ -115,7 +113,7 @@ export interface ToolConfig<
    * `JSON.stringify`'d; `undefined` becomes `""`). Return whatever shape
    * is most natural for your tool — typically an object — and let the
    * runtime handle the wire format. Use `ctx.client` for Databricks calls as
-   * the identity the tool runs as; `ctx.plugins` provides plugin APIs under the same identity.
+   * the identity the tool runs as, and `ctx.plugins` for other plugins' tools.
    */
   execute: (
     args: z.infer<S>,
@@ -170,7 +168,7 @@ export function tool<
       // request fires) can't pick up that request's identity. The service client
       // stays lazy, so a tool that never reads `client` runs outside AppKit.
       const caller = getCallerContext();
-      const scope = { run: AsyncLocalStorage.snapshot() };
+      const restore = AsyncLocalStorage.snapshot();
       // Only createRequestScope's development fallback for a tokenless request runs a user tool as the App.
       const asApp =
         !caller && config.runAs === "user" && !inDevNoTokenFallback();
@@ -188,20 +186,17 @@ export function tool<
         },
         get plugins() {
           requireCaller();
-          if (plugins) return plugins;
-          const scoped = createScopeMembrane(scope);
-          const api = host?.plugins ?? {};
-          const entries: Record<string, unknown> = Object.create(null);
-          for (const name of Object.keys(api)) {
-            Object.defineProperty(entries, name, {
-              enumerable: true,
-              get: () => scoped(scope.run(() => api[name])),
-            });
-          }
-          plugins = createPluginsProxy<ToolPlugins>(
-            entries,
-            `Tool "${labelForErrors}": ctx.plugins`,
-          );
+          plugins ??=
+            host?.plugins?.({
+              label: labelForErrors,
+              writes: requiresApproval(config.annotations),
+              runAs: caller ? "user" : "app",
+              run: restore,
+            }) ??
+            createPluginsProxy<ToolPlugins>(
+              {},
+              `Tool "${labelForErrors}": ctx.plugins`,
+            );
           return plugins;
         },
       });

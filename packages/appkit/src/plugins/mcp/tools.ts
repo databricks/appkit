@@ -1,27 +1,26 @@
-import {
-  fromJsonSchema,
-  type StandardSchemaWithJSON,
-} from "@modelcontextprotocol/server";
+import type { StandardSchemaWithJSON } from "@modelcontextprotocol/server";
 import type { Request } from "express";
-import {
-  SCOPE_BY_TYPE,
-  type ToolAnnotations,
-  type ToolProvider,
-  userApiScopeSchema,
-} from "shared";
+import type { ToolAnnotations, ToolProvider } from "shared";
 
 import {
   getWorkspaceClient,
   runOutsideCallerScope,
 } from "../../context/execution-context";
 import { createRequestScope } from "../../context/request-scope";
-import { getPluginResourceTypes } from "../../context/resource-capabilities";
 import { keepEveryToolkitTool } from "../../core/agent/build-toolkit";
 import { createPluginsProxy } from "../../core/agent/plugins-map";
-import { getRequiredScopes } from "../../core/agent/scope-error";
+import {
+  type CallToolResult,
+  createToolPlugins,
+  hasQueries,
+  pluginScopes,
+  runToolkitTool,
+  servedOutput,
+  toCallToolResult,
+  type ToolPluginsCaller,
+} from "../../core/agent/tool-plugins";
 import { resolveToolkitFromProvider } from "../../core/agent/toolkit-resolver";
 import { isFunctionTool } from "../../core/agent/tools/function-tool";
-import { captureToolInputError } from "../../core/agent/tools/tool-input-error";
 import {
   isToolkitEntry,
   type AgentTools,
@@ -31,7 +30,6 @@ import {
   type ToolkitEntry,
 } from "../../core/agent/types";
 import type { PluginContext } from "../../core/plugin-context";
-import { AuthenticationError } from "../../errors";
 import { createLogger } from "../../logging/logger";
 
 const logger = createLogger("mcp");
@@ -41,24 +39,6 @@ type Identity = "user" | "app";
 // The identity a toolkit() call chose, kept on the entry it returns so a copy of that entry keeps it.
 const identityKey = Symbol("mcp.runAs");
 type ServedEntry = ToolkitEntry & { [identityKey]?: Identity };
-const knownScopes: ReadonlySet<string> = new Set(userApiScopeSchema.options);
-
-/** Scope names from a missing-scope error, limited to real scope names: the rest is exception text. */
-function missingScopes(error: unknown, declared: string[]): string[] {
-  const named = (getRequiredScopes(error) ?? "")
-    .split(/[\s,]+/)
-    // Scope names are short; skipping long pieces keeps the trim below from going quadratic on caller text.
-    .filter((piece) => piece.length <= 64)
-    .map((piece) => piece.replace(/[.;:]+$/, ""));
-  return [
-    ...new Set(
-      named.filter(
-        (scope) => knownScopes.has(scope) || declared.includes(scope),
-      ),
-    ),
-  ];
-}
-
 interface ServedTool {
   name: string;
   description: string;
@@ -74,11 +54,7 @@ interface ServedTool {
     req: Request,
     args: Record<string, unknown>,
     signal: AbortSignal,
-  ): Promise<{
-    content: { type: "text"; text: string }[];
-    isError?: boolean;
-    structuredContent?: Record<string, unknown>;
-  }>;
+  ): Promise<CallToolResult>;
 }
 
 /** A legacy flag saying "not read-only" wins over `effect`, as in the agents' approval gate. */
@@ -118,25 +94,6 @@ export function mapAnnotations(annotations?: ToolAnnotations) {
   if (annotations?.idempotent !== undefined)
     mapped.idempotentHint = annotations.idempotent;
   return mapped;
-}
-
-function pluginScopes(provider: ToolProvider): string[] {
-  const manifest = (
-    provider.constructor as { manifest?: { scopes?: string[] } }
-  ).manifest;
-  // Required and bound optional resources only: an unset optional resource needs no scope.
-  const resourceScopes = getPluginResourceTypes(provider).flatMap((type) =>
-    Object.hasOwn(SCOPE_BY_TYPE, type)
-      ? [SCOPE_BY_TYPE[type as keyof typeof SCOPE_BY_TYPE]]
-      : [],
-  );
-  return [...new Set([...(manifest?.scopes ?? []), ...resourceScopes])];
-}
-
-function hasQueries(provider: ToolProvider): provider is ToolProvider & {
-  queries(opts?: QueryToolsOptions): Record<string, ToolkitEntry>;
-} {
-  return "queries" in provider && typeof provider.queries === "function";
 }
 
 function checkIdentity(label: string, runAs: unknown): Identity | undefined {
@@ -325,9 +282,9 @@ export function resolveTools(
           : [...new Set(entry.scopes ?? [])];
     const definition = toolkit ? entry.def : entry;
     const fn = isFunctionTool(entry) ? entry : undefined;
-    const outputSchema =
-      definition.outputSchema &&
-      fromJsonSchema(definition.outputSchema as Record<string, unknown>);
+    const output = servedOutput(
+      definition.outputSchema as Record<string, unknown> | undefined,
+    );
     const parameters = (definition.parameters ?? {
       type: "object",
       properties: {},
@@ -359,91 +316,33 @@ export function resolveTools(
       annotations: mapAnnotations(annotations),
       runAs,
       scopes,
-      outputSchema,
+      outputSchema: output?.schema,
       view: fn?.view,
       visibility: fn?.visibility,
-      async run(req, args, signal) {
-        try {
-          // A tool that rejects its arguments still returns text (agents show it to the model);
-          // it reports the failure explicitly, so over MCP it becomes isError.
-          const { result, inputError } = await captureToolInputError(
-            async (): Promise<unknown> => {
-              if (toolkit)
-                return runAs === "user"
-                  ? context.executeTool(
-                      req,
-                      entry.pluginName,
-                      entry.localName,
-                      args,
-                      signal,
-                    )
-                  : runOutsideCallerScope(() =>
-                      (provider as ToolProvider).executeAgentTool(
-                        entry.localName,
-                        args,
-                        AbortSignal.any([signal, AbortSignal.timeout(300_000)]),
-                      ),
-                    );
-              const host = { plugins: context.getServiceApi() };
-              return runAs === "user"
-                ? createRequestScope(req).run(() => entry.execute(args, host))
-                : runOutsideCallerScope(() => entry.execute(args, host));
-            },
-          );
-          if (inputError !== undefined)
-            return {
-              isError: true,
-              content: [{ type: "text", text: inputError }],
-            };
-          if (outputSchema) {
-            // A string cannot be the structured output, so it is the tool's own error message.
-            if (typeof result === "string")
-              return {
-                isError: true,
-                content: [{ type: "text", text: result }],
-              };
-            const checked = await outputSchema["~standard"].validate(result);
-            if (checked.issues) {
-              logger.error(
-                'Tool "%s" returned output that does not match its output schema: %O',
-                name,
-                checked.issues,
+      run(req, args, signal) {
+        return toCallToolResult(
+          async (): Promise<unknown> => {
+            if (toolkit)
+              return runToolkitTool(
+                context,
+                req,
+                provider as ToolProvider,
+                entry.pluginName,
+                entry.localName,
+                runAs,
+                args,
+                signal,
               );
-              return {
-                isError: true,
-                content: [
-                  {
-                    type: "text",
-                    text: `Tool "${name}" returned output that does not match its output schema.`,
-                  },
-                ],
-              };
-            }
-          }
-          const text = fn?.text
-            ? fn.text(result)
-            : typeof result === "string"
-              ? result
-              : (JSON.stringify(result) ?? "");
-          return {
-            content: [{ type: "text", text }],
-            ...(outputSchema
-              ? { structuredContent: result as Record<string, unknown> }
-              : {}),
-          };
-        } catch (error) {
-          logger.error('Tool "%s" failed: %O', name, error);
-          const missing = missingScopes(error, scopes);
-          const text =
-            error instanceof AuthenticationError
-              ? req.header("x-forwarded-access-token")
-                ? `Tool "${name}" received a user token without a user ID (x-forwarded-user).`
-                : `Tool "${name}" requires a user token. Declare user_api_scopes: ${scopes.join(", ") || "(none specified)"}.`
-              : missing.length
-                ? `Tool "${name}" requires user_api_scopes: ${missing.join(", ")}.`
-                : `Tool "${name}" failed.`;
-          return { isError: true, content: [{ type: "text", text }] };
-        }
+            const host = {
+              plugins: (caller: ToolPluginsCaller) =>
+                createToolPlugins(context, req, signal, caller),
+            };
+            return runAs === "user"
+              ? createRequestScope(req).run(() => entry.execute(args, host))
+              : runOutsideCallerScope(() => entry.execute(args, host));
+          },
+          { name, scopes, output, text: fn?.text, req, logger },
+        );
       },
     });
   }

@@ -22,7 +22,9 @@ on-behalf-of-user agent), otherwise the App's service principal.
 readonly plugins: ToolPlugins;
 ```
 
-Registered plugins' public APIs (`appkit.<name>`), called in the identity
-`client` belongs to, as through `appkit.asUser(req)`. A plugin that chooses
-its own identity keeps it: analytics runs a `.sql` query as the App. An
-unregistered name throws; a custom plugin's API is `unknown`, so cast it.
+Every registered plugin's toolkit tools, keyed by their exact local names:
+`ctx.plugins.files["uploads.read"]({ path })`. A call returns the
+`CallToolResult` an MCP client gets from `tools/call`, runs as the identity
+`client` belongs to, and reports bad arguments and failures as `isError`.
+It throws for an unknown plugin or tool, and for a write tool called from a
+tool that isn't itself `effect: "write"`.
