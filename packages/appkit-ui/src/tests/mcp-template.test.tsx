@@ -161,4 +161,57 @@ describe("shared JSON/SSE response decoder", () => {
       ),
     ).rejects.toThrow();
   });
+  it("rejects a stream that ends without the matching response", async () => {
+    const { readRpcResponse } = await decoder();
+    const response = new Response(
+      `: keepalive\n\ndata: ${JSON.stringify({ ...reply, id: 2 })}\n\n`,
+      { headers: { "content-type": "text/event-stream" } },
+    );
+    await expect(readRpcResponse(response, 1)).rejects.toThrow(
+      /ended before a matching response/,
+    );
+  });
+  it("rejects a malformed SSE data event", async () => {
+    const { readRpcResponse } = await decoder();
+    const response = new Response("data: {oops\n\n", {
+      headers: { "content-type": "text/event-stream" },
+    });
+    await expect(readRpcResponse(response, 1)).rejects.toThrow();
+  });
+  it("decodes a response split across CRLF stream chunks", async () => {
+    const { readRpcResponse } = await decoder();
+    const bytes = new TextEncoder().encode(
+      `: keepalive\r\n\r\ndata: ${JSON.stringify(reply)}\r\n\r\n`,
+    );
+    const stream = new ReadableStream({
+      start(controller) {
+        for (const byte of bytes) controller.enqueue(Uint8Array.of(byte));
+        controller.close();
+      },
+    });
+    const response = new Response(stream, {
+      headers: { "content-type": "text/event-stream" },
+    });
+    expect(await readRpcResponse(response, 1)).toEqual(reply);
+  });
+  it("decodes an open stream with CR-only event separators", async () => {
+    const { readRpcResponse } = await decoder();
+    let cancelled = false;
+    const bytes = new TextEncoder().encode(
+      `: ping\r\ndata: {"jsonrpc":"2.0",\rdata: "id":1,"result":{"tools":[{"name":"fresh_tool"}]}}\r\r`,
+    );
+    const stream = new ReadableStream({
+      start(controller) {
+        for (const byte of bytes) controller.enqueue(Uint8Array.of(byte));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const response = new Response(stream, {
+      headers: { "content-type": "text/event-stream" },
+    });
+    expect(await readRpcResponse(response, 1)).toEqual(reply);
+    expect(cancelled).toBe(true);
+  }, 1000);
 });

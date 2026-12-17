@@ -6,7 +6,8 @@
  * then optionally installs with the selected package manager, exercises the
  * native parser, builds, and checks HTTP startup.
  *
- * Go template placeholders are rendered with simple values:
+ * server/server.ts is rendered with Go's text/template. Other Go template
+ * placeholders are rendered with simple values:
  * - {{.projectName}} → smoke-test-app
  * - {{.appDescription}} → Smoke test app
  * - {{.appEnv}} → (empty, which means the conditional block is omitted)
@@ -38,6 +39,7 @@ import {
 import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
+import { renderGoTemplate } from "./go-template";
 import {
   checkAllPluginsTemplate,
   runTemplateSmoke,
@@ -195,45 +197,26 @@ function processAllFiles(dir: string): void {
   }
 }
 
-processAllFiles(SCRATCH_DIR);
-
-// Substitute the Go plugin loops, but exercise the template's own startup and rejection handler.
+// Render the real server template before simplifying the remaining files.
 const serverTsPath = join(SCRATCH_DIR, "server/server.ts");
 if (existsSync(serverTsPath)) {
   const { plugins } = JSON.parse(
     readFileSync(join(SCRATCH_DIR, "appkit.plugins.json"), "utf-8"),
   ) as { plugins: Record<string, { stability?: string }> };
-  const names = keepPluginBlocks ? Object.keys(plugins).sort() : ["server"];
-  const beta = names.filter((name) => plugins[name]?.stability === "beta");
-  const stable = names.filter((name) => !beta.includes(name));
-  // Apps set the AI Search index columns after scaffolding, as the plugin's setup steps say.
-  // Apps set the AI Search index columns after scaffolding, as the plugin's setup steps say.
-  // The MCP server needs its config; a bare mcp() discovers server/mcp/, which the template has none of.
-  const register = (name: string) =>
-    name === "aiSearch"
-      ? "aiSearch({ indexes: { default: { columns: ['id'] } } })"
-      : name === "mcp"
-        ? "mcp(mcpConfig)"
-        : `${name}()`;
-  const imports = [
-    `import { ${["createApp", ...stable].join(", ")} } from '@databricks/appkit';`,
-    ...(beta.length
-      ? [`import { ${beta.join(", ")} } from '@databricks/appkit/beta';`]
-      : []),
-  ];
-  const source = readFileSync(serverTsPath, "utf8")
-    .replace(
-      /^[\s\S]*?from '@databricks\/appkit\/beta';\s*{{- end}}/,
-      imports.join("\n"),
-    )
-    .replace(
-      // The loop's body holds one nested `{{if eq $name "mcp"}}`, so its own
-      // `{{- end}}` comes first; the pair of `{{- end}}`s closes the range.
-      /{{- range \$name, \$_ := \.plugins}}[\s\S]*?{{- end}}\s*{{- end}}/,
-      names.map((name) => `    ${register(name)},`).join("\n"),
-    );
-  writeFileSync(serverTsPath, source);
+  const names = keepPluginBlocks ? Object.keys(plugins) : ["server"];
+  const selected = Object.fromEntries(
+    names.map((name) => [
+      name,
+      { ...plugins[name], Stability: plugins[name]?.stability ?? "" },
+    ]),
+  );
+  writeFileSync(
+    serverTsPath,
+    renderGoTemplate(serverTsPath, { plugins: selected }),
+  );
 }
+
+processAllFiles(SCRATCH_DIR);
 
 // A Go template construct the conditionals above don't handle would ship as broken code.
 const unrendered = (dir: string): string[] =>
@@ -289,6 +272,19 @@ console.log(
 console.log(`\nTemplate scaffolded to ${SCRATCH_DIR}`);
 if (values.run) {
   if (values["all-plugins"]) {
+    // Apps set the AI Search index columns after scaffolding, as the plugin's setup steps say.
+    const server = readFileSync(serverTsPath, "utf8");
+    const bareAiSearch = "aiSearch(),";
+    if (!server.includes(bareAiSearch)) {
+      throw new Error("Expected the rendered server to register aiSearch()");
+    }
+    writeFileSync(
+      serverTsPath,
+      server.replace(
+        bareAiSearch,
+        "aiSearch({ indexes: { default: { columns: ['id'] } } }),",
+      ),
+    );
     await checkAllPluginsTemplate(
       SCRATCH_DIR,
       packageManager,

@@ -454,10 +454,23 @@ export async function checkScopes(tools: ServedTool[]): Promise<void> {
   logger.info("Required user_api_scopes: %s", scopes.join(", ") || "(none)");
   const name = process.env.DATABRICKS_APP_NAME;
   if (!name) return;
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const app = await runOutsideCallerScope(() =>
-      getWorkspaceClient().apps.getApp({ name }),
-    );
+    const app = await Promise.race([
+      runOutsideCallerScope(() =>
+        getWorkspaceClient().apps.getApp(
+          { name },
+          { signal: controller.signal },
+        ),
+      ),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          reject(new Error("App user_api_scopes check timed out"));
+        }, 3_000);
+      }),
+    ]);
     const missing = scopes.filter(
       (scope) => !app.effectiveUserApiScopes?.includes(scope),
     );
@@ -465,5 +478,7 @@ export async function checkScopes(tools: ServedTool[]): Promise<void> {
       logger.warn("App is missing user_api_scopes: %s", missing.join(", "));
   } catch (error) {
     logger.warn("Could not check App user_api_scopes: %O", error);
+  } finally {
+    clearTimeout(timer);
   }
 }

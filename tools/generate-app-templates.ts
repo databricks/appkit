@@ -25,6 +25,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { preservePackageManagerArtifacts } from "./template-artifacts";
 
@@ -140,50 +141,52 @@ function run(cmd: string, args: string[], opts?: { cwd?: string }): number {
   return result.status ?? 1;
 }
 
-console.log(`Output directory: ${OUTPUT_DIR}\n`);
-mkdirSync(OUTPUT_DIR, { recursive: true });
+function generateTemplates(): void {
+  console.log(`Output directory: ${OUTPUT_DIR}\n`);
+  mkdirSync(OUTPUT_DIR, { recursive: true });
 
-for (const app of APP_TEMPLATES) {
-  const appDir = join(OUTPUT_DIR, app.name);
+  for (const app of APP_TEMPLATES) {
+    const appDir = join(OUTPUT_DIR, app.name);
 
-  console.log(`\n── Generating ${app.name} ──`);
+    console.log(`\n── Generating ${app.name} ──`);
 
-  // Remove existing output so databricks apps init doesn't complain the dir exists
-  rmSync(appDir, { recursive: true, force: true });
+    // Remove existing output so databricks apps init doesn't complain the dir exists
+    rmSync(appDir, { recursive: true, force: true });
 
-  const args = [
-    "apps",
-    "init",
-    "--template",
-    TEMPLATE_PATH,
-    "--name",
-    app.name,
-    "--features",
-    app.features.join(","),
-    "--output-dir",
-    OUTPUT_DIR,
-  ];
+    const args = [
+      "apps",
+      "init",
+      "--template",
+      TEMPLATE_PATH,
+      "--name",
+      app.name,
+      "--features",
+      app.features.join(","),
+      "--output-dir",
+      OUTPUT_DIR,
+    ];
 
-  args.push("--description", app.description);
+    args.push("--description", app.description);
 
-  for (const [key, value] of Object.entries(app.set ?? {})) {
-    args.push("--set", `${key}=${value}`);
+    for (const [key, value] of Object.entries(app.set ?? {})) {
+      args.push("--set", `${key}=${value}`);
+    }
+
+    const status = run(DATABRICKS_CLI, args);
+    if (status !== 0) {
+      console.error(`\nFailed to generate ${app.name} (exit code ${status})`);
+      process.exit(status);
+    }
+
+    postProcess(appDir, app);
   }
 
-  const status = run(DATABRICKS_CLI, args);
-  if (status !== 0) {
-    console.error(`\nFailed to generate ${app.name} (exit code ${status})`);
-    process.exit(status);
-  }
+  updateReadme();
 
-  postProcess(appDir, app);
+  console.log(
+    `\n✓ Generated ${APP_TEMPLATES.length} app templates in ${OUTPUT_DIR}`,
+  );
 }
-
-updateReadme();
-
-console.log(
-  `\n✓ Generated ${APP_TEMPLATES.length} app templates in ${OUTPUT_DIR}`,
-);
 
 /**
  * Post-processes a generated template to clean it up for publishing:
@@ -191,7 +194,7 @@ console.log(
  * - Syncs appkit.plugins.json via `appkit plugin sync --write`
  * - Replaces the resolved workspace host URL in databricks.yml with a placeholder
  */
-function postProcess(appDir: string, app: AppTemplate): void {
+export function postProcess(appDir: string, app: AppTemplate): void {
   console.log(`  Post-processing ${app.name}...`);
 
   preservePackageManagerArtifacts(TEMPLATE_PATH, appDir);
@@ -235,17 +238,14 @@ function postProcess(appDir: string, app: AppTemplate): void {
       join(TEMPLATE_PATH, "server/mcp-server.ts"),
       "utf-8",
     );
-    if (
-      !source.startsWith("{{if .plugins.mcp -}}\n") ||
-      !source.trimEnd().endsWith("{{- end}}")
-    ) {
+    const start = /^{{-?\s*if\s+\.plugins\.mcp\s*-?}}\r?\n?/;
+    const end = /\r?\n?{{-?\s*end\s*-?}}\s*$/;
+    if (!start.test(source) || !end.test(source)) {
       throw new Error(
         "template/server/mcp-server.ts must be wrapped in `{{if .plugins.mcp -}}…{{- end}}` so postProcess can strip the wrapper for the variant's .tmpl copy",
       );
     }
-    const body = source
-      .replace(/^{{if \.plugins\.mcp -}}\n/, "")
-      .replace(/\n\{\{- end\}\}\s*$/, "\n");
+    const body = source.replace(start, "").replace(end, "\n");
     writeFileSync(join(appDir, "server/mcp-server.ts.tmpl"), body);
   }
 
@@ -341,4 +341,11 @@ function updateReadme(): void {
   }
 
   writeFileSync(readmePath, updated);
+}
+
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(resolve(process.argv[1])).href
+) {
+  generateTemplates();
 }
