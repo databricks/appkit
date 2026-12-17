@@ -10,11 +10,12 @@ export default defineConfig({
   plugins: [
     // Builds client/mcp/views/*.tsx into dist/mcp/views, which mcp() serves.
     appKitMcpViewsPlugin(),
-    react(),
+    // @tanstack/router-plugin must run before the JSX transform.
     tanstackRouter({
       target: "react",
       autoCodeSplitting: process.env.NODE_ENV !== "development",
     }),
+    react(),
   ],
   optimizeDeps: {
     include: [
