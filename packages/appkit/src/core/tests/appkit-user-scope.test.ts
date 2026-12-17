@@ -633,6 +633,55 @@ describe("agents on-behalf-of-user mode", () => {
     },
   );
 
+  test("a function tool's ctx.plugins calls keep the agent's tool timeout", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const executeAgentTool = vi
+      .spyOn(IdentityPlugin.prototype, "executeAgentTool")
+      .mockImplementation((...args: unknown[]) => {
+        const signal = args[2] as AbortSignal | undefined;
+        return new Promise<string>((_resolve, reject) =>
+          signal?.addEventListener("abort", () => reject(signal.reason)),
+        );
+      });
+    try {
+      const slow = tool({
+        description: "Calls the identity plugin's tool",
+        schema: z.object({}),
+        execute: async (_args, ctx) =>
+          `timedOut=${(await ctx.plugins.identity.read({})).isError === true}`,
+      });
+      const model: AgentAdapter = {
+        async *run(_input, ctx) {
+          yield {
+            type: "message_delta",
+            content: (await ctx.executeTool("slow", {})) as string,
+          };
+          yield { type: "status", status: "complete" };
+        },
+      };
+      await using app = await createTestApp({
+        plugins: [
+          identity(),
+          agents({
+            limits: { toolCallTimeoutMs: 50 },
+            agents: {
+              probe: { instructions: "Wait", model, tools: { slow } },
+            },
+          }),
+        ],
+      });
+      const response = await app.post("/api/agents/chat", {
+        body: { message: "hello" },
+        obo: { userId: "alice" },
+      });
+      expect(response.status).toBe(200);
+      expect(await response.text()).toContain("timedOut=true");
+    } finally {
+      executeAgentTool.mockRestore();
+      error.mockRestore();
+    }
+  });
+
   test("a per-agent auth overrides the mixed plugin default", async () => {
     await using app = await createTestApp({
       plugins: [

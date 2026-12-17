@@ -12,7 +12,11 @@ import { createTestPluginContext } from "../../../testing/test-plugin-context";
 import type { WorkspaceClient } from "../../../workspace-client";
 import type { PluginContext } from "../../plugin-context";
 import { buildToolkitEntries } from "../build-toolkit";
-import { createToolPlugins, type ToolPluginsCaller } from "../tool-plugins";
+import {
+  createToolPlugins,
+  servedOutput,
+  type ToolPluginsCaller,
+} from "../tool-plugins";
 import {
   defineTool,
   executeFromRegistry,
@@ -57,6 +61,21 @@ const registry = {
     annotations: { effect: "destructive" },
     execute: ({ id }) => `deleted ${id}`,
   }),
+  "items.slow": defineTool({
+    description: "Waits until its call is aborted.",
+    schema: z.object({}),
+    annotations: { effect: "read" },
+    execute: (_args, signal) =>
+      new Promise((_resolve, reject) =>
+        signal?.addEventListener("abort", () => reject(signal.reason)),
+      ),
+  }),
+  "items.legacy": defineTool({
+    description: "Writes, flagged only with the legacy readOnly: false.",
+    schema: z.object({}),
+    annotations: { readOnly: false },
+    execute: () => "wrote",
+  }),
   whoami: defineTool({
     description: "Reports the identity it runs as.",
     schema: z.object({}),
@@ -87,10 +106,52 @@ function setup() {
     toolkit: () => buildToolkitEntries("demo", registry),
     queries: () => buildToolkitEntries("demo", queryRegistry, { prefix: "" }),
   };
-  fake.ctx.registerToolProvider(
-    "demo",
-    provider as unknown as Parameters<PluginContext["registerToolProvider"]>[1],
-  );
+  const register = (name: string, other: object) =>
+    fake.ctx.registerToolProvider(
+      name,
+      other as unknown as Parameters<PluginContext["registerToolProvider"]>[1],
+    );
+  register("demo", provider);
+  // A tool provider whose configuration exposes no tools.
+  register("empty", { getAgentTools: () => [], executeAgentTool: () => null });
+  // A getAgentTools()-only provider that doesn't check its own arguments.
+  register("custom", {
+    getAgentTools: () => [
+      {
+        name: "get",
+        description: "Gets by id.",
+        parameters: {
+          type: "object",
+          properties: { id: { type: "string" } },
+          required: ["id"],
+        },
+        annotations: { effect: "read" },
+      },
+    ],
+    executeAgentTool: (_name: string, args: unknown) => ({ got: args }),
+  });
+  // A toolkit() that gives two local tools the same record key.
+  const twins = {
+    a: defineTool({
+      description: "A.",
+      schema: z.object({}),
+      annotations: { effect: "read" },
+      execute: () => "a",
+    }),
+    b: defineTool({
+      description: "B.",
+      schema: z.object({}),
+      annotations: { effect: "read" },
+      execute: () => "b",
+    }),
+  };
+  register("twins", {
+    getAgentTools: () => toolsFromRegistry(twins),
+    executeAgentTool: (name: string, args: unknown, signal?: AbortSignal) =>
+      executeFromRegistry(twins, name, args, signal),
+    toolkit: () =>
+      buildToolkitEntries("twins", twins, { rename: { a: "same", b: "same" } }),
+  });
   fake.ctx.registerPlugin("plain", {} as BasePlugin);
   return fake.ctx;
 }
@@ -102,12 +163,13 @@ const app: ToolPluginsCaller = {
   run: (fn) => fn(),
 };
 
-function plugins(caller: ToolPluginsCaller = app) {
+function plugins(caller: ToolPluginsCaller = app, timeoutMs?: number) {
   return createToolPlugins(
     setup(),
     createMockRequest({ obo: true }),
     new AbortController().signal,
     caller,
+    timeoutMs,
   );
 }
 
@@ -155,7 +217,7 @@ describe("ctx.plugins (createToolPlugins)", () => {
       "referenced plugin 'plain', which is registered but exposes no agent tools",
     );
     expect(() => all.demo["items.nope"]).toThrow(
-      'Tool "t": ctx.plugins.demo has no tool "items.nope". Tools: items.read, items.get, items.list, items.fail, items.delete, whoami, query.top.',
+      'Tool "t": ctx.plugins.demo has no tool "items.nope". Tools: items.read, items.get, items.list, items.fail, items.delete, items.slow, items.legacy, whoami, query.top.',
     );
   });
 
@@ -195,6 +257,83 @@ describe("ctx.plugins (createToolPlugins)", () => {
     expect(await all.fallback.echo({})).toEqual({
       content: [{ type: "text", text: '{"ok":true}' }],
     });
+  });
+});
+
+describe("ctx.plugins edge cases", () => {
+  test("each call is bounded by the host's tool timeout, as the App and as the caller", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const failed = {
+        isError: true,
+        content: [{ type: "text", text: 'Tool "demo.items.slow" failed.' }],
+      };
+      expect(await plugins(app, 20).demo["items.slow"]({})).toEqual(failed);
+      const alice = snapshotCallerContext({
+        client: { name: "alice" } as unknown as WorkspaceClient,
+        principal: { type: "user", userId: "alice" },
+        tokenFingerprint: "alice",
+        workspaceId: Promise.resolve("ws"),
+      });
+      expect(
+        await plugins(
+          { ...app, runAs: "user", run: (fn) => runInCallerContext(alice, fn) },
+          20,
+        ).demo["items.slow"]({}),
+      ).toEqual(failed);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  test("a tool flagged only readOnly: false counts as a write", () => {
+    expect(() => plugins().demo["items.legacy"]({})).toThrow(
+      'can\'t call ctx.plugins.demo["items.legacy"]: that tool writes',
+    );
+  });
+
+  test("a provider with no tools throws on access", () => {
+    expect(() => plugins().empty).toThrow(
+      "Tool \"t\": ctx.plugins referenced plugin 'empty', which is registered but exposes no agent tools.",
+    );
+  });
+
+  test("a getAgentTools()-only provider's arguments are checked against its advertised schema", async () => {
+    const custom = plugins().custom;
+    const bad = await custom.get({});
+    expect(bad.isError).toBe(true);
+    expect(bad.content[0].text).toMatch(/^Invalid arguments for get: /);
+    expect(await custom.get({ id: "1" })).toEqual({
+      content: [{ type: "text", text: '{"got":{"id":"1"}}' }],
+    });
+  });
+
+  test("two local tools given one toolkit key both stay callable", async () => {
+    const twins = plugins().twins;
+    expect((await twins.a({})).content[0].text).toBe("a");
+    expect((await twins.b({})).content[0].text).toBe("b");
+  });
+
+  test("an object schema behind a root $ref is not wrapped; a wrapped schema keeps its $defs", async () => {
+    const item = { type: "object", properties: { id: { type: "string" } } };
+    expect(
+      servedOutput({ $ref: "#/$defs/item", $defs: { item } })?.wrapped,
+    ).toBe(false);
+    const list = servedOutput({
+      type: "array",
+      items: { $ref: "#/$defs/item" },
+      $defs: { item },
+    });
+    if (!list) throw new Error("no schema");
+    expect(list.wrapped).toBe(true);
+    const ok = await list.schema["~standard"].validate({
+      result: [{ id: "a" }],
+    });
+    expect(ok.issues).toBeUndefined();
+    const bad = await list.schema["~standard"].validate({
+      result: [{ id: 1 }],
+    });
+    expect(bad.issues).toBeDefined();
   });
 });
 

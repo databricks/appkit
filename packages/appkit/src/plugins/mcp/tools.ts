@@ -13,6 +13,8 @@ import {
   type CallToolResult,
   createToolPlugins,
   hasQueries,
+  isObjectSchema,
+  legacyNotReadOnly,
   pluginScopes,
   runToolkitTool,
   servedOutput,
@@ -57,15 +59,6 @@ interface ServedTool {
   ): Promise<CallToolResult>;
 }
 
-/** A legacy flag saying "not read-only" wins over `effect`, as in the agents' approval gate. */
-function legacyNotReadOnly(annotations?: ToolAnnotations): boolean {
-  return (
-    annotations?.destructive === true ||
-    (annotations?.readOnly === false &&
-      (annotations.effect === undefined || annotations.effect === "read"))
-  );
-}
-
 /** Served by a toolkit without `only`: read-only by `effect`, with no legacy flag saying otherwise. */
 function isReadOnly(annotations?: ToolAnnotations): boolean {
   return annotations?.effect === "read" && !legacyNotReadOnly(annotations);
@@ -100,61 +93,6 @@ function checkIdentity(label: string, runAs: unknown): Identity | undefined {
   if (runAs === undefined || runAs === "user" || runAs === "app") return runAs;
   throw new Error(
     `${label}: runAs must be "user" or "app" (got ${JSON.stringify(runAs)})`,
-  );
-}
-
-type JsonSchema = Record<string, unknown>;
-
-/** Resolve a local $ref ("#", "#/$defs/...", "#/definitions/...") against the root schema. */
-function resolveLocalRef(
-  root: JsonSchema,
-  ref: string,
-): JsonSchema | undefined {
-  if (ref === "#") return root;
-  if (!ref.startsWith("#/$defs/") && !ref.startsWith("#/definitions/"))
-    return undefined;
-  let node: unknown = root;
-  for (const segment of ref.slice(2).split("/")) {
-    const key = decodeURIComponent(segment)
-      .replaceAll("~1", "/")
-      .replaceAll("~0", "~");
-    if (!node || typeof node !== "object" || !Object.hasOwn(node, key))
-      return undefined;
-    node = (node as JsonSchema)[key];
-  }
-  return node && typeof node === "object" ? (node as JsonSchema) : undefined;
-}
-
-/**
- * MCP requires an object input: the schema, every anyOf/oneOf/allOf branch and every local $ref
- * must resolve to an object. No type counts as an object only with properties or branches.
- */
-function isObjectSchema(
-  schema: unknown,
-  root = schema as JsonSchema,
-  seen = new Set<string>(),
-): boolean {
-  if (!schema || typeof schema !== "object") return false;
-  const node = schema as JsonSchema;
-  const branches = ["anyOf", "oneOf", "allOf"].flatMap(
-    (key) => (node[key] ?? []) as unknown[],
-  );
-  let object: boolean;
-  if (typeof node.$ref === "string") {
-    // A ref already being checked counts as an object, so recursive schemas terminate.
-    if (!seen.has(node.$ref)) {
-      seen.add(node.$ref);
-      const target = resolveLocalRef(root, node.$ref);
-      if (!target || !isObjectSchema(target, root, seen)) return false;
-    }
-    object = node.type === undefined || node.type === "object";
-  } else
-    object =
-      node.type === undefined
-        ? branches.length > 0 || node.properties !== undefined
-        : node.type === "object";
-  return (
-    object && branches.every((branch) => isObjectSchema(branch, root, seen))
   );
 }
 

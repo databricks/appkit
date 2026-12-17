@@ -1494,6 +1494,7 @@ export default tool({ description: "whoami", schema: z.object({}), runAs: "${run
         "query.user",
         {},
         signal,
+        300_000,
       );
     } finally {
       rmSync(dir, { recursive: true, force: true });

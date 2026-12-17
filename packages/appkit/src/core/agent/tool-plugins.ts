@@ -7,6 +7,7 @@ import {
   SCOPE_BY_TYPE,
   type SQLBooleanMarker,
   type SQLNumberMarker,
+  type ToolAnnotations,
   type ToolProvider,
   userApiScopeSchema,
 } from "shared";
@@ -20,10 +21,14 @@ import { requiresApproval } from "../../plugins/agents/approval";
 import type { analyticsQueryToolSchema } from "../../plugins/analytics/analytics";
 import type { lakebaseQueryToolSchema } from "../../plugins/lakebase/lakebase";
 import type { PluginContext } from "../plugin-context";
+import { keepEveryToolkitTool } from "./build-toolkit";
 import { createPluginsProxy } from "./plugins-map";
 import { getRequiredScopes } from "./scope-error";
 import { resolveToolkitFromProvider } from "./toolkit-resolver";
-import { captureToolInputError } from "./tools/tool-input-error";
+import {
+  captureToolInputError,
+  toolInputError,
+} from "./tools/tool-input-error";
 import type { QueryToolsOptions, ToolkitEntry } from "./types";
 
 /** The result of an MCP `tools/call`, and of a `ctx.plugins` call. */
@@ -144,6 +149,75 @@ export function hasQueries(provider: ToolProvider): provider is ToolProvider & {
   return "queries" in provider && typeof provider.queries === "function";
 }
 
+/** A legacy flag saying "not read-only" wins over `effect`, as in the agents' approval gate. */
+export function legacyNotReadOnly(annotations?: ToolAnnotations): boolean {
+  return (
+    annotations?.destructive === true ||
+    (annotations?.readOnly === false &&
+      (annotations.effect === undefined || annotations.effect === "read"))
+  );
+}
+
+/** Whether a tool writes: a mutating `effect` (the agents approval gate's rule) or a legacy flag saying it isn't read-only. */
+export function isWriteTool(annotations?: ToolAnnotations): boolean {
+  return requiresApproval(annotations) || legacyNotReadOnly(annotations);
+}
+
+type JsonSchema = Record<string, unknown>;
+
+/** Resolve a local $ref ("#", "#/$defs/...", "#/definitions/...") against the root schema. */
+function resolveLocalRef(
+  root: JsonSchema,
+  ref: string,
+): JsonSchema | undefined {
+  if (ref === "#") return root;
+  if (!ref.startsWith("#/$defs/") && !ref.startsWith("#/definitions/"))
+    return undefined;
+  let node: unknown = root;
+  for (const segment of ref.slice(2).split("/")) {
+    const key = decodeURIComponent(segment)
+      .replaceAll("~1", "/")
+      .replaceAll("~0", "~");
+    if (!node || typeof node !== "object" || !Object.hasOwn(node, key))
+      return undefined;
+    node = (node as JsonSchema)[key];
+  }
+  return node && typeof node === "object" ? (node as JsonSchema) : undefined;
+}
+
+/**
+ * MCP requires an object input: the schema, every anyOf/oneOf/allOf branch and every local $ref
+ * must resolve to an object. No type counts as an object only with properties or branches.
+ */
+export function isObjectSchema(
+  schema: unknown,
+  root = schema as JsonSchema,
+  seen = new Set<string>(),
+): boolean {
+  if (!schema || typeof schema !== "object") return false;
+  const node = schema as JsonSchema;
+  const branches = ["anyOf", "oneOf", "allOf"].flatMap(
+    (key) => (node[key] ?? []) as unknown[],
+  );
+  let object: boolean;
+  if (typeof node.$ref === "string") {
+    // A ref already being checked counts as an object, so recursive schemas terminate.
+    if (!seen.has(node.$ref)) {
+      seen.add(node.$ref);
+      const target = resolveLocalRef(root, node.$ref);
+      if (!target || !isObjectSchema(target, root, seen)) return false;
+    }
+    object = node.type === undefined || node.type === "object";
+  } else
+    object =
+      node.type === undefined
+        ? branches.length > 0 || node.properties !== undefined
+        : node.type === "object";
+  return (
+    object && branches.every((branch) => isObjectSchema(branch, root, seen))
+  );
+}
+
 /** A tool's result schema as MCP serves it, which may wrap the result. */
 export interface ServedOutput {
   schema: StandardSchemaWithJSON;
@@ -155,14 +229,18 @@ export function servedOutput(
   json: Record<string, unknown> | undefined,
 ): ServedOutput | undefined {
   if (!json) return undefined;
-  const wrapped = json.type !== "object";
+  const wrapped = !isObjectSchema(json);
+  // Local $ref targets stay at the root, where the wrapped schema's refs point.
+  const { $defs, definitions, ...value } = json;
   return {
     schema: fromJsonSchema(
       wrapped
         ? {
             type: "object",
-            properties: { result: json },
+            properties: { result: value },
             required: ["result"],
+            ...($defs === undefined ? {} : { $defs }),
+            ...(definitions === undefined ? {} : { definitions }),
           }
         : json,
     ),
@@ -180,14 +258,15 @@ export function runToolkitTool(
   runAs: "user" | "app",
   args: unknown,
   signal: AbortSignal,
+  timeoutMs = 300_000,
 ): Promise<unknown> {
   return runAs === "user"
-    ? context.executeTool(req, pluginName, localName, args, signal)
+    ? context.executeTool(req, pluginName, localName, args, signal, timeoutMs)
     : runOutsideCallerScope(() =>
         provider.executeAgentTool(
           localName,
           args,
-          AbortSignal.any([signal, AbortSignal.timeout(300_000)]),
+          AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
         ),
       );
 }
@@ -274,12 +353,14 @@ export async function toCallToolResult(
  * Build `ctx.plugins` for one call of a tool: every registered plugin's toolkit
  * tools (`toolkit()`, else `getAgentTools()`, plus named queries), each
  * returning what `tools/call` returns for it, run as the calling tool.
+ * `timeoutMs` bounds each call, as the host bounds its own tool calls.
  */
 export function createToolPlugins(
   context: PluginContext,
   req: Request,
   signal: AbortSignal,
   caller: ToolPluginsCaller,
+  timeoutMs = 300_000,
 ): ToolPlugins {
   const label = `Tool "${caller.label}": ctx.plugins`;
   const plugins: Record<string, unknown> = Object.create(null);
@@ -288,7 +369,12 @@ export function createToolPlugins(
     Object.defineProperty(plugins, name, {
       enumerable: true,
       get: () => {
-        methods ??= pluginMethods(name, provider);
+        // Discovered in the calling tool's scope, even when first read later from another request.
+        methods ??= caller.run(() => pluginMethods(name, provider));
+        if (Object.keys(methods).length === 0)
+          throw new Error(
+            `${label} referenced plugin '${name}', which is registered but exposes no agent tools.`,
+          );
         return methods;
       },
     });
@@ -302,14 +388,25 @@ export function createToolPlugins(
     pluginName: string,
     provider: ToolProvider,
   ): Record<string, ToolMethod> {
+    // Keep every tool even when a provider gives two of them one record key: methods are keyed by local name.
+    const { result: toolkit } = keepEveryToolkitTool(() =>
+      resolveToolkitFromProvider(pluginName, provider),
+    );
     const entries = [
-      ...Object.values(resolveToolkitFromProvider(pluginName, provider)),
+      ...Object.values(toolkit),
       ...(hasQueries(provider) ? Object.values(provider.queries()) : []),
     ];
+    // SDK plugins (with toolkit()) check arguments against their zod schemas; others get their advertised schema checked here.
+    const checkArgs =
+      typeof (provider as { toolkit?: unknown }).toolkit !== "function";
     const methods: Record<string, ToolMethod> = Object.create(null);
-    for (const entry of entries)
+    for (const entry of entries) {
+      const parameters = checkArgs
+        ? fromJsonSchema(entry.def.parameters as Record<string, unknown>)
+        : undefined;
       methods[entry.localName] = (args) =>
-        call(pluginName, provider, entry, args);
+        call(pluginName, provider, entry, args, parameters);
+    }
     return new Proxy(methods, {
       get(target, prop) {
         if (typeof prop !== "string" || Object.hasOwn(target, prop))
@@ -333,10 +430,11 @@ export function createToolPlugins(
     provider: ToolProvider,
     entry: ToolkitEntry,
     args: unknown,
+    parameters: StandardSchemaWithJSON | undefined,
   ): Promise<CallToolResult> {
     const localName = entry.localName;
     if (
-      requiresApproval(entry.annotations ?? entry.def.annotations) &&
+      isWriteTool(entry.annotations ?? entry.def.annotations) &&
       !caller.writes
     )
       throw new Error(
@@ -344,8 +442,24 @@ export function createToolPlugins(
       );
     return caller.run(() =>
       toCallToolResult(
-        () =>
-          runToolkitTool(
+        async () => {
+          if (parameters) {
+            const checked = await parameters["~standard"].validate(args);
+            if (checked.issues)
+              return toolInputError(
+                `Invalid arguments for ${localName}: ${checked.issues
+                  .map((issue) => {
+                    const path = (issue.path ?? [])
+                      .map((segment) =>
+                        typeof segment === "object" ? segment.key : segment,
+                      )
+                      .join(".");
+                    return `${path || "(root)"}: ${issue.message}`;
+                  })
+                  .join("; ")}`,
+              );
+          }
+          return runToolkitTool(
             context,
             req,
             provider,
@@ -354,7 +468,9 @@ export function createToolPlugins(
             caller.runAs,
             args,
             signal,
-          ),
+            timeoutMs,
+          );
+        },
         {
           name: `${pluginName}.${localName}`,
           scopes: caller.runAs === "app" ? [] : pluginScopes(provider),

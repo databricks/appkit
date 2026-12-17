@@ -134,8 +134,9 @@ that tool: `content`, `structuredContent` when the tool has an output schema,
 and `isError: true` for bad arguments or a failure. It runs as the calling
 tool's identity, like `ctx.client`. Calling an unknown plugin or tool throws,
 and so does calling a write tool (`effect: "write"`, `"update"` or
-`"destructive"`) from a tool that isn't marked as writing itself: mark the
-calling tool `effect: "write"` to allow it. Arguments are typed for analytics
+`"destructive"`, or the legacy `readOnly: false` or `destructive: true`) from a
+tool that isn't marked as writing itself: mark the calling tool
+`effect: "write"` to allow it. Arguments are typed for analytics
 (named queries from the generated query types) and lakebase. Files and Genie
 tools are keyed by volume and space, so their arguments are untyped.
 

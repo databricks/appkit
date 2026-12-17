@@ -246,7 +246,13 @@ async function runToolEntry(
       return entry.functionTool.execute(args as Record<string, unknown>, {
         plugins: context
           ? (caller) =>
-              createToolPlugins(context, runState.req, runState.signal, caller)
+              createToolPlugins(
+                context,
+                runState.req,
+                runState.signal,
+                caller,
+                runState.limits.toolCallTimeoutMs,
+              )
           : undefined,
       });
     }
