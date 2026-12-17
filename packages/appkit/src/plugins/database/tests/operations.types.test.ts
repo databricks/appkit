@@ -52,7 +52,7 @@ import {
   type OperationWireInput,
   type OperationWireOutput,
   type PolicyContext,
-} from "@databricks/appkit/beta";
+} from "@databricks/appkit";
 import { z } from "zod";
 
 const idInput = z.object({ id: z.number() });
@@ -473,8 +473,8 @@ const ledgerOutput = z.object({ seq: z.bigint().transform(String), note: z.strin
 import { runOperation } from "@databricks/appkit/beta";
 // @ts-expect-error TS2305 candidate detection is internal
 import { isOperationCandidate } from "@databricks/appkit/beta";
-// @ts-expect-error TS2305 operation definitions are beta
-import { defineOperation as stable } from "@databricks/appkit";
+// @ts-expect-error TS2305 the runtime is not exposed by the stable entry either
+import { runOperation as stableRun } from "@databricks/appkit";
 // @ts-expect-error TS2769 name is required
 defineOperation({
   method: "GET",

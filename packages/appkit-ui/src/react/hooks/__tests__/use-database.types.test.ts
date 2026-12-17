@@ -74,7 +74,8 @@ const GENERATED = `
 `;
 
 const IMPORTS = `
-  import { databaseApi } from "@databricks/appkit-ui/js/beta";
+  import "vite/client";
+  import { databaseApi } from "@databricks/appkit-ui/js";
   import {
     type DatabaseApiError,
     type DatabaseMutationName,
@@ -86,7 +87,7 @@ const IMPORTS = `
     useDatabaseMutation,
     useDatabaseQuery,
     skipToken,
-  } from "@databricks/appkit-ui/react/beta";
+  } from "@databricks/appkit-ui/react";
 `;
 
 test("names, inputs, and answers come from the generated operations", () => {

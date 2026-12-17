@@ -41,6 +41,19 @@ afterEach(() => {
 });
 
 describe("registerPluginsInServer", () => {
+  it.each([
+    ["lakebase", "database"],
+    ["database", "lakebase"],
+  ])("does not add %s alongside %s", (next, existing) => {
+    const dir = makeTempDir();
+    const file = writeServer(dir, "server.ts", `server(), ${existing}()`);
+    const before = fs.readFileSync(file, "utf8");
+    expect(() =>
+      registerPluginInServer(dir, "@databricks/appkit", next),
+    ).toThrow(/Postgres plugin/);
+    expect(fs.readFileSync(file, "utf8")).toBe(before);
+  });
+
   it("registers several plugins with one write, and none on a rerun", () => {
     const dir = makeTempDir();
     const file = writeServer(dir, "server.ts", "server()");

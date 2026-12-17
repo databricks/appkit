@@ -1,5 +1,5 @@
 // Beta APIs may change between minor releases.
-// Graduated agents exports remain here as deprecated aliases for compatibility.
+// Keep the graduated agents and database exports for compatibility.
 // Plugin factories are generated from manifest stability by tools/generate-plugin-entries.ts.
 
 // Agent types from shared

@@ -118,7 +118,7 @@ describe("DatabasePlugin", () => {
     mocks.loadDefaultDatabaseRoutes.mockReset().mockResolvedValue(undefined);
   });
 
-  test("retains schema and declares the fixed beta postgres manifest", () => {
+  test("retains schema and exposes the GA postgres plugin to scaffolding", () => {
     const definition = database({ schema });
     expectTypeOf(definition.config.schema).toEqualTypeOf<typeof schema>();
     const assertConfigTypes = () => {
@@ -129,7 +129,8 @@ describe("DatabasePlugin", () => {
     expect(definition).toMatchObject({ name: "database", config: { schema } });
     expect(DatabasePlugin.manifest).toMatchObject({
       name: "database",
-      stability: "beta",
+      stability: "ga",
+      hidden: false,
     });
     expect(DatabasePlugin.manifest.resources.required).toContainEqual(
       expect.objectContaining({ resourceKey: "postgres", type: "postgres" }),

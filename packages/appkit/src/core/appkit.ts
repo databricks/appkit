@@ -1,3 +1,4 @@
+import { hasConflictingPostgresPlugins } from "shared";
 import type {
   AppKitApi,
   BasePlugin,
@@ -276,6 +277,16 @@ export class AppKit<TPlugins extends InputPluginMap> {
       installSignalHandlers?: boolean;
     } = {},
   ): Promise<AppKitApi<T>> {
+    if (
+      hasConflictingPostgresPlugins(
+        new Set(config.plugins?.map((plugin) => plugin.name)),
+      )
+    ) {
+      logger.warn(
+        "database and lakebase share the same Postgres resource. Register only database() for new apps; lakebase() is deprecated.",
+      );
+    }
+
     // Initialize core services
     TelemetryManager.initialize(config?.telemetry);
     await CacheManager.getInstance(config?.cache);

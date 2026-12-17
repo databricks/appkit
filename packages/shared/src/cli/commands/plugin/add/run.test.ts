@@ -274,6 +274,26 @@ test("plugins sharing a resource in one run write its entries once", async () =>
   expect(yml.match(/- name: sql-warehouse/g)).toHaveLength(1);
 });
 
+test("rejects both Postgres plugins before resolving resources or writing files", async () => {
+  const dir = makeApp();
+  const server = path.join(dir, "server/server.ts");
+  const before = fs.readFileSync(server, "utf8");
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(process, "exit").mockImplementation(() => {
+    throw new Error("exit");
+  });
+  await expect(
+    createPluginAddCommand().parseAsync(
+      ["database", "lakebase", "--yes", "-C", dir],
+      { from: "user" },
+    ),
+  ).rejects.toThrow("exit");
+  expect(error).toHaveBeenCalledWith(
+    expect.stringContaining("database and lakebase"),
+  );
+  expect(fs.readFileSync(server, "utf8")).toBe(before);
+});
+
 test("--from-plan with prefixed set keys adds the plugin", async () => {
   const dir = makeApp();
   fs.mkdirSync(path.join(dir, ".appkit"));

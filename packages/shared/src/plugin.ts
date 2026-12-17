@@ -16,6 +16,20 @@ export type { ResourceFieldEntry, DiscoveryDescriptor, PluginScaffoldingRules };
 // Re-export the naming helpers so `shared` consumers import them from here.
 export { camelToKebab, kebabToCamel } from "./naming";
 
+export function hasConflictingPostgresPlugins(
+  names: ReadonlySet<string>,
+): boolean {
+  return names.has("database") && names.has("lakebase");
+}
+
+export function assertSinglePostgresPlugin(names: ReadonlySet<string>): void {
+  if (hasConflictingPostgresPlugins(names)) {
+    throw new Error(
+      "Choose one Postgres plugin: database and lakebase share the same resource.",
+    );
+  }
+}
+
 /** Base plugin interface. */
 export interface BasePlugin {
   name: string;

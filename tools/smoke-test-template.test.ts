@@ -40,7 +40,12 @@ test(
     timeout: 60_000,
   },
   () => {
-    const app = scaffoldAppYaml("--all-plugins");
+    const dir = scaffold("--all-plugins");
+    const app = parse(readFileSync(join(dir, "app.yaml"), "utf-8"));
+    const server = readFileSync(join(dir, "server/server.ts"), "utf-8");
+    expect(server).toContain("database()");
+    expect(server).not.toContain("lakebase()");
+    expect(server).not.toContain("setupSampleLakebaseRoutes");
     expect(app.health_check).toEqual({ path: "/health" });
     expect(app.env).toEqual([
       { name: "APPKIT_DB_MIGRATE_ON_START", value: "true" },

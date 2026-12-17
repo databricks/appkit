@@ -17,9 +17,7 @@ export {
   useAiSearchQuery,
 } from "./hooks/use-ai-search-query";
 
-// Database operation query and mutation hooks. Track the `database` plugin,
-// which ships at beta from '@databricks/appkit/beta'. The client lives in
-// '@databricks/appkit-ui/js/beta'; the types the hooks mention are re-exported.
+// Compatibility exports for apps created before the Database plugin graduated.
 export {
   DatabaseApiError,
   type DatabaseApiErrorCode,

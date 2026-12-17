@@ -1,8 +1,7 @@
 // Beta JS utilities -- APIs may change between minor releases.
 // Import from '@databricks/appkit-ui/js' once graduated to stable.
 
-// Database operation client + types. Tracks the `database` plugin, which ships
-// at beta from '@databricks/appkit/beta'.
+// Compatibility exports for apps created before the Database plugin graduated.
 export type { DatabaseErrorCategory, DatabaseErrorDetail } from "shared";
 export {
   type DatabaseApi,
