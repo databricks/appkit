@@ -61,7 +61,7 @@ This Software contains code from the following open source projects:
 | [clsx](https://www.npmjs.com/package/clsx) | 2.1.1 | MIT | https://github.com/lukeed/clsx#readme |
 | [cmdk](https://www.npmjs.com/package/cmdk) | 1.1.1 | MIT | https://github.com/pacocoursey/cmdk#readme |
 | [commander](https://www.npmjs.com/package/commander) | 2.20.3, 5.1.0, 7.2.0, 8.3.0, 10.0.1, 12.1.0 | MIT | https://github.com/tj/commander.js#readme |
-| [dompurify](https://www.npmjs.com/package/dompurify) | 3.4.17, 3.5.0 | (MPL-2.0 OR Apache-2.0) | https://github.com/cure53/DOMPurify |
+| [dompurify](https://www.npmjs.com/package/dompurify) | 3.5.0, 3.5.1 | (MPL-2.0 OR Apache-2.0) | https://github.com/cure53/DOMPurify |
 | [dotenv](https://www.npmjs.com/package/dotenv) | 16.6.1 | BSD-2-Clause | https://github.com/motdotla/dotenv#readme |
 | [drizzle-orm](https://www.npmjs.com/package/drizzle-orm) | 0.45.2 | Apache-2.0 | https://orm.drizzle.team |
 | [echarts](https://www.npmjs.com/package/echarts) | 6.1.0 | Apache-2.0 | https://echarts.apache.org |
@@ -71,7 +71,7 @@ This Software contains code from the following open source projects:
 | [get-port](https://www.npmjs.com/package/get-port) | 7.2.0 | MIT | https://github.com/sindresorhus/get-port#readme |
 | [input-otp](https://www.npmjs.com/package/input-otp) | 1.4.2 | MIT | https://input-otp.rodz.dev/ |
 | [jiti](https://www.npmjs.com/package/jiti) | 1.21.7, 2.6.1 | MIT | https://github.com/unjs/jiti#readme |
-| [js-yaml](https://www.npmjs.com/package/js-yaml) | 3.14.2, 4.3.2 | MIT | https://github.com/nodeca/js-yaml#readme |
+| [js-yaml](https://www.npmjs.com/package/js-yaml) | 3.15.3, 4.3.2 | MIT | https://github.com/nodeca/js-yaml#readme |
 | [lucide-react](https://www.npmjs.com/package/lucide-react) | 0.554.0 | ISC | https://lucide.dev |
 | [magic-string](https://www.npmjs.com/package/magic-string) | 0.30.21 | MIT | https://github.com/Rich-Harris/magic-string#readme |
 | [marked](https://www.npmjs.com/package/marked) | 16.4.2, 17.0.3 | MIT | https://marked.js.org |
@@ -82,13 +82,13 @@ This Software contains code from the following open source projects:
 | [react-day-picker](https://www.npmjs.com/package/react-day-picker) | 9.12.0 | MIT | https://daypicker.dev |
 | [react-hook-form](https://www.npmjs.com/package/react-hook-form) | 7.68.0 | MIT | https://react-hook-form.com |
 | [react-resizable-panels](https://www.npmjs.com/package/react-resizable-panels) | 3.0.6 | MIT | https://github.com/bvaughn/react-resizable-panels#readme |
-| [semver](https://www.npmjs.com/package/semver) | 6.3.1, 7.7.3 | ISC | https://github.com/npm/node-semver#readme |
+| [semver](https://www.npmjs.com/package/semver) | 6.3.2, 7.8.6 | ISC | https://github.com/npm/node-semver#readme |
 | [sonner](https://www.npmjs.com/package/sonner) | 2.0.7 | MIT | https://sonner.emilkowal.ski/ |
 | [tailwind-merge](https://www.npmjs.com/package/tailwind-merge) | 3.4.0 | MIT | https://github.com/dcastil/tailwind-merge |
 | [vaul](https://www.npmjs.com/package/vaul) | 1.1.2 | MIT | https://vaul.emilkowal.ski/ |
 | [vite](https://www.npmjs.com/package/vite) | 8.4.1 | MIT | https://vite.dev |
 | [vite-plugin-singlefile](https://www.npmjs.com/package/vite-plugin-singlefile) | 2.3.4 | MIT | https://github.com/richardtallent/vite-plugin-singlefile/tree/main/#readme |
-| [ws](https://www.npmjs.com/package/ws) | 7.5.10, 8.21.0, 8.23.0 | MIT | https://github.com/websockets/ws |
+| [ws](https://www.npmjs.com/package/ws) | 7.5.14, 8.23.0, 8.23.1 | MIT | https://github.com/websockets/ws |
 | [yaml](https://www.npmjs.com/package/yaml) | 2.9.1 | ISC | https://eemeli.org/yaml/ |
 | [zod](https://www.npmjs.com/package/zod) | 4.6.7 | MIT | https://zod.dev |
 

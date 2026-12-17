@@ -278,6 +278,15 @@ All notable changes to this project will be documented in this file.
 
 # Changelog
 
+# Changelog
+
+## [0.115.1](https://github.com/databricks/appkit/compare/v0.115.0...v0.115.1) (2026-12-17)
+
+### deps
+
+* **deps:** bump the semver pin and refresh the root lockfile for security advisories ([#795](https://github.com/databricks/appkit/issues/795)) ([8579589](https://github.com/databricks/appkit/commit/8579589831dead2656537453756304cb2c039705))
+
+
 ## [0.115.0](https://github.com/databricks/appkit/compare/v0.114.0...v0.115.0) (2026-12-17)
 
 ### appkit
