@@ -131,6 +131,21 @@ jobs:
           --health-retries 10
 
     steps:
+      - &probe-python
+        name: Check for Python 3.10+
+        id: python
+        run: |
+          if ! (python3 --version && python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))'); then
+            echo 'install=true' >> "$GITHUB_OUTPUT"
+          fi
+      - &install-python
+        if: steps.python.outputs.install == 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - &verify-python
+        name: Require Python 3.10+ for Clickstream relay tests
+        run: python3 --version && python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))'
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
       - name: Setup JFrog npm
         uses: ./.github/actions/setup-jfrog-npm
@@ -155,6 +170,9 @@ jobs:
       labels: linux-ubuntu-latest-untrusted-2core-8gb
 
     steps:
+      - *probe-python
+      - *install-python
+      - *verify-python
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
       - name: Setup JFrog npm
         uses: ./.github/actions/setup-jfrog-npm
