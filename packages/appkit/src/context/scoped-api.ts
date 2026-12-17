@@ -150,9 +150,10 @@ export function scopeApi<T>(
  * Stricter than scopeApi for ctx.plugins: values read, written, returned or
  * yielded, class members and prototypes included, run in scope and cannot
  * expose asUser; values a plugin hands to a tool's callback are scoped too.
- * Plain data, bytes, dates, errors and native streams pass through; stream
- * bodies are data. A handle's prototype is scoped, so it is not instanceof its
- * raw class.
+ * Values with no code to run when they cross (plain data without accessors,
+ * bytes, dates, native streams, whose bodies are data) pass through, and so do
+ * errors, so `instanceof` and error mapping keep working. A handle's prototype
+ * is scoped, so it is not instanceof its raw class.
  */
 export function createScopeMembrane(scope: RequestScope): <T>(value: T) => T {
   const proxies = new WeakMap<object, object>();
@@ -188,7 +189,8 @@ export function createScopeMembrane(scope: RequestScope): <T>(value: T) => T {
       return true;
     return Reflect.ownKeys(value).some((key) => {
       const own = Reflect.getOwnPropertyDescriptor(value, key);
-      return own?.get !== undefined || isLive(own?.value, seen);
+      // Any accessor runs code, a setter-only one included.
+      return (own !== undefined && "get" in own) || isLive(own?.value, seen);
     });
   };
 

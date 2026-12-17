@@ -385,9 +385,22 @@ describe("tool()", () => {
     }
     const raw = new Handle();
     const settable = new Settable();
+    const setBy: Record<string, string | undefined> = {};
+    const setterOnly = {
+      set value(_next: unknown) {
+        setBy.prototype = whoami();
+      },
+    };
+    const ownSetter = {
+      set value(_next: unknown) {
+        setBy.own = whoami();
+      },
+    };
     const listeners = new Set<(handle: Handle) => void>();
     const api = {
       settable: () => settable,
+      setterOnlyHandle: () => Object.create(setterOnly) as object,
+      ownSetter: () => ownSetter,
       on: (listener: (handle: Handle) => void) => listeners.add(listener),
       off: (listener: (handle: Handle) => void) => listeners.delete(listener),
       thenable: () => ({
@@ -410,12 +423,18 @@ describe("tool()", () => {
     const results = await runInCallerContext(caller("bob"), async () => {
       const target = captured.settable();
       target.value = 1;
+      (
+        Object.getPrototypeOf(captured.setterOnlyHandle()) as { value: number }
+      ).value = 1;
+      captured.ownSetter().value = 1;
       captured.on(listener);
       for (const notify of listeners) notify(raw);
       const resolved =
         await (captured.thenable() as unknown as Promise<Handle>);
       return {
         setter: settable.lastSetBy,
+        setterOnlyPrototype: setBy.prototype,
+        ownSetterOnly: setBy.own,
         callback: received[0].whoami(),
         callbackAsUser: received[0].asUser,
         thenable: resolved.whoami(),
@@ -424,6 +443,8 @@ describe("tool()", () => {
     });
     expect(results).toEqual({
       setter: "alice",
+      setterOnlyPrototype: "alice",
+      ownSetterOnly: "alice",
       callback: "alice",
       callbackAsUser: undefined,
       thenable: "alice",
