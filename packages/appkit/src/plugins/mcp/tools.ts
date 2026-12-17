@@ -384,9 +384,10 @@ export function resolveTools(
                         AbortSignal.any([signal, AbortSignal.timeout(300_000)]),
                       ),
                     );
+              const host = { plugins: context.getServiceApi() };
               return runAs === "user"
-                ? createRequestScope(req).run(() => entry.execute(args))
-                : runOutsideCallerScope(() => entry.execute(args));
+                ? createRequestScope(req).run(() => entry.execute(args, host))
+                : runOutsideCallerScope(() => entry.execute(args, host));
             },
           );
           if (inputError !== undefined)

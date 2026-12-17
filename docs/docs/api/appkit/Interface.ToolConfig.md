@@ -56,7 +56,7 @@ the result via `normalizeToolResult` before handing it to the LLM
 `JSON.stringify`'d; `undefined` becomes `""`). Return whatever shape
 is most natural for your tool — typically an object — and let the
 runtime handle the wire format. Use `ctx.client` for Databricks calls as
-the identity the tool runs as.
+the identity the tool runs as; `ctx.plugins` provides plugin APIs under the same identity.
 
 #### Parameters
 

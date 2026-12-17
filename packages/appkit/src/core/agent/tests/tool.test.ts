@@ -1,10 +1,11 @@
 import { EventEmitter } from "node:events";
 
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, expectTypeOf, test, vi } from "vitest";
 import { z } from "zod";
 
 import { snapshotCallerContext } from "../../../context/caller-context";
 import {
+  getCallerContext,
   runInCallerContext,
   runOutsideCallerScope,
 } from "../../../context/execution-context";
@@ -195,6 +196,105 @@ describe("tool()", () => {
     const pending = runInCallerContext(caller("alice"), () => t.execute({}));
     runInCallerContext(caller("bob"), () => emitter.emit("free"));
     expect(await pending).toBe("alice");
+  });
+
+  test("ctx.plugins reports unregistered names and standalone hosts", async () => {
+    const t = tool({
+      name: "x",
+      description: "reads an unknown plugin",
+      schema: z.object({}),
+      execute: (_args, ctx) => ctx.plugins.nope,
+    });
+    await expect(t.execute({}, { plugins: { a: {} } })).rejects.toThrow(
+      "Tool \"x\": ctx.plugins referenced plugin 'nope', but it is not registered. Available: a.",
+    );
+    await expect(t.execute({})).rejects.toThrow("Available: (none).");
+  });
+
+  test("ctx.plugins keeps the captured caller for reads, calls, returned handles and streams", async () => {
+    const caller = (name: string) =>
+      snapshotCallerContext({
+        client: { name } as unknown as WorkspaceClient,
+        principal: { type: "user", userId: name },
+        tokenFingerprint: name,
+        workspaceId: Promise.resolve("ws"),
+      });
+    const name = () => getCallerContext()?.principal.userId;
+    const emitter = new EventEmitter();
+    const host = {
+      plugins: {
+        get a() {
+          expect(name()).toBe("alice");
+          return {
+            get read() {
+              expect(name()).toBe("alice");
+              return name;
+            },
+            handle: async () => ({ read: name }),
+            stream: async function* () {
+              yield name();
+            },
+            asUser: () => "not allowed",
+          };
+        },
+      },
+    };
+    const t = tool({
+      description: "reads a plugin in a callback",
+      schema: z.object({}),
+      execute: (_args, ctx) =>
+        new Promise((resolve, reject) => {
+          emitter.once("free", async () => {
+            try {
+              const a = ctx.plugins.a as {
+                read: () => string;
+                handle: () => Promise<{ read: () => string }>;
+                stream: () => AsyncIterable<string>;
+                asUser?: unknown;
+              };
+              const handle = await a.handle();
+              const stream = [];
+              for await (const item of a.stream()) stream.push(item);
+              resolve([a.read(), handle.read(), stream, a.asUser]);
+            } catch (err) {
+              reject(err);
+            }
+          });
+        }),
+    });
+    const pending = runInCallerContext(caller("alice"), () =>
+      t.execute({}, host),
+    );
+    runInCallerContext(caller("bob"), () => emitter.emit("free"));
+    expect(await pending).toEqual(["alice", "alice", ["alice"], undefined]);
+  });
+
+  test('a runAs "user" tool requires a caller before reading ctx.plugins', async () => {
+    const t = tool({
+      name: "whoami",
+      description: "reads plugins",
+      schema: z.object({}),
+      runAs: "user",
+      execute: (_args, ctx) => ctx.plugins,
+    });
+    await expect(t.execute({}, { plugins: { a: {} } })).rejects.toThrow(
+      'Tool "whoami" declares runAs: "user", but no caller is in scope',
+    );
+  });
+
+  test("ctx.plugins exposes typed SDK APIs without identity switching", () => {
+    tool({
+      description: "checks plugin types",
+      schema: z.object({}),
+      execute: (_args, ctx) => {
+        expectTypeOf(
+          ctx.plugins.analytics.runQuery("top_zones", {}),
+        ).toEqualTypeOf<Promise<Record<string, unknown>[]>>();
+        expectTypeOf(ctx.plugins.files).toBeFunction();
+        // @ts-expect-error scoped plugin APIs do not expose asUser
+        void ctx.plugins.analytics.asUser;
+      },
+    });
   });
 
   test('a runAs "user" tool never gets the App\'s client without a caller', async () => {

@@ -32,6 +32,7 @@ export {
   resolveHostedTools,
   type ToolConfig,
   type ToolContext,
+  type ToolPlugins,
   type ToolEntry,
   type ToolRegistry,
   tool,

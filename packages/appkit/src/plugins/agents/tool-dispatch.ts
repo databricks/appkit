@@ -241,7 +241,9 @@ async function runToolEntry(
           `Function tool '${name}' received non-object arguments (got ${args === null ? "null" : Array.isArray(args) ? "array" : typeof args}); expected a JSON object.`,
         );
       }
-      return entry.functionTool.execute(args as Record<string, unknown>);
+      return entry.functionTool.execute(args as Record<string, unknown>, {
+        plugins: deps.context?.getServiceApi(),
+      });
     }
     case "mcp": {
       const mcpClient = deps.getMcpClient();

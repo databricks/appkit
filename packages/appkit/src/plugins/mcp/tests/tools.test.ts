@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { QUERY_METADATA_FILE } from "../../../../../shared/src/schemas/query-metadata-bundle";
+import { getWorkspaceClient } from "../../../context";
 import {
   getCallerContext,
   runInCallerContext,
@@ -25,6 +26,7 @@ import { createMockWorkspaceClient } from "../../../testing/mock-workspace-clien
 import { createTestPluginContext } from "../../../testing/test-plugin-context";
 import { hashSQL } from "../../../type-generator/cache";
 import { buildQueryTools } from "../../analytics/query-tools";
+import { loadMcpDir } from "../discover";
 import { checkScopes, mapAnnotations, resolveTools } from "../tools";
 
 afterEach(() => vi.restoreAllMocks());
@@ -1035,6 +1037,137 @@ describe("MCP tools", () => {
     } finally {
       services.restore();
     }
+  });
+
+  it("serves discovered tool() files with the requested plugin identity", async () => {
+    const sp = createMockWorkspaceClient();
+    const user = createMockWorkspaceClient();
+    const services = mockServiceContext({
+      serviceDatabricksClient: sp,
+      userDatabricksClient: user,
+    });
+    const dir = mkdtempSync(join(tmpdir(), "mcp-plugin-files-"));
+    // A temp file cannot import this source tree, so the bridge gives it the same tool() and context modules.
+    const key = Symbol.for("appkit.mcp.test.tool");
+    Object.defineProperty(globalThis, key, {
+      value: { tool, z },
+      configurable: true,
+    });
+    try {
+      const source = join(dir, "server/mcp/tools");
+      const compiled = join(dir, "dist/mcp/tools");
+      mkdirSync(source, { recursive: true });
+      mkdirSync(compiled, { recursive: true });
+      for (const runAs of ["user", "app"]) {
+        const code = `const { tool, z } = globalThis[Symbol.for("appkit.mcp.test.tool")];
+export default tool({ description: "whoami", schema: z.object({}), runAs: "${runAs}", execute: (_args, ctx) => ctx.plugins.fake.whoami() });`;
+        writeFileSync(join(source, `${runAs}.ts`), code);
+        writeFileSync(join(compiled, `${runAs}.mjs`), code);
+      }
+      const fake = createTestPluginContext({});
+      fake.ctx.registerServiceApi(
+        Object.freeze({
+          fake: {
+            whoami: () =>
+              getWorkspaceClient() === user
+                ? "user"
+                : getWorkspaceClient() === sp
+                  ? "sp"
+                  : "other",
+          },
+        }),
+      );
+      const discovered = await loadMcpDir(dir);
+      expect(discovered).toBeDefined();
+      if (!discovered) throw new Error("MCP tools not discovered");
+      const tools = resolveTools(fake.ctx, discovered.tools);
+      const req = createMockRequest({ obo: true });
+      const signal = new AbortController().signal;
+      const results = await Promise.all(
+        tools.map(async (entry) => [
+          entry.name,
+          (await entry.run(req, {}, signal)).content[0].text,
+        ]),
+      );
+      expect(Object.fromEntries(results)).toEqual({ user: "user", app: "sp" });
+    } finally {
+      Reflect.deleteProperty(globalThis, key);
+      rmSync(dir, { recursive: true, force: true });
+      services.restore();
+    }
+  });
+
+  it("serves inline tool() plugin calls with the requested identity", async () => {
+    const sp = createMockWorkspaceClient();
+    const user = createMockWorkspaceClient();
+    const services = mockServiceContext({
+      serviceDatabricksClient: sp,
+      userDatabricksClient: user,
+    });
+    try {
+      const fake = createTestPluginContext({});
+      fake.ctx.registerServiceApi(
+        Object.freeze({
+          fake: {
+            whoami: () =>
+              getWorkspaceClient() === user
+                ? "user"
+                : getWorkspaceClient() === sp
+                  ? "sp"
+                  : "other",
+          },
+        }),
+      );
+      const whoami = (runAs: "user" | "app") =>
+        tool({
+          description: "whoami",
+          schema: z.object({}),
+          runAs,
+          execute: (_args, ctx) =>
+            (ctx.plugins.fake as { whoami: () => string }).whoami(),
+        });
+      const tools = resolveTools(fake.ctx, (_plugins) => ({
+        user: whoami("user"),
+        app: whoami("app"),
+      }));
+      const req = createMockRequest({ obo: true });
+      const signal = new AbortController().signal;
+      const texts = await Promise.all(
+        tools.map(
+          async (entry) => (await entry.run(req, {}, signal)).content[0].text,
+        ),
+      );
+      expect(texts).toEqual(["user", "sp"]);
+    } finally {
+      services.restore();
+    }
+  });
+
+  it("logs an unknown plugin and returns a sanitized tool error", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const fake = createTestPluginContext({});
+    fake.ctx.registerServiceApi(Object.freeze({ registered: {} }));
+    const [entry] = resolveTools(fake.ctx, () => ({
+      broken: tool({
+        name: "broken",
+        description: "unknown plugin",
+        schema: z.object({}),
+        runAs: "app",
+        execute: (_args, ctx) => ctx.plugins.missing,
+      }),
+    }));
+    const result = await entry.run(
+      createMockRequest({ obo: true }),
+      {},
+      new AbortController().signal,
+    );
+    expect(result).toMatchObject({
+      isError: true,
+      content: [{ text: 'Tool "broken" failed.' }],
+    });
+    expect(error.mock.calls.flat().join(" ")).toContain(
+      "Tool \"broken\": ctx.plugins referenced plugin 'missing', but it is not registered. Available: registered.",
+    );
   });
 
   it("rejects a runAs other than user or app", () => {

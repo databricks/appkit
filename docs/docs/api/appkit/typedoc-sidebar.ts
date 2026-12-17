@@ -832,6 +832,11 @@ const typedocSidebar: SidebarsConfig = {
         },
         {
           type: "doc",
+          id: "api/appkit/TypeAlias.ToolPlugins",
+          label: "ToolPlugins"
+        },
+        {
+          type: "doc",
           id: "api/appkit/TypeAlias.ToolRegistry",
           label: "ToolRegistry"
         },

@@ -588,6 +588,51 @@ describe("agents on-behalf-of-user mode", () => {
     },
   );
 
+  test.each([
+    ["on-behalf-of-user", "bound:user:alice"],
+    [undefined, "bound:app"],
+  ] as const)(
+    "function tool plugin APIs use agent identity %s",
+    async (auth, expected) => {
+      const getIdentity = tool({
+        description: "Read the identity plugin API",
+        schema: z.object({}),
+        execute: (_args, ctx) =>
+          (ctx.plugins.identity as { read: () => string }).read(),
+      });
+      const model: AgentAdapter = {
+        async *run(_input, ctx) {
+          yield {
+            type: "message_delta",
+            content: (await ctx.executeTool("getIdentity", {})) as string,
+          };
+          yield { type: "status", status: "complete" };
+        },
+      };
+      await using app = await createTestApp({
+        plugins: [
+          identity(),
+          agents({
+            agents: {
+              probe: {
+                auth,
+                instructions: "Identify caller",
+                model,
+                tools: { getIdentity },
+              },
+            },
+          }),
+        ],
+      });
+      const response = await app.post("/api/agents/chat", {
+        body: { message: "hello" },
+        obo: { userId: "alice" },
+      });
+      expect(response.status).toBe(200);
+      expect(await response.text()).toContain(expected);
+    },
+  );
+
   test("a per-agent auth overrides the mixed plugin default", async () => {
     await using app = await createTestApp({
       plugins: [

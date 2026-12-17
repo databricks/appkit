@@ -1,15 +1,24 @@
-import type { ToolAnnotations } from "shared";
+import { AsyncLocalStorage } from "node:async_hooks";
+
+import type { ScopedPluginMap, ToolAnnotations } from "shared";
 import type { z } from "zod";
 
 import {
   getCallerContext,
   inDevNoTokenFallback,
 } from "../../../context/execution-context";
+import { scopeApi } from "../../../context/scoped-api";
 import { ServiceContext } from "../../../context/service-context";
+import type { SdkPluginFactory } from "../../../plugins/database/operations";
 import type { WorkspaceClient } from "../../../workspace-client";
+import { createPluginsProxy } from "../plugins-map";
 import type { FunctionTool } from "./function-tool";
 import { toToolJSONSchema } from "./json-schema";
 import { toolInputError } from "./tool-input-error";
+
+/** The SDK plugin APIs available to a tool; cast custom plugin APIs from unknown. */
+export type ToolPlugins = ScopedPluginMap<ReturnType<SdkPluginFactory>[]> &
+  Readonly<Record<string, unknown>>;
 
 /** Second argument of a {@link ToolConfig.execute}. */
 export interface ToolContext {
@@ -19,6 +28,12 @@ export interface ToolContext {
    * on-behalf-of-user agent), otherwise the App's service principal.
    */
   readonly client: WorkspaceClient;
+  /**
+   * Registered plugins' public APIs (`appkit.<name>`), called as the identity
+   * `client` belongs to. An unregistered name throws; a custom plugin's API is
+   * `unknown`, so cast it.
+   */
+  readonly plugins: ToolPlugins;
 }
 
 /** Result type of a tool: the inferred `output` schema, or `unknown` without one. */
@@ -99,7 +114,7 @@ export interface ToolConfig<
    * `JSON.stringify`'d; `undefined` becomes `""`). Return whatever shape
    * is most natural for your tool — typically an object — and let the
    * runtime handle the wire format. Use `ctx.client` for Databricks calls as
-   * the identity the tool runs as.
+   * the identity the tool runs as; `ctx.plugins` provides plugin APIs under the same identity.
    */
   execute: (
     args: z.infer<S>,
@@ -145,7 +160,7 @@ export function tool<
     ...(config.visibility !== undefined
       ? { visibility: config.visibility }
       : {}),
-    execute: async (args: Record<string, unknown>) => {
+    execute: async (args: Record<string, unknown>, host) => {
       const parsed = config.schema.safeParse(args);
       if (!parsed.success) {
         return toolInputError(formatZodError(parsed.error, labelForErrors));
@@ -154,16 +169,39 @@ export function tool<
       // request fires) can't pick up that request's identity. The service client
       // stays lazy, so a tool that never reads `client` runs outside AppKit.
       const caller = getCallerContext();
+      const scope = { run: AsyncLocalStorage.snapshot() };
       // Only createRequestScope's development fallback for a tokenless request runs a user tool as the App.
       const asApp =
         !caller && config.runAs === "user" && !inDevNoTokenFallback();
+      const requireCaller = () => {
+        if (asApp)
+          throw new Error(
+            `Tool "${labelForErrors}" declares runAs: "user", but no caller is in scope; it won't run as the App.`,
+          );
+      };
       return config.execute(parsed.data as z.infer<S>, {
         get client() {
-          if (asApp)
-            throw new Error(
-              `Tool "${labelForErrors}" declares runAs: "user", but no caller is in scope; it won't run as the App.`,
-            );
+          requireCaller();
           return (caller ?? ServiceContext.get()).client;
+        },
+        get plugins() {
+          requireCaller();
+          const api = host?.plugins ?? {};
+          const entries: Record<string, unknown> = Object.create(null);
+          for (const name of Object.keys(api)) {
+            Object.defineProperty(entries, name, {
+              enumerable: true,
+              get: () =>
+                scopeApi(
+                  scope.run(() => api[name]),
+                  scope,
+                ),
+            });
+          }
+          return createPluginsProxy<ToolPlugins>(
+            entries,
+            `Tool "${labelForErrors}": ctx.plugins`,
+          );
         },
       });
     },

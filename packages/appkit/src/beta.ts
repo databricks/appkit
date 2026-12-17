@@ -101,6 +101,8 @@ export {
   /** @deprecated Import from "@databricks/appkit" instead. */
   type ToolContext,
   /** @deprecated Import from "@databricks/appkit" instead. */
+  type ToolPlugins,
+  /** @deprecated Import from "@databricks/appkit" instead. */
   type ToolEntry,
   /** @deprecated Import from "@databricks/appkit" instead. */
   type ToolRegistry,

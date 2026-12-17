@@ -106,6 +106,25 @@ export default tool({
 the tool runs as: the caller by default, the App with `runAs: "app"`. Use it
 for Databricks calls instead of `getCallerContext()`.
 
+Registered plugin APIs are also available through `ctx.plugins`:
+
+```ts
+// server/mcp/tools/top-zones.ts
+import { sql, tool } from "@databricks/appkit";
+import { z } from "zod";
+
+export default tool({
+  description: "Returns the top pickup zones.",
+  schema: z.object({ limit: z.number().int() }),
+  execute: ({ limit }, ctx) =>
+    ctx.plugins.analytics.runQuery("top_zones", { limit: sql.int(limit) }),
+});
+```
+
+Plugin calls use the tool's identity (the caller by default, the App with
+`runAs: "app"`). An unregistered name throws; custom plugin APIs are `unknown`
+and must be cast to their API type.
+
 In development (`NODE_ENV=development`, as in the `dev` scripts' `tsx watch`),
 the `.ts` sources in `server/mcp/tools/` are served directly, so edits and new
 files need no build. In production, compile the tool files: the
@@ -201,11 +220,12 @@ runs as the caller. `runAs` does not apply to it.
 `runAs: "user"` is the default and uses the caller's forwarded token.
 `runAs: "app"` executes as the App's service principal. Set it on `tool()` or
 on `toolkit()` (or a `tools:` entry in `mcp.md`); the caller cannot choose it.
-Any other value fails startup. App-run tools are logged with a
+Any other value fails startup. `ctx.client` and `ctx.plugins` both use the
+identity the tool runs as. App-run tools are logged with a
 warning. `runAs` and `scopes` are honoured by `mcp()` only: agents sharing
 these tools continue to use their own identity, except that a tool declaring
-`runAs: "user"` throws when it reads `ctx.client` with no caller in scope
-instead of getting the App's client. Only a development request without a
+`runAs: "user"` throws when it reads `ctx.client` or `ctx.plugins` with no
+caller in scope instead of getting the App's client. Only a development request without a
 forwarded token still runs it as the App.
 
 For user-run developer tools, supply `scopes: ["sql", ...]`. User-run toolkit

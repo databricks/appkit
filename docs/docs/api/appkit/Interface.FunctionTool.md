@@ -28,17 +28,22 @@ optional description: string | null;
 ### execute()
 
 ```ts
-execute: (args: Record<string, unknown>) => unknown;
+execute: (args: Record<string, unknown>, host?: {
+  plugins?: Readonly<Record<string, unknown>>;
+}) => unknown;
 ```
 
 Returns any shape; downstream `normalizeToolResult` serializes to a
 string before handing the value to the LLM.
+The host passes the plugins' public APIs when running the tool.
 
 #### Parameters
 
 | Parameter | Type |
 | ------ | ------ |
 | `args` | `Record`\<`string`, `unknown`\> |
+| `host?` | \{ `plugins?`: `Readonly`\<`Record`\<`string`, `unknown`\>\>; \} |
+| `host.plugins?` | `Readonly`\<`Record`\<`string`, `unknown`\>\> |
 
 #### Returns
 
