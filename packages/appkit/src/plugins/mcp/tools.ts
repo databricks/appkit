@@ -14,6 +14,7 @@ import {
   createToolPlugins,
   hasQueries,
   isObjectSchema,
+  isReadOnly,
   legacyNotReadOnly,
   pluginScopes,
   runToolkitTool,
@@ -57,11 +58,6 @@ interface ServedTool {
     args: Record<string, unknown>,
     signal: AbortSignal,
   ): Promise<CallToolResult>;
-}
-
-/** Served by a toolkit without `only`: read-only by `effect`, with no legacy flag saying otherwise. */
-function isReadOnly(annotations?: ToolAnnotations): boolean {
-  return annotations?.effect === "read" && !legacyNotReadOnly(annotations);
 }
 
 export function mapAnnotations(annotations?: ToolAnnotations) {

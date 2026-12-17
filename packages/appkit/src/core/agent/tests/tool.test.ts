@@ -237,11 +237,16 @@ describe("tool()", () => {
     await writer.execute({}, host);
     await runInCallerContext(caller("alice"), () => reader.execute({}, host));
     expect(
-      built.map(({ label, writes, runAs }) => ({ label, writes, runAs })),
+      built.map(({ label, writes, readOnly, runAs }) => ({
+        label,
+        writes,
+        readOnly,
+        runAs,
+      })),
     ).toEqual([
-      { label: "reader", writes: false, runAs: "app" },
-      { label: "writer", writes: true, runAs: "app" },
-      { label: "reader", writes: false, runAs: "user" },
+      { label: "reader", writes: false, readOnly: true, runAs: "app" },
+      { label: "writer", writes: true, readOnly: false, runAs: "app" },
+      { label: "reader", writes: false, readOnly: true, runAs: "user" },
     ]);
     // A call made later, in another caller's scope, runs in the scope the tool started in.
     expect(

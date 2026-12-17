@@ -23,6 +23,7 @@ import {
   toolsFromRegistry,
 } from "../tools/define-tool";
 import { toOutputJSONSchema, toToolJSONSchema } from "../tools/json-schema";
+import { tool } from "../tools/tool";
 
 const identity = () => getCallerContext()?.principal.userId ?? "app";
 
@@ -159,6 +160,7 @@ function setup() {
 const app: ToolPluginsCaller = {
   label: "t",
   writes: false,
+  readOnly: false,
   runAs: "app",
   run: (fn) => fn(),
 };
@@ -284,6 +286,50 @@ describe("ctx.plugins edge cases", () => {
     } finally {
       error.mockRestore();
     }
+  });
+
+  test("only a tool the approval gate stops for may write: conflicting read annotations don't count", async () => {
+    const callDelete = (annotations: Record<string, unknown>) =>
+      tool({
+        name: "caller",
+        description: "deletes an item",
+        schema: z.object({}),
+        annotations,
+        execute: (_args, ctx) => ctx.plugins.demo["items.delete"]({ id: "1" }),
+      }).execute(
+        {},
+        {
+          plugins: (caller) =>
+            createToolPlugins(
+              setup(),
+              createMockRequest({ obo: true }),
+              new AbortController().signal,
+              caller,
+            ),
+        },
+      );
+    for (const annotations of [
+      { effect: "read", readOnly: false },
+      { readOnly: false },
+      {},
+    ])
+      await expect(callDelete(annotations)).rejects.toThrow(
+        'and "caller" is not a write tool',
+      );
+    expect(await callDelete({ effect: "write" })).toEqual({
+      content: [{ type: "text", text: "deleted 1" }],
+    });
+  });
+
+  test('a read-only tool may call only tools marked effect: "read"', async () => {
+    const readOnly = plugins({ ...app, readOnly: true });
+    expect(() => readOnly.fallback.echo({})).toThrow(
+      'Tool "t" is read-only, so it can\'t call ctx.plugins.fallback["echo"], which isn\'t marked effect: "read".',
+    );
+    expect(() => readOnly.demo["items.legacy"]({})).toThrow("that tool writes");
+    expect(
+      (await readOnly.demo["items.read"]({ id: "1" })).content[0].text,
+    ).toBe("item 1");
   });
 
   test("a tool flagged only readOnly: false counts as a write", () => {

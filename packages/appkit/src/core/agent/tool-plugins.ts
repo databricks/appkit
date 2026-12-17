@@ -100,8 +100,13 @@ export type ToolPlugins = Readonly<
 export interface ToolPluginsCaller {
   /** The calling tool's name, for error messages. */
   label: string;
-  /** Whether the calling tool is itself a write tool, so it may call write tools. */
+  /**
+   * Whether the calling tool may call write tools: it is itself one the agents
+   * approval gate stops for (a mutating `effect`), so no write runs unapproved.
+   */
   writes: boolean;
+  /** Whether the calling tool is read-only (`effect: "read"`), so it may call only read-only tools. */
+  readOnly: boolean;
   /** The identity the calling tool runs as. */
   runAs: "user" | "app";
   /** Runs a call in the scope the calling tool started in. */
@@ -158,8 +163,13 @@ export function legacyNotReadOnly(annotations?: ToolAnnotations): boolean {
   );
 }
 
+/** Read-only by `effect`, with no legacy flag saying otherwise: what mcp() serves by default and advertises as `readOnlyHint`. */
+export function isReadOnly(annotations?: ToolAnnotations): boolean {
+  return annotations?.effect === "read" && !legacyNotReadOnly(annotations);
+}
+
 /** Whether a tool writes: a mutating `effect` (the agents approval gate's rule) or a legacy flag saying it isn't read-only. */
-export function isWriteTool(annotations?: ToolAnnotations): boolean {
+function isWriteTool(annotations?: ToolAnnotations): boolean {
   return requiresApproval(annotations) || legacyNotReadOnly(annotations);
 }
 
@@ -433,12 +443,15 @@ export function createToolPlugins(
     parameters: StandardSchemaWithJSON | undefined,
   ): Promise<CallToolResult> {
     const localName = entry.localName;
-    if (
-      isWriteTool(entry.annotations ?? entry.def.annotations) &&
-      !caller.writes
-    )
+    const annotations = entry.annotations ?? entry.def.annotations;
+    if (isWriteTool(annotations) && !caller.writes)
       throw new Error(
         `Tool "${caller.label}" can't call ctx.plugins.${pluginName}["${localName}"]: that tool writes and "${caller.label}" is not a write tool. Mark "${caller.label}" effect: "write" to call it.`,
+      );
+    // A read-only tool is advertised as such, so it may not run a tool that doesn't say it only reads.
+    if (caller.readOnly && !isReadOnly(annotations))
+      throw new Error(
+        `Tool "${caller.label}" is read-only, so it can't call ctx.plugins.${pluginName}["${localName}"], which isn't marked effect: "read". Mark "${caller.label}" effect: "write" to call it.`,
       );
     return caller.run(() =>
       toCallToolResult(

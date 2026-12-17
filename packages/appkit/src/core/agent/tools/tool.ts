@@ -8,9 +8,10 @@ import {
   inDevNoTokenFallback,
 } from "../../../context/execution-context";
 import { ServiceContext } from "../../../context/service-context";
+import { requiresApproval } from "../../../plugins/agents/approval";
 import type { WorkspaceClient } from "../../../workspace-client";
 import { createPluginsProxy } from "../plugins-map";
-import { isWriteTool, type ToolPlugins } from "../tool-plugins";
+import { isReadOnly, type ToolPlugins } from "../tool-plugins";
 import type { FunctionTool } from "./function-tool";
 import { toToolJSONSchema } from "./json-schema";
 import { toolInputError } from "./tool-input-error";
@@ -188,7 +189,8 @@ export function tool<
           plugins ??=
             host?.plugins?.({
               label: labelForErrors,
-              writes: isWriteTool(config.annotations),
+              writes: requiresApproval(config.annotations),
+              readOnly: isReadOnly(config.annotations),
               runAs: caller ? "user" : "app",
               run: restore,
             }) ??
