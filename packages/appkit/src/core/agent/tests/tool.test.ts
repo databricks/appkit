@@ -269,6 +269,120 @@ describe("tool()", () => {
     expect(await pending).toEqual(["alice", "alice", ["alice"], undefined]);
   });
 
+  test("ctx.plugins scopes deferred class handles, callable getters, streams and arrays", async () => {
+    const caller = (name: string) =>
+      snapshotCallerContext({
+        client: { name } as unknown as WorkspaceClient,
+        principal: { type: "user", userId: name },
+        tokenFingerprint: name,
+        workspaceId: Promise.resolve("ws"),
+      });
+    const whoami = () => getCallerContext()?.principal.userId;
+    class Handle {
+      #name = "handle";
+      whoami() {
+        return `${this.#name}:${whoami()}`;
+      }
+      asUser() {
+        return "not allowed";
+      }
+    }
+    const raw = new Handle();
+    const callable = Object.assign(() => "ok", { ordinary: whoami });
+    Object.defineProperty(callable, "current", {
+      get: whoami,
+      enumerable: true,
+    });
+    const frozen = Object.freeze({ whoami, asUser: () => "not allowed" });
+    let reads = 0;
+    const api = {
+      handle: () => raw,
+      callable,
+      stream: async function* () {
+        yield raw;
+      },
+      frozen: () => frozen,
+      array: () => [raw],
+      accepts: (value: Handle) => value === raw,
+      get lazy() {
+        reads++;
+        return whoami();
+      },
+    };
+    const t = tool({
+      description: "capture a plugin",
+      schema: z.object({}),
+      execute: (_args, ctx) => {
+        expect(ctx.plugins).toBe(ctx.plugins);
+        return ctx.plugins.a as typeof api;
+      },
+    });
+    const captured = (await runInCallerContext(caller("alice"), () =>
+      t.execute({}, { plugins: { a: api } }),
+    )) as typeof api;
+    const handle = runInCallerContext(caller("alice"), () => captured.handle());
+    const results = await runInCallerContext(caller("bob"), async () => {
+      expect(Object.keys(captured)).toContain("lazy");
+      expect(reads).toBe(0);
+      expect(Object.getOwnPropertyDescriptor(captured, "lazy")?.get).toBeTypeOf(
+        "function",
+      );
+      expect(reads).toBe(0);
+      expect(captured.lazy).toBe("alice");
+      expect(reads).toBe(1);
+      expect(handle).toBeInstanceOf(Handle);
+      expect(handle.whoami()).toBe("handle:alice");
+      expect(handle.asUser).toBeUndefined();
+      expect("asUser" in handle).toBe(false);
+      expect(captured.accepts(handle)).toBe(true);
+      expect(captured.handle()).toBe(handle);
+      expect(captured.callable.ordinary()).toBe("alice");
+      expect(Reflect.get(captured.callable, "current")).toBe("alice");
+      expect(captured.frozen().whoami()).toBe("alice");
+      expect(captured.frozen().asUser).toBeUndefined();
+      const handles = captured.array();
+      expect(Array.isArray(handles)).toBe(true);
+      expect(Object.keys(handles)).toEqual(["0"]);
+      expect(handles[0]).toBe(handle);
+      expect(handles[0].whoami()).toBe("handle:alice");
+      const items = [];
+      for await (const item of captured.stream()) items.push(item);
+      expect(items[0]).toBe(handle);
+      return items[0].whoami();
+    });
+    expect(results).toBe("handle:alice");
+  });
+
+  test("ctx.plugins preserves plain data, bytes and other opaque values", async () => {
+    const rows = [{ id: 1 }, { id: 2 }];
+    const bytes = Buffer.from("hello");
+    const date = new Date();
+    const error = new Error("test");
+    const stream = new ReadableStream();
+    const api = {
+      rows: () => rows,
+      bytes: () => bytes,
+      date: () => date,
+      error: () => error,
+      stream: () => stream,
+    };
+    const t = tool({
+      description: "read plugin values",
+      schema: z.object({}),
+      execute: (_args, ctx) => {
+        const plugin = ctx.plugins.a as typeof api;
+        expect(plugin.rows()).toBe(rows);
+        expect(structuredClone(plugin.rows())).toEqual(rows);
+        expect(Buffer.isBuffer(plugin.bytes())).toBe(true);
+        expect(plugin.bytes()).toBe(bytes);
+        expect(plugin.date()).toBe(date);
+        expect(plugin.error()).toBe(error);
+        expect(plugin.stream()).toBe(stream);
+      },
+    });
+    await t.execute({}, { plugins: { a: api } });
+  });
+
   test('a runAs "user" tool requires a caller before reading ctx.plugins', async () => {
     const t = tool({
       name: "whoami",

@@ -7,7 +7,7 @@ import {
   getCallerContext,
   inDevNoTokenFallback,
 } from "../../../context/execution-context";
-import { scopeApi } from "../../../context/scoped-api";
+import { createScopeMembrane } from "../../../context/scoped-api";
 import { ServiceContext } from "../../../context/service-context";
 import type { SdkPluginFactory } from "../../../plugins/database/operations";
 import type { WorkspaceClient } from "../../../workspace-client";
@@ -179,6 +179,7 @@ export function tool<
             `Tool "${labelForErrors}" declares runAs: "user", but no caller is in scope; it won't run as the App.`,
           );
       };
+      let plugins: ToolPlugins | undefined;
       return config.execute(parsed.data as z.infer<S>, {
         get client() {
           requireCaller();
@@ -186,22 +187,21 @@ export function tool<
         },
         get plugins() {
           requireCaller();
+          if (plugins) return plugins;
+          const scoped = createScopeMembrane(scope);
           const api = host?.plugins ?? {};
           const entries: Record<string, unknown> = Object.create(null);
           for (const name of Object.keys(api)) {
             Object.defineProperty(entries, name, {
               enumerable: true,
-              get: () =>
-                scopeApi(
-                  scope.run(() => api[name]),
-                  scope,
-                ),
+              get: () => scoped(scope.run(() => api[name])),
             });
           }
-          return createPluginsProxy<ToolPlugins>(
+          plugins = createPluginsProxy<ToolPlugins>(
             entries,
             `Tool "${labelForErrors}": ctx.plugins`,
           );
+          return plugins;
         },
       });
     },

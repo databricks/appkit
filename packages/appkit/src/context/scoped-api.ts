@@ -1,4 +1,5 @@
 import { Readable } from "node:stream";
+import { types } from "node:util";
 
 import { isPlainObject } from "../utils/is-plain-object";
 import type { RequestScope } from "./request-scope";
@@ -143,6 +144,124 @@ export function scopeApi<T>(
     return result;
   }
   return value;
+}
+
+/**
+ * Stricter than scopeApi for ctx.plugins: values read, returned or yielded,
+ * including class members, run in scope and cannot expose asUser. Plain data,
+ * bytes, dates, errors and native streams pass through; stream bodies are data.
+ */
+export function createScopeMembrane(scope: RequestScope): <T>(value: T) => T {
+  const proxies = new WeakMap<object, object>();
+  const originals = new WeakMap<object, object>();
+
+  const unwrap = (value: unknown): unknown =>
+    value !== null && (typeof value === "object" || typeof value === "function")
+      ? (originals.get(value) ?? value)
+      : value;
+
+  const isLive = (value: unknown, seen = new Set<object>()): boolean => {
+    if (typeof value === "function" || value instanceof Promise) return true;
+    if (value === null || typeof value !== "object") return false;
+    if (
+      isNativeStream(value) ||
+      ArrayBuffer.isView(value) ||
+      types.isAnyArrayBuffer(value) ||
+      types.isDate(value) ||
+      types.isRegExp(value) ||
+      types.isNativeError(value)
+    )
+      return false;
+    if (seen.has(value)) return false;
+    seen.add(value);
+    const proto = Reflect.getPrototypeOf(value);
+    if (
+      Symbol.asyncIterator in value ||
+      (proto !== Object.prototype &&
+        proto !== Array.prototype &&
+        proto !== null)
+    )
+      return true;
+    return Reflect.ownKeys(value).some((key) => {
+      const own = Reflect.getOwnPropertyDescriptor(value, key);
+      return own?.get !== undefined || isLive(own?.value, seen);
+    });
+  };
+
+  const wrap = <T>(value: T): T => {
+    if (
+      value === null ||
+      (typeof value !== "object" && typeof value !== "function")
+    )
+      return value;
+    if (originals.has(value)) return value;
+    const cached = proxies.get(value);
+    if (cached) return cached as T;
+    if (value instanceof Promise) {
+      const result = value.then(wrap);
+      proxies.set(value, result);
+      originals.set(result, value);
+      return result as T;
+    }
+    if (!isLive(value)) return value;
+
+    const shell =
+      typeof value === "function" ? () => {} : Array.isArray(value) ? [] : {};
+    const read = (key: PropertyKey) =>
+      isIdentityMethod(key)
+        ? undefined
+        : wrap(scope.run(() => Reflect.get(value, key, value)));
+    const proxy = new Proxy(shell, {
+      get: (_target, key) => read(key),
+      apply: (_target, self, args) => {
+        // shortcut: arguments are unwrapped one level; a handle nested inside an argument reaches the plugin as its proxy. Unwrap deeper if a plugin needs that.
+        return wrap(
+          scope.run(() =>
+            Reflect.apply(
+              value as (...args: unknown[]) => unknown,
+              unwrap(self),
+              args.map(unwrap),
+            ),
+          ),
+        );
+      },
+      set: (_target, key, next) => Reflect.set(value, key, unwrap(next)),
+      has: (_target, key) => !isIdentityMethod(key) && Reflect.has(value, key),
+      ownKeys: () =>
+        Reflect.ownKeys(value).filter((key) => !isIdentityMethod(key)),
+      deleteProperty: (_target, key) => Reflect.deleteProperty(value, key),
+      defineProperty: (_target, key, descriptor) =>
+        Reflect.defineProperty(value, key, descriptor),
+      getPrototypeOf: () => Reflect.getPrototypeOf(value),
+      getOwnPropertyDescriptor: (target, key) => {
+        if (isIdentityMethod(key)) return undefined;
+        const own = Reflect.getOwnPropertyDescriptor(value, key);
+        if (!own) return undefined;
+        if ("get" in own || "set" in own)
+          return {
+            get: () => read(key),
+            set: own.set
+              ? (next: unknown) => {
+                  Reflect.set(value, key, unwrap(next));
+                }
+              : undefined,
+            enumerable: own.enumerable,
+            configurable: true,
+          };
+        return {
+          value: read(key),
+          writable: own.writable,
+          enumerable: own.enumerable,
+          configurable:
+            Reflect.getOwnPropertyDescriptor(target, key)?.configurable ?? true,
+        };
+      },
+    });
+    proxies.set(value, proxy);
+    originals.set(proxy, value);
+    return proxy as T;
+  };
+  return wrap;
 }
 
 /** Compatibility adapter for direct Plugin.asUser callers. */
