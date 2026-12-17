@@ -1,4 +1,4 @@
-import { database } from "@databricks/appkit/beta";
+import { database } from "@databricks/appkit";
 import { createTestApp } from "@databricks/appkit/testing";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 

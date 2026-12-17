@@ -198,7 +198,7 @@ describe("generateDatabaseTypes", () => {
     const output = await fs.readFile(options.outFile, "utf8");
 
     expect(output).toContain('import "@databricks/appkit";');
-    expect(output).not.toContain('import "@databricks/appkit-ui/js/beta";');
+    expect(output).not.toContain("@databricks/appkit-ui");
     expect(
       output.match(/interface GeneratedDatabaseRegistry \{/g),
     ).toHaveLength(1);
@@ -316,13 +316,13 @@ describe("generateDatabaseTypes", () => {
     expect((await fs.stat(options.outFile)).mtimeMs).toBe(before);
   });
 
-  test("compiles a server-only semantic consumer through the beta subpath", async () => {
+  test("compiles a server-only semantic consumer through the stable entry", async () => {
     const options = await files(completeSchema);
     await generateDatabaseTypes(options);
     await compileConsumer(
       options,
       `
-        import { database, type DatabaseExports, type IDatabaseConfig } from "@databricks/appkit/beta";
+        import { database, type DatabaseExports, type IDatabaseConfig } from "@databricks/appkit";
         database();
         database({});
         const disabled: IDatabaseConfig = { routes: false };
@@ -400,10 +400,7 @@ async function compileConsumer(
           "@databricks/appkit": [
             isolated
               ? path.join(options.root, "appkit.d.ts")
-              : path.join(sourceRoot, "database/contract/index.ts"),
-          ],
-          "@databricks/appkit/beta": [
-            path.join(sourceRoot, "plugins/database/index.ts"),
+              : path.join(sourceRoot, "index.ts"),
           ],
           shared: [path.resolve(appkitRoot, "../shared/src/index.ts")],
           // CI runs unit tests before build, including imports of shared subpaths.

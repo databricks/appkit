@@ -4,6 +4,7 @@ import {
   analytics,
   createApp,
   createWorkspaceClient,
+  database,
   type FilePolicy,
   files,
   genie,
@@ -13,7 +14,7 @@ import {
   serving,
   WRITE_ACTIONS,
 } from "@databricks/appkit";
-import { aiSearch, database, mcp } from "@databricks/appkit/beta";
+import { aiSearch, mcp } from "@databricks/appkit/beta";
 
 import { lakebaseExamples } from "./lakebase-examples-plugin";
 import { mcpCodeConfig } from "./mcp-code";

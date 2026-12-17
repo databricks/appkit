@@ -11,7 +11,6 @@ export default defineConfig([
     name: "@databricks/appkit-ui",
     entry: [
       "src/js/index.ts",
-      "src/js/beta.ts",
       "src/react/index.ts",
       "src/react/beta.ts",
       "src/react/beta/mcp.ts",

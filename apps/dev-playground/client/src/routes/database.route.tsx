@@ -136,7 +136,7 @@ database({ routes: customRoutes }) // explicit registry override`;
 const HOOKS_EXAMPLE = `import {
   useDatabaseMutation,
   useDatabaseQuery,
-} from "@databricks/appkit-ui/react/beta";
+} from "@databricks/appkit-ui/react";
 
 // Names, inputs, and outputs come from shared/appkit-types/database-operations.d.ts.
 const notes = useDatabaseQuery("notes.list", { board_id: board.id });

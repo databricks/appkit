@@ -1,4 +1,4 @@
-import { defineOperation } from "@databricks/appkit/beta";
+import { defineOperation } from "@databricks/appkit";
 import { z } from "zod";
 
 import { noteAuthor, signedIn } from "../policies";

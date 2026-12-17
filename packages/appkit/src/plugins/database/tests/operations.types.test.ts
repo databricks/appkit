@@ -455,7 +455,7 @@ import {
   type OperationWireInput,
   type OperationWireOutput,
   type PolicyContext,
-} from "@databricks/appkit/beta";
+} from "@databricks/appkit";
 import { z } from "zod";
 
 const idInput = z.object({ id: z.number() });
@@ -470,11 +470,9 @@ const patchInput = z.object({ id: z.number(), changes: z.object({
 const replaceInput = z.object({ id: z.string(), values: z.object({ name: z.string(), nickname: z.string().nullable() }) });
 const ledgerOutput = z.object({ seq: z.bigint().transform(String), note: z.string() });
 // @ts-expect-error TS2305 operations run only through the HTTP runtime
-import { runOperation } from "@databricks/appkit/beta";
+import { runOperation } from "@databricks/appkit";
 // @ts-expect-error TS2305 candidate detection is internal
-import { isOperationCandidate } from "@databricks/appkit/beta";
-// @ts-expect-error TS2305 the runtime is not exposed by the stable entry either
-import { runOperation as stableRun } from "@databricks/appkit";
+import { isOperationCandidate } from "@databricks/appkit";
 // @ts-expect-error TS2769 name is required
 defineOperation({
   method: "GET",
@@ -804,7 +802,6 @@ function typecheck(consumers: Record<string, string>): string[] {
       lib: ["ES2022"],
       paths: {
         "@databricks/appkit": [path.join(sourceRoot, "index.ts")],
-        "@databricks/appkit/beta": [path.join(sourceRoot, "beta.ts")],
         shared: [path.join(sharedRoot, "index.ts")],
         "shared/*": [path.join(sharedRoot, "*")],
         "@databricks/lakebase": [
@@ -843,7 +840,7 @@ const globalContract = `
 import type {
   DatabaseOperationContract,
   DatabricksAppKitDatabaseOperations,
-} from "@databricks/appkit/beta";
+} from "@databricks/appkit";
 
 declare global {
   interface DatabricksAppKitDatabaseOperations {

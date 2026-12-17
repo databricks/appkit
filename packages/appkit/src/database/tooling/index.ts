@@ -4,8 +4,7 @@
  * plugin never imports it.
  *
  * Internal to the AppKit CLI: only the CLI of the same AppKit release should
- * import it. `@databricks/appkit/beta/database-tooling` stays as an alias for
- * existing imports.
+ * import it.
  */
 export { type CheckReport, runCheck } from "./check";
 export {

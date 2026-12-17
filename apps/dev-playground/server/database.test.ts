@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import type { IDatabaseConfig } from "@databricks/appkit/beta";
+import type { IDatabaseConfig } from "@databricks/appkit";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { schema } from "../config/database/schema";

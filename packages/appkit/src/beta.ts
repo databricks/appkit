@@ -1,5 +1,5 @@
 // Beta APIs may change between minor releases.
-// Keep the graduated agents and database exports for compatibility.
+// Graduated agents exports remain here as deprecated aliases for compatibility.
 // Plugin factories are generated from manifest stability by tools/generate-plugin-entries.ts.
 
 // Agent types from shared
@@ -110,23 +110,6 @@ export {
   toolsFromRegistry,
 } from "./core/agent/tools";
 
-export type { Schema } from "./database/schema-builder";
-export {
-  bigid,
-  bigint,
-  boolean,
-  defineSchema,
-  enumColumn,
-  fk,
-  id,
-  integer,
-  jsonb,
-  text,
-  timestamp,
-  uuid,
-  varchar,
-} from "./database/schema-builder";
-
 // Agent evaluation (eve-style authoring, reports to MLflow)
 export * from "./evals";
 // Agent types
@@ -186,31 +169,6 @@ export type {
   SearchResult,
 } from "./plugins/ai-search/types";
 export * from "./plugins/beta-exports.generated";
-export { database } from "./plugins/database";
-export type {
-  DatabaseExports,
-  IDatabaseConfig,
-  TransactionClient,
-} from "./plugins/database";
-export type {
-  DatabaseOperationContract,
-  DatabricksAppKitDatabaseOperations,
-} from "shared";
-export {
-  type Actor,
-  type DatabaseRoutes,
-  defineOperation,
-  definePolicy,
-  type OperationContext,
-  type OperationDefinition,
-  type OperationMethod,
-  type OperationWireInput,
-  type OperationWireOutput,
-  type Policy,
-  type PolicyContext,
-  type PolicyDecision,
-  type PolicyDenial,
-} from "./plugins/database/operations";
 
 // The mcp factory ships via the generated barrel above; the views Vite plugin
 // is not a plugin factory, so it stays a hand export.

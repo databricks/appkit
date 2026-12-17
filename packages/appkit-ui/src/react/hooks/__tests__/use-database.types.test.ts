@@ -203,6 +203,15 @@ export async function Rejected() {
 `);
 });
 
+test("database APIs are not exported from beta entries", () => {
+  expectEachProbeRejected(`
+    // @ts-expect-error TS2305 Database hooks graduated to the stable entry
+    import { useDatabaseQuery } from "@databricks/appkit-ui/react/beta";
+    // @ts-expect-error TS2307 The database-only JS beta entry was removed
+    import { databaseApi } from "@databricks/appkit-ui/js/beta";
+  `);
+});
+
 test("removed entity CRUD hooks, types, and serializer shapes are not exported", () => {
   const removedHooks = [
     "useDatabaseList",
@@ -230,13 +239,14 @@ test("removed entity CRUD hooks, types, and serializer shapes are not exported",
   ];
   expectEachProbeRejected(
     [
+      `import "vite/client";`,
       ...removedHooks.map(
         (name) =>
-          `// @ts-expect-error TS2694 ${name} is removed\nexport type Removed_${name} = import("@databricks/appkit-ui/react/beta").${name};`,
+          `// @ts-expect-error TS2694 ${name} is removed\nexport type Removed_${name} = import("@databricks/appkit-ui/react").${name};`,
       ),
       ...removedClient.map(
         (name) =>
-          `// @ts-expect-error TS2694 ${name} is removed\nexport type Client_${name} = import("@databricks/appkit-ui/js/beta").${name};`,
+          `// @ts-expect-error TS2694 ${name} is removed\nexport type Client_${name} = import("@databricks/appkit-ui/js").${name};`,
       ),
     ].join("\n"),
   );

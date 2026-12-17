@@ -9,7 +9,7 @@ The [Google Doc](https://docs.google.com/document/d/1bsMsYsTfoFBSYS3YbXn3FvOOUQl
 
 ## Background and Motivation
 
-The DatabasePlugin (`@databricks/appkit/beta`) provides typed server access to Lakebase Postgres from
+The DatabasePlugin (`@databricks/appkit`) provides typed server access to Lakebase Postgres from
 `config/database/schema.ts`. The earlier beta exposed generated CRUD routes. The operation design in
 [#687–#692](https://github.com/databricks/appkit/pull/692) replaces those routes with explicitly authorized, named
 operations. Table declarations alone expose no HTTP endpoint.
@@ -605,7 +605,7 @@ Not flagged:
 `config/database/schema.ts` in schema `app`, the flag in `app.yaml`, and a database section in the README. `apps init`
 does not offer the plugin yet, because #675 keeps the manifest `hidden: true` and `appkit plugin sync` leaves hidden
 plugins out of `template/appkit.plugins.json`. The reveal removes `hidden: true`, so the synced file lists the plugin.
-It also moves the `database` export from `beta.ts` into the generated barrel `beta-exports.generated.ts`, and it shows
+It also moves the `database` export from `beta.ts` into the generated barrel `ga-exports.generated.ts`, and it shows
 `appkit db` in `appkit --help`. After the reveal and integration with the operation stack, a new app goes from
 scaffold to deploy in six steps:
 
@@ -678,7 +678,7 @@ deploy branch are whatever they were.
   `api` configuration and the entity CRUD hooks.
 - `defineSchema()` defaults `schemaName` to `"app"`.
 - Package export `@databricks/appkit/database-tooling`. It is internal to the AppKit CLI, and only the CLI of the same
-  AppKit release imports it. `@databricks/appkit/beta/database-tooling` remains as an alias for earlier imports.
+  AppKit release imports it.
 - App env: `APPKIT_DB_MIGRATE_ON_START`, which takes effect only when `PGUSER` is set and equals
   `DATABRICKS_CLIENT_ID`. Local env written by init: `LAKEBASE_PROJECT`, `LAKEBASE_ENDPOINT`,
   `PGHOST`, `PGDATABASE`, `PGUSER`, `PGPORT` when it is unset or not a number, `PGSSLMODE=require` when it is unset,

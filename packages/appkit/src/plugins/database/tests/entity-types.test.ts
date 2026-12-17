@@ -1,6 +1,6 @@
 import { describe, expectTypeOf, it } from "vitest";
 
-import type * as Beta from "../../../beta";
+import type * as AppKit from "../../../index";
 import type {
   DatabaseExports,
   EntityResultFor,
@@ -10,11 +10,11 @@ import type {
 } from "../entity-types";
 
 // @ts-expect-error DataPath is an internal engine contract.
-type InternalDataPath = Beta.DataPath;
+type InternalDataPath = AppKit.DataPath;
 // @ts-expect-error DatabasePluginError is internal.
-type InternalDatabaseError = Beta.DatabasePluginError;
-// @ts-expect-error Pool ownership is not part of the beta API.
-type InternalPool = Beta.Pool;
+type InternalDatabaseError = AppKit.DatabasePluginError;
+// @ts-expect-error Pool ownership is not part of the public API.
+type InternalPool = AppKit.Pool;
 
 type TextFilter =
   | string
@@ -123,13 +123,13 @@ declare const tx: TransactionClient;
 const typecheckOnly = (): boolean => false;
 
 describe("typed database entity contract", () => {
-  it("keeps the intended beta types public and implementation types private", () => {
-    type PublicBetaTypes = [
-      Beta.DatabaseExports,
-      Beta.IDatabaseConfig<Beta.Schema>,
-      Beta.Schema,
+  it("keeps the database types public and implementation types private", () => {
+    type PublicTypes = [
+      AppKit.DatabaseExports,
+      AppKit.IDatabaseConfig<AppKit.Schema>,
+      AppKit.Schema,
     ];
-    expectTypeOf<PublicBetaTypes>().not.toBeNever();
+    expectTypeOf<PublicTypes>().not.toBeNever();
     expectTypeOf<
       InternalDataPath | InternalDatabaseError | InternalPool
     >().not.toBeNever();
