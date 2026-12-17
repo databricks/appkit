@@ -20,7 +20,7 @@
  *   --package-manager   Optional. Package manager to scaffold (pnpm or npm).
  *                       Defaults to "pnpm". (short: -p)
  *   --run              Install, build with prebuild, and check HTTP startup.
- *   --all-plugins      Keep every plugin's code, with the server that registers every plugin.
+ *   --all-plugins      Register all compatible plugins (database instead of lakebase).
  *                      With --run, install, then typecheck and lint instead of building.
  *   --local-sdk        Use locally packed SDKs for the pnpm all-plugins run.
  */
@@ -113,6 +113,8 @@ const placeholders = {
 };
 
 const keepPluginBlocks = values["all-plugins"];
+// Both Postgres plugins claim the same resource. Exercise the recommended one.
+const includePlugin = (name: string) => keepPluginBlocks && name !== "lakebase";
 const GO_CONDITIONALS: Record<
   string,
   { pattern: RegExp; render: (block: string, ...groups: string[]) => string }
@@ -129,8 +131,8 @@ const GO_CONDITIONALS: Record<
   },
   ifPlugin: {
     pattern:
-      /{{-?\s*if\s+\.plugins\.[a-zA-Z0-9_-]+\s*-?\s*}}([\s\S]*?){{-?\s*end\s*-?\s*}}/g,
-    render: (_block, body) => (keepPluginBlocks ? body : ""),
+      /{{-?\s*if\s+\.plugins\.([a-zA-Z0-9_-]+)\s*-?\s*}}([\s\S]*?){{-?\s*end\s*-?\s*}}/g,
+    render: (_block, name, body) => (includePlugin(name) ? body : ""),
   },
 };
 
@@ -203,7 +205,9 @@ if (existsSync(serverTsPath)) {
   const { plugins } = JSON.parse(
     readFileSync(join(SCRATCH_DIR, "appkit.plugins.json"), "utf-8"),
   ) as { plugins: Record<string, { stability?: string }> };
-  const names = keepPluginBlocks ? Object.keys(plugins).sort() : ["server"];
+  const names = keepPluginBlocks
+    ? Object.keys(plugins).filter(includePlugin).sort()
+    : ["server"];
   const beta = names.filter((name) => plugins[name]?.stability === "beta");
   const stable = names.filter((name) => !beta.includes(name));
   // Apps set the AI Search index columns after scaffolding, as the plugin's setup steps say.

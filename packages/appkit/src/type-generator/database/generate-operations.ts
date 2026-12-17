@@ -101,7 +101,7 @@ function renderDatabaseRoutes(files: readonly string[]): string {
     },`,
   );
   return `${HEADER}
-import type { DatabaseRoutes } from "@databricks/appkit/beta";
+import type { DatabaseRoutes } from "@databricks/appkit";
 
 export const databaseRoutes = {
   schema: () => import(${JSON.stringify(specifier(SCHEMA_FILE))}),

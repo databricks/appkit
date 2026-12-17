@@ -354,5 +354,6 @@ export class LakebasePlugin extends Plugin implements ToolProvider {
 
 /**
  * @internal
+ * @deprecated Use database() for new apps. Keep existing pool integrations until their tables are baselined.
  */
 export const lakebase = toPlugin(LakebasePlugin);

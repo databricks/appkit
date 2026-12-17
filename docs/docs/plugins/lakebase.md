@@ -4,6 +4,10 @@ sidebar_position: 4
 
 # Lakebase plugin
 
+:::warning Deprecated plugin
+For new apps use the [Database plugin](./database.md). Do not register both plugins: they share the same Postgres resource. Existing pool integrations still work. Before switching, [baseline existing tables](./database.md#existing-apps). This deprecation does not apply to the standalone `@databricks/lakebase` connector or the Lakebase service.
+:::
+
 Provides a PostgreSQL connection pool for Databricks Lakebase Autoscaling with automatic OAuth token refresh.
 
 **Key features:**
