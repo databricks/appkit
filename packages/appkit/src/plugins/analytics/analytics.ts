@@ -31,7 +31,7 @@ import {
   type ToolRegistry,
   toolsFromRegistry,
 } from "../../core/agent/tools/define-tool";
-import { toToolJSONSchema } from "../../core/agent/tools/json-schema";
+import { toOutputJSONSchema } from "../../core/agent/tools/json-schema";
 import { assertReadOnlySql } from "../../core/agent/tools/sql-policy";
 import {
   AppKitError,
@@ -1200,7 +1200,7 @@ export class AnalyticsPlugin extends Plugin implements ToolProvider {
       description:
         "Execute a read-only SQL query against the Databricks SQL warehouse. Only SELECT, WITH, SHOW, EXPLAIN, and DESCRIBE statements are accepted; writes are rejected. Returns the query results as JSON.",
       schema: analyticsQueryToolSchema,
-      outputSchema: toToolJSONSchema(analyticsQueryToolOutput),
+      outputSchema: toOutputJSONSchema(analyticsQueryToolOutput),
       annotations: {
         effect: "read",
         requiresUserContext: true,

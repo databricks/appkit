@@ -27,7 +27,7 @@ import {
   executeFromRegistry,
   toolsFromRegistry,
 } from "../../core/agent/tools/define-tool";
-import { toToolJSONSchema } from "../../core/agent/tools/json-schema";
+import { toOutputJSONSchema } from "../../core/agent/tools/json-schema";
 import { assertReadOnlySql } from "../../core/agent/tools/sql-policy";
 import { createLogger } from "../../logging/logger";
 import { Plugin, toPlugin } from "../../plugin";
@@ -278,7 +278,7 @@ export class LakebasePlugin extends Plugin implements ToolProvider {
         ? "Execute a read-only SQL query against the Lakebase PostgreSQL database. Only SELECT, WITH, SHOW, EXPLAIN, and DESCRIBE statements are accepted. Use $1, $2, etc. as placeholders and pass values separately."
         : "Execute a parameterized SQL statement against the Lakebase PostgreSQL database. Use $1, $2, etc. as placeholders and pass values separately. This tool can modify data; every invocation requires explicit human approval.",
       schema: lakebaseQueryToolSchema,
-      outputSchema: toToolJSONSchema(lakebaseQueryToolOutput),
+      outputSchema: toOutputJSONSchema(lakebaseQueryToolOutput),
       annotations: {
         effect: readOnly ? "read" : "destructive",
         idempotent: false,

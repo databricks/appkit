@@ -21,7 +21,7 @@ import {
   type ToolRegistry,
   toolsFromRegistry,
 } from "../../core/agent/tools/define-tool";
-import { toToolJSONSchema } from "../../core/agent/tools/json-schema";
+import { toOutputJSONSchema } from "../../core/agent/tools/json-schema";
 import { createLogger } from "../../logging";
 import { Plugin, toPlugin } from "../../plugin";
 import { defineManifest } from "../../registry";
@@ -119,7 +119,7 @@ export class GeniePlugin extends Plugin implements ToolProvider {
               "Optional conversation ID to continue an existing conversation",
             ),
         }),
-        outputSchema: toToolJSONSchema(genieSendMessageOutput),
+        outputSchema: toOutputJSONSchema(genieSendMessageOutput),
         annotations: { effect: "read", requiresUserContext: true },
         execute: async (args, signal) => {
           const events: GenieStreamEvent[] = [];
@@ -141,7 +141,7 @@ export class GeniePlugin extends Plugin implements ToolProvider {
             .string()
             .describe("The conversation ID to retrieve"),
         }),
-        outputSchema: toToolJSONSchema(genieConversationOutput),
+        outputSchema: toOutputJSONSchema(genieConversationOutput),
         annotations: { effect: "read", requiresUserContext: true },
         autoInheritable: true,
         execute: (args, signal) =>

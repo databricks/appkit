@@ -35,7 +35,7 @@ import {
   type ToolRegistry,
   toolsFromRegistry,
 } from "../../core/agent/tools/define-tool";
-import { toToolJSONSchema } from "../../core/agent/tools/json-schema";
+import { toOutputJSONSchema } from "../../core/agent/tools/json-schema";
 import { AuthenticationError } from "../../errors";
 import { createLogger } from "../../logging/logger";
 import { Plugin, toPlugin } from "../../plugin";
@@ -1720,7 +1720,7 @@ export class FilesPlugin extends Plugin implements ToolProvider {
             .optional()
             .describe("Directory path to list (optional, defaults to root)"),
         }),
-        outputSchema: toToolJSONSchema(filesListOutput),
+        outputSchema: toOutputJSONSchema(filesListOutput),
         annotations: { effect: "read", requiresUserContext: true },
         autoInheritable: true,
         execute: (args, signal) => {
@@ -1745,7 +1745,7 @@ export class FilesPlugin extends Plugin implements ToolProvider {
         schema: z.object({
           path: z.string().describe("Path to check"),
         }),
-        outputSchema: toToolJSONSchema(z.boolean()),
+        outputSchema: toOutputJSONSchema(z.boolean()),
         annotations: { effect: "read", requiresUserContext: true },
         autoInheritable: true,
         execute: (args, signal) => {
@@ -1758,7 +1758,7 @@ export class FilesPlugin extends Plugin implements ToolProvider {
         schema: z.object({
           path: z.string().describe("File path"),
         }),
-        outputSchema: toToolJSONSchema(filesMetadataOutput),
+        outputSchema: toOutputJSONSchema(filesMetadataOutput),
         annotations: { effect: "read", requiresUserContext: true },
         autoInheritable: true,
         execute: (args, signal) => {

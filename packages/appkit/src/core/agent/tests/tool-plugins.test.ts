@@ -18,7 +18,7 @@ import {
   executeFromRegistry,
   toolsFromRegistry,
 } from "../tools/define-tool";
-import { toToolJSONSchema } from "../tools/json-schema";
+import { toOutputJSONSchema, toToolJSONSchema } from "../tools/json-schema";
 
 const identity = () => getCallerContext()?.principal.userId ?? "app";
 
@@ -194,6 +194,36 @@ describe("ctx.plugins (createToolPlugins)", () => {
     });
     expect(await all.fallback.echo({})).toEqual({
       content: [{ type: "text", text: '{"ok":true}' }],
+    });
+  });
+});
+
+describe("toOutputJSONSchema", () => {
+  test("spells an empty schema as true, which more MCP clients accept", () => {
+    expect(
+      toOutputJSONSchema(
+        z.array(
+          z.looseObject({
+            tags: z.array(z.unknown()),
+            meta: z.record(z.string(), z.unknown()),
+          }),
+        ),
+      ),
+    ).toEqual({
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          tags: { type: "array", items: true },
+          meta: {
+            type: "object",
+            propertyNames: { type: "string" },
+            additionalProperties: true,
+          },
+        },
+        required: ["tags", "meta"],
+        additionalProperties: true,
+      },
     });
   });
 });

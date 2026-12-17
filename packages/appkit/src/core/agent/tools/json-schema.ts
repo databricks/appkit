@@ -18,3 +18,26 @@ export function toToolJSONSchema(schema: z.ZodType): Record<string, unknown> {
   const { $schema: _ignored, ...rest } = raw;
   return rest;
 }
+
+// An empty schema (zod's `unknown`, a loose object's extra keys) accepts any value; some MCP clients refuse `{}` there but take `true`.
+function spellEmptyAsTrue(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(spellEmptyAsTrue);
+  if (!node || typeof node !== "object") return node;
+  return Object.fromEntries(
+    Object.entries(node).map(([key, value]) => [
+      key,
+      (key === "additionalProperties" || key === "items") &&
+      value &&
+      typeof value === "object" &&
+      !Array.isArray(value) &&
+      Object.keys(value).length === 0
+        ? true
+        : spellEmptyAsTrue(value),
+    ]),
+  );
+}
+
+/** Converts a Zod schema to the JSON Schema of a tool's result, published by mcp() as `outputSchema`. */
+export function toOutputJSONSchema(schema: z.ZodType): Record<string, unknown> {
+  return spellEmptyAsTrue(toToolJSONSchema(schema)) as Record<string, unknown>;
+}
