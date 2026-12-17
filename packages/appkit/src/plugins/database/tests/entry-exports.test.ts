@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { expect, test, vi } from "vitest";
 
 import * as beta from "../../../beta";
@@ -30,4 +32,13 @@ test("registering both Postgres plugins warns and does not reject startup", asyn
 test("the deprecated pool plugin remains available to existing apps", () => {
   expect(main.lakebase().name).toBe("lakebase");
   expect(LakebasePlugin.manifest).toMatchObject({ deprecated: true });
+});
+
+test("the CLI tooling has a stable entry and keeps the beta path as an alias", () => {
+  const { publishConfig } = JSON.parse(
+    readFileSync(new URL("../../../../package.json", import.meta.url), "utf-8"),
+  );
+  expect(publishConfig.exports["./database-tooling"]).toBe(
+    publishConfig.exports["./beta/database-tooling"],
+  );
 });
