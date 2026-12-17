@@ -8,6 +8,7 @@ This Software contains code from the following open source projects:
 | :--------------- | :---------------- | :----------- | :--------------------------------------------------- |
 | [@ast-grep/napi](https://www.npmjs.com/package/@ast-grep/napi) | 0.37.0 | MIT | https://ast-grep.github.io |
 | [@clack/prompts](https://www.npmjs.com/package/@clack/prompts) | 1.0.1 | MIT | https://github.com/bombshell-dev/clack/tree/main/packages/prompts#readme |
+| [@modelcontextprotocol/ext-apps](https://www.npmjs.com/package/@modelcontextprotocol/ext-apps) | 2.1.0 | MIT | https://github.com/modelcontextprotocol/ext-apps |
 | [@modelcontextprotocol/node](https://www.npmjs.com/package/@modelcontextprotocol/node) | 2.1.2 | Apache-2.0 | https://modelcontextprotocol.io |
 | [@modelcontextprotocol/server](https://www.npmjs.com/package/@modelcontextprotocol/server) | 2.4.0 | Apache-2.0 | https://modelcontextprotocol.io |
 | [@opentelemetry/api](https://www.npmjs.com/package/@opentelemetry/api) | 1.9.0 | Apache-2.0 | https://github.com/open-telemetry/opentelemetry-js/tree/main/api |
@@ -86,6 +87,7 @@ This Software contains code from the following open source projects:
 | [tailwind-merge](https://www.npmjs.com/package/tailwind-merge) | 3.4.0 | MIT | https://github.com/dcastil/tailwind-merge |
 | [vaul](https://www.npmjs.com/package/vaul) | 1.1.2 | MIT | https://vaul.emilkowal.ski/ |
 | [vite](https://www.npmjs.com/package/vite) | 8.4.1 | MIT | https://vite.dev |
+| [vite-plugin-singlefile](https://www.npmjs.com/package/vite-plugin-singlefile) | 2.3.4 | MIT | https://github.com/richardtallent/vite-plugin-singlefile/tree/main/#readme |
 | [ws](https://www.npmjs.com/package/ws) | 7.5.10, 8.21.0, 8.23.0 | MIT | https://github.com/websockets/ws |
 | [yaml](https://www.npmjs.com/package/yaml) | 2.9.1 | ISC | https://eemeli.org/yaml/ |
 | [zod](https://www.npmjs.com/package/zod) | 4.6.7 | MIT | https://zod.dev |
