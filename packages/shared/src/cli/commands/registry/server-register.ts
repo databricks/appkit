@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { Lang, parse, type SgNode } from "@ast-grep/napi";
 
+import { assertSinglePostgresPlugin } from "../../../plugin";
 import { JS_IDENTIFIER } from "./constants";
 
 /** Server entry candidates within the server root, in priority order. */
@@ -172,7 +173,9 @@ function registerInSource(
     };
   }
 
-  if (arrayElementNames(arr).has(exportName)) {
+  const registered = arrayElementNames(arr);
+  assertSinglePostgresPlugin(new Set([...registered, exportName]));
+  if (registered.has(exportName)) {
     return { status: "already" };
   }
 

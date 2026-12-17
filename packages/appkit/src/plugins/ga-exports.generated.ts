@@ -7,6 +7,7 @@
 
 export { agents } from "./agents";
 export { analytics } from "./analytics";
+export { database } from "./database";
 export { files } from "./files";
 export { genie } from "./genie";
 export { jobs } from "./jobs";

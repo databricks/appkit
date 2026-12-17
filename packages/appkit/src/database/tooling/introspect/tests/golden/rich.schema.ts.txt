@@ -13,7 +13,7 @@ import {
   timestamp,
   uuid,
   varchar,
-} from "@databricks/appkit/beta";
+} from "@databricks/appkit";
 
 export const schema = defineSchema(({ table, enum: enumType }) => {
   const authors = table("authors", {

@@ -7,6 +7,7 @@ import pc from "picocolors";
 import { parseDocument } from "yaml";
 import { z } from "zod";
 
+import { assertSinglePostgresPlugin } from "../../../../plugin";
 import { APP_YAML_FILE } from "../../../deploy-config";
 import { findServerRoot, profileFromEnv } from "../../registry/add";
 import type { ConfigPlan } from "../../registry/config-plan";
@@ -460,6 +461,8 @@ async function runPluginAdd(names: string[], opts: AddOptions): Promise<void> {
     if (seen.has(r.name)) throw new Error(`plugin "${r.name}" is listed twice`);
     seen.add(r.name);
   }
+
+  assertSinglePostgresPlugin(seen);
 
   // Fail before any prompt or write rather than leave a partial install.
   preflightConfig(cwd);

@@ -4,12 +4,6 @@ sidebar_position: 5
 
 # Database plugin
 
-<!-- AUTO-GENERATED: stability-banner-start -->
-:::warning Beta plugin
-This plugin is currently **beta**. APIs may change between minor releases. Import from `@databricks/appkit/beta`. See [Plugin Stability Tiers](./stability.md).
-:::
-<!-- AUTO-GENERATED: stability-banner-end -->
-
 Declare your tables in `config/database/schema.ts` and register `database()` to
 get a typed database client for server code. To reach the database from the
 browser, write named operations. Each operation declares its input, its output,
@@ -27,6 +21,8 @@ writes. Grant the service principal only the database permissions the app needs.
 
 ## Basic usage
 
+Select `database` for new apps. Do not combine it with the deprecated `lakebase` plugin in `--features` or in your server. Both use the same `postgres` resource.
+
 Configure a Lakebase `postgres` resource and its connection environment variables
 as described in [Lakebase configuration](./lakebase.md#environment-variables).
 
@@ -43,7 +39,7 @@ configured username takes precedence.
 
 ```ts
 // config/database/schema.ts
-import { defineSchema, fk, id, text, timestamp } from "@databricks/appkit/beta";
+import { defineSchema, fk, id, text, timestamp } from "@databricks/appkit";
 
 export const schema = defineSchema(({ table }) => {
   const notes = table("notes", {
@@ -63,8 +59,7 @@ export const schema = defineSchema(({ table }) => {
 
 ```ts
 // server/index.ts
-import { createApp, server } from "@databricks/appkit";
-import { database } from "@databricks/appkit/beta";
+import { createApp, database, server } from "@databricks/appkit";
 
 const appkit = await createApp({
   plugins: [server(), database()],
@@ -133,11 +128,7 @@ not own `public`.
 
 ## Development workflow
 
-:::note
-`appkit db` is hidden from `appkit --help` while the database development flow is
-in beta. Its logic ships in `@databricks/appkit/beta/database-tooling`, which
-only the AppKit CLI of the same release imports. It has no semver guarantee.
-:::
+Run `npx appkit db --help` to list the database commands for your installed version.
 
 You develop against a Lakebase branch of your own, never the deployed one. Tables
 are created and changed through migrations: generated locally from `schema.ts`,
@@ -774,7 +765,7 @@ Write operations in modules under `server/database/routes/`. Each exported
 
 ```ts
 // server/database/routes/notes.ts
-import { defineOperation } from "@databricks/appkit/beta";
+import { defineOperation } from "@databricks/appkit";
 import { z } from "zod";
 
 import { noteAuthor, signedIn } from "../policies";
@@ -905,7 +896,7 @@ names. `allow` then decides with that value, and `execute` receives it as
 
 ```ts
 // server/database/policies.ts
-import { definePolicy, type PolicyContext } from "@databricks/appkit/beta";
+import { definePolicy, type PolicyContext } from "@databricks/appkit";
 
 /** Any signed-in user. Without one, the plugin has already answered 401. */
 export const signedIn = definePolicy({ allow: () => true });
@@ -982,8 +973,7 @@ Commit both. The plugin discovers the registry automatically:
 
 ```ts
 // server/index.ts
-import { createApp, server } from "@databricks/appkit";
-import { database } from "@databricks/appkit/beta";
+import { createApp, database, server } from "@databricks/appkit";
 
 await createApp({
   plugins: [server(), database()],
@@ -1072,22 +1062,26 @@ the deployment:
 
 - In Databricks Apps (`DATABRICKS_APP_NAME` is set and `NODE_ENV` is not
   `development`), or in an App Builder preview (`DATABRICKS_APP_NAME` is set
-  and `DATABRICKS_APPS_AGENTIC_MODE=true`), the user token the proxy forwards
-  is checked with the workspace. A rejected token, an inactive user, or a service principal answers
-  401. When the workspace refuses the check with 403, the plugin also logs a
-  warning, because the app's user authorization usually lacks a scope. The
-  forwarded user and email headers are not trusted. A verified token is
-  reused for 30 seconds, and concurrent requests with one token share one check,
-  so a user removed from the workspace can keep access for up to 30 seconds.
+  and `DATABRICKS_APPS_AGENTIC_MODE=true`), the plugin uses the identity set by
+  the Databricks Apps gateway. `X-Forwarded-User: 789@12345` identifies user
+  `789` in workspace `12345`. The workspace must match the app's workspace.
+  This works without a forwarded access token or user API scopes. Only serve
+  these routes through the Apps proxy, which replaces client-supplied identity
+  headers.
+- If the proxy supplies no canonical user ID (for example, only an email
+  address), the plugin still accepts a forwarded user token verified by the
+  workspace's `Me` API. Successful checks are cached for 30 seconds. An email
+  alone never identifies a caller.
 - In local development (`NODE_ENV=development`, with `DATABRICKS_TOKEN` or
   `DATABRICKS_CONFIG_PROFILE`), the caller is the developer those credentials
   sign in. Only same-origin requests to a loopback address are accepted. Set
   `APPKIT_DEV_OBO=false` to turn this off.
 - Anywhere else, every operation answers 401, and setup logs a warning.
 
-`actor.id` is the workspace user ID, and `actor.email` is the user name when the
-workspace reports one. The user's token is never used for the database
-connection.
+`actor.id` is the workspace user ID without the workspace suffix. `actor.email`
+comes from `X-Forwarded-Email` or the workspace identity check when available.
+The database connection always uses the app's service principal, never the
+user's token.
 
 ## Transactions
 
@@ -1134,13 +1128,13 @@ sends whatever `execute` returns. For example, `execute` can store the caller's
 email from `actor.email` in a private column that no input accepts and no
 output names.
 
-## Browser client (beta)
+## Browser client
 
-`@databricks/appkit-ui/js/beta` provides `databaseApi`, which calls an
+`@databricks/appkit-ui/js` provides `databaseApi`, which calls an
 operation by name:
 
 ```ts
-import { databaseApi } from "@databricks/appkit-ui/js/beta";
+import { databaseApi } from "@databricks/appkit-ui/js";
 
 const count = await databaseApi.execute("notes.count");
 const notes = await databaseApi.execute("notes.list", { limit: 20 });
@@ -1158,16 +1152,16 @@ server already committed it. For an operation without parameters, call
 `execute(name)` or `useDatabaseQuery(name)`, and `mutate()` for a mutation.
 Pass `undefined` in the input position when supplying request or query options.
 
-## React hooks (beta)
+## React hooks
 
-`@databricks/appkit-ui/react/beta` provides one hook for `GET` operations and
+`@databricks/appkit-ui/react` provides one hook for `GET` operations and
 one for every other method. Both take an operation name and are typed from the
 same generated file as `databaseApi`.
 
 ### Read
 
 ```tsx
-import { useDatabaseQuery } from "@databricks/appkit-ui/react/beta";
+import { useDatabaseQuery } from "@databricks/appkit-ui/react";
 
 function Notes() {
   const notes = useDatabaseQuery("notes.list", { limit: 20 });
@@ -1191,7 +1185,7 @@ needs has loaded.
 For dependent queries, pass `skipToken` until the complete typed input exists:
 
 ```tsx
-import { skipToken, useDatabaseQuery } from "@databricks/appkit-ui/react/beta";
+import { skipToken, useDatabaseQuery } from "@databricks/appkit-ui/react";
 
 const alert = useDatabaseQuery(
   "alerts.get",
@@ -1214,7 +1208,7 @@ mutations still require their declared payloads.
 
 ```tsx
 import { useState } from "react";
-import { useDatabaseMutation } from "@databricks/appkit-ui/react/beta";
+import { useDatabaseMutation } from "@databricks/appkit-ui/react";
 
 function AddNote() {
   const createNote = useDatabaseMutation("notes.create");

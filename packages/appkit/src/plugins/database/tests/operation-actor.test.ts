@@ -5,7 +5,7 @@ import { selectActorBoundary } from "../operation-actor";
 describe("selectActorBoundary", () => {
   const host = "workspace.cloud.databricks.com";
 
-  test("a deployed Databricks App verifies forwarded user tokens with its workspace", () => {
+  test("a deployed Databricks App uses the Apps gateway boundary", () => {
     expect(
       selectActorBoundary(host, {
         NODE_ENV: "production",
@@ -14,7 +14,7 @@ describe("selectActorBoundary", () => {
     ).toEqual({ kind: "apps", host: `https://${host}` });
   });
 
-  test("Builder development verifies forwarded tokens instead of enabling local OBO", () => {
+  test("Builder preview uses the Apps gateway instead of local OBO", () => {
     expect(
       selectActorBoundary(host, {
         NODE_ENV: "development",
