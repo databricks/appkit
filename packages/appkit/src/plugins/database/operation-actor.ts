@@ -8,6 +8,7 @@ import {
 } from "shared";
 
 import { getClientOptions } from "../../context/client-options";
+import { ServiceContext } from "../../context/service-context";
 import { DatabasePluginError } from "../../database/errors";
 import { createLogger } from "../../logging/logger";
 import { ApiError, createWorkspaceClient } from "../../workspace-client";
@@ -19,6 +20,8 @@ const logger = createLogger("database:operations");
 
 /** How long the workspace may take to name the caller. */
 const ME_TIMEOUT_MS = 10_000;
+/** Gateway actor IDs are positive signed 64-bit integers, not JS numbers. */
+const MAX_ACTOR_ID = (1n << 63n) - 1n;
 /** How long a verified token names its caller, as for the local OBO identity. */
 const ACTOR_TTL_MS = 30_000;
 /** Verified tokens kept per resolver; the oldest leaves first. */
@@ -35,9 +38,8 @@ type LocalIdentity = Awaited<
 
 /**
  * Where operation requests come from, chosen once from deployment
- * configuration. Choosing a boundary authenticates nobody: an Apps request
- * still needs a token the workspace accepts, and a local request still needs
- * the signed-in developer and a loopback origin.
+ * configuration. Only Databricks Apps can use the gateway's identity headers.
+ * Local requests need the signed-in developer and a loopback origin.
  */
 type ActorBoundary =
   | { readonly kind: "apps"; readonly host: string }
@@ -71,7 +73,7 @@ function canonicalHost(host: string): string | undefined {
 /**
  * Pick the boundary from deployment configuration. `host` is the workspace
  * the service principal is configured for, never a request header. Builder
- * preview uses Apps token verification even though its server runs in dev mode.
+ * preview runs behind the Apps gateway even though its server runs in dev mode.
  * Direct local development needs the local OBO middleware's explicit credentials.
  * Every other deployment fails closed.
  */
@@ -128,10 +130,9 @@ function forwardedToken(req: Request): string | undefined {
 }
 
 /**
- * Ask the workspace who owns a forwarded user token. The client carries only
- * that token, so a rejected token can never fall back to the service
- * principal, and identity headers beside it are never read. The raw SCIM
- * document is read because the typed client drops `applicationId`.
+ * Some clients forward a token but no canonical workspace user ID. Verify
+ * that token alone, never the service principal. Read the raw SCIM document
+ * because the typed client drops `applicationId`.
  */
 async function verifyToken(
   host: string,
@@ -225,6 +226,25 @@ function appsResolver(host: string): ActorResolver {
     return started;
   };
   return async (req) => {
+    // Apps sets the verified user independently of token forwarding. Match the
+    // gateway's userId@workspaceId and preserve the same string ID as SCIM Me.
+    const user = req.headers["x-forwarded-user"];
+    const subject =
+      typeof user === "string" && /^([1-9]\d{0,18})@(\d+)$/.exec(user);
+    if (subject) {
+      const [, id, workspaceId] = subject;
+      if (
+        workspaceId !== (await ServiceContext.get().workspaceId) ||
+        BigInt(id) > MAX_ACTOR_ID
+      ) {
+        return undefined;
+      }
+      const header = req.headers["x-forwarded-email"];
+      const email = typeof header === "string" ? header.trim() : undefined;
+      const actor = email && !email.includes(",") ? { id, email } : { id };
+      return authenticated(host, Object.freeze(actor));
+    }
+
     const token = forwardedToken(req);
     if (!token) return undefined;
     const key = workspaceDigest(host, token);

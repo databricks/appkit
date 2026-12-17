@@ -135,7 +135,7 @@ beforeEach(async () => {
   mocks.initializeLakebasePool.mockReset();
   mocks.createDrizzleDb.mockReset();
   mocks.createDrizzleDataPath.mockReset();
-  serviceContext = await mockServiceContext();
+  serviceContext = await mockServiceContext({ workspaceId: "12345" });
   workspace.authorizations.length = 0;
   exporter.reset();
   logs = [];
@@ -308,7 +308,7 @@ const whoami = define({
 });
 
 describe("authentication comes first", () => {
-  test("Builder preview admits only a workspace-verified user token, not headers or the app identity", async () => {
+  test("Builder preview uses the gateway user even without a scoped token", async () => {
     const app = await boot([whoami], {
       resolveActor: createActorResolver(
         selectActorBoundary(workspace.url, {
@@ -319,8 +319,29 @@ describe("authentication comes first", () => {
         }),
       ),
     });
+    const user = { "x-forwarded-user": "789@12345" };
+    for (const headers of [
+      user,
+      { ...user, "x-forwarded-access-token": "token-unscoped" },
+    ]) {
+      const reply = await app.call("GET", "me.get", undefined, headers);
+      expect(reply.status).toBe(200);
+      expect(json(reply)).toEqual({ id: "789" });
+      expect(reply.headers["x-appkit-database-actor"]).toBe(
+        discriminator("789"),
+      );
+    }
+    expect(workspace.authorizations).toEqual([]);
+
     const rejectedHeaders: Record<string, string>[] = [
       {},
+      { "x-forwarded-email": SENTINEL.email },
+      { "x-forwarded-user": "789@54321" },
+      { "x-forwarded-user": "789@54321", ...asAda },
+      { "x-forwarded-user": "789@12345, 456@12345" },
+      { "x-forwarded-user": "0@12345" },
+      { "x-forwarded-user": "9223372036854775808@12345" },
+      { "x-forwarded-user": "workspaces/12345/apps/notes" },
       {
         "x-forwarded-user": SENTINEL.actorId,
         "x-forwarded-email": SENTINEL.email,
@@ -335,8 +356,8 @@ describe("authentication comes first", () => {
     }
     const reply = await app.call("GET", "me.get", undefined, {
       ...asAda,
-      "x-forwarded-user": "forged-id",
-      "x-forwarded-email": "forged@example.com",
+      "x-forwarded-user": "ada@example.com",
+      "x-forwarded-email": "ada@example.com",
     });
     expect(reply.status).toBe(200);
     expect(json(reply)).toEqual({ id: SENTINEL.actorId });
@@ -347,7 +368,7 @@ describe("authentication comes first", () => {
     ]);
   });
 
-  test("answers 401 before reading input, loading, or executing when no verified token arrives", async () => {
+  test("answers 401 before reading input, loading, or executing without an authenticated caller", async () => {
     const get = ownedNoteGet();
     const create = vi.fn();
     const app = await boot([
@@ -1907,7 +1928,7 @@ describe("local development boundary", () => {
     const ok = await send(target, {
       headers: {
         "x-forwarded-access-token": SENTINEL.token,
-        "x-forwarded-user": "someone-else",
+        "x-forwarded-user": "789@12345",
       },
     });
     const foreignHost = await send(target, {
@@ -1981,7 +2002,15 @@ describe("local development boundary", () => {
       resolveActor: createActorResolver({ kind: "unsupported" }),
     });
 
-    const reply = await app.call("GET", "notes.get", { id: 1 }, asAda);
+    const reply = await app.call(
+      "GET",
+      "notes.get",
+      { id: 1 },
+      {
+        ...asAda,
+        "x-forwarded-user": "789@12345",
+      },
+    );
 
     expect(reply.status).toBe(401);
     expect(workspace.authorizations).toEqual([]);

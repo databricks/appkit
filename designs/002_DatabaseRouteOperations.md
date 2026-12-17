@@ -228,7 +228,7 @@ The actor boundary is selected from deployment configuration, then verifies requ
 
 | Deployment | Identity source and behavior |
 |---|---|
-| Databricks Apps, `DATABRICKS_APP_NAME` set outside development | Verify `x-forwarded-access-token` with workspace Current User Me once per token per 30 s per server process, shared by concurrent requests, so a user removed from the workspace can keep access for up to 30 s on a warm process. User/email headers are not trusted. Rejected credentials, inactive users, and service principals, by schema or application id, give 401 and are not cached; workspace identity-service failure can give 503. |
+| Databricks Apps and Builder preview | Use the gateway-authenticated `x-forwarded-user` (`userId@workspaceId`) for the app's workspace and optional `x-forwarded-email`. This does not require token forwarding. Without a canonical user ID, verify the forwarded user token with workspace Current User Me, caching success for 30 s. Email alone never identifies a caller. |
 | Explicit local development | `NODE_ENV=development` plus `DATABRICKS_TOKEN` or `DATABRICKS_CONFIG_PROFILE` uses the verified local OBO identity loader. Requests must satisfy the loopback and origin boundary. `APPKIT_DEV_OBO=false` disables it. Forwarded identity headers are ignored. |
 | Other hosting/configuration | Resolve no actor, answer 401, and warn during setup. |
 

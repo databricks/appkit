@@ -1062,22 +1062,26 @@ the deployment:
 
 - In Databricks Apps (`DATABRICKS_APP_NAME` is set and `NODE_ENV` is not
   `development`), or in an App Builder preview (`DATABRICKS_APP_NAME` is set
-  and `DATABRICKS_APPS_AGENTIC_MODE=true`), the user token the proxy forwards
-  is checked with the workspace. A rejected token, an inactive user, or a service principal answers
-  401. When the workspace refuses the check with 403, the plugin also logs a
-  warning, because the app's user authorization usually lacks a scope. The
-  forwarded user and email headers are not trusted. A verified token is
-  reused for 30 seconds, and concurrent requests with one token share one check,
-  so a user removed from the workspace can keep access for up to 30 seconds.
+  and `DATABRICKS_APPS_AGENTIC_MODE=true`), the plugin uses the identity set by
+  the Databricks Apps gateway. `X-Forwarded-User: 789@12345` identifies user
+  `789` in workspace `12345`. The workspace must match the app's workspace.
+  This works without a forwarded access token or user API scopes. Only serve
+  these routes through the Apps proxy, which replaces client-supplied identity
+  headers.
+- If the proxy supplies no canonical user ID (for example, only an email
+  address), the plugin still accepts a forwarded user token verified by the
+  workspace's `Me` API. Successful checks are cached for 30 seconds. An email
+  alone never identifies a caller.
 - In local development (`NODE_ENV=development`, with `DATABRICKS_TOKEN` or
   `DATABRICKS_CONFIG_PROFILE`), the caller is the developer those credentials
   sign in. Only same-origin requests to a loopback address are accepted. Set
   `APPKIT_DEV_OBO=false` to turn this off.
 - Anywhere else, every operation answers 401, and setup logs a warning.
 
-`actor.id` is the workspace user ID, and `actor.email` is the user name when the
-workspace reports one. The user's token is never used for the database
-connection.
+`actor.id` is the workspace user ID without the workspace suffix. `actor.email`
+comes from `X-Forwarded-Email` or the workspace identity check when available.
+The database connection always uses the app's service principal, never the
+user's token.
 
 ## Transactions
 

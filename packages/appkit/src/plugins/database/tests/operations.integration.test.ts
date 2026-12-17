@@ -348,6 +348,7 @@ async function boot(
     // names, which the boot payload must still publish intact.
     env: {
       DATABRICKS_HOST: workspace.url,
+      DATABRICKS_WORKSPACE_ID: "12345",
       DATABRICKS_APP_NAME: "notes",
       PGHOST: "lakebase.invalid",
       PGDATABASE: "notes",
@@ -501,6 +502,41 @@ describe("a database plugin without routes", () => {
 });
 
 describe("a database plugin with routes", () => {
+  test("uses the Apps gateway caller for reads and writes without a user token", async () => {
+    const ran = executions();
+    const { call } = await boot({ routes: fixtureRoutes(ran) });
+    const id = "9007199254740993";
+    const user = { "x-forwarded-user": `${id}@12345` };
+    const created = await call(
+      "notes.create",
+      { title: "Plan" },
+      {
+        ...user,
+        "x-forwarded-email": SENTINEL.email,
+      },
+    );
+    expect(created.status).toBe(201);
+    const note = PublicNote.parse(json(created));
+    expect(note.ownerId).toBe(id);
+    expect(created.headers.get("x-appkit-database-actor")).toBe(
+      discriminator(id),
+    );
+
+    const read = await call("notes.get", { id: note.id }, user);
+    expect(read.status).toBe(200);
+    expect(json(read)).toEqual(note);
+    const other = await call(
+      "notes.get",
+      { id: note.id },
+      {
+        "x-forwarded-user": "456@12345",
+      },
+    );
+    expect(other.status).toBe(404);
+    expect(ran.get).toHaveBeenCalledTimes(1);
+    expect(workspace.authorizations).toEqual([]);
+  });
+
   test("publishes each served operation in the boot payload and round-trips GET and POST as JSON", async () => {
     const ran = executions();
     const { payload, call } = await boot({ routes: fixtureRoutes(ran) });
