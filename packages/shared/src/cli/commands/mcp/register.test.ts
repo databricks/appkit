@@ -203,83 +203,82 @@ describe("appkit mcp", () => {
     ]);
   });
 
-  it("selects the workspace for ug on a host that serves several workspaces", async () => {
-    hostConfig.mockImplementation(async () =>
-      Response.json({ host_type: "UNIFIED" }),
-    );
-    await run("register", FQN, "--app", "my-app");
-    // Quoted: `?` is a glob character in the shell.
-    expect(log).toHaveBeenCalledWith(
-      `     ug mcp add --agents claude --workspace 'https://ws.example.com?o=123' --names ${FQN}`,
-    );
-    expect(log).toHaveBeenCalledWith(
-      "     ug configure --workspace 'https://ws.example.com?o=123'\n",
-    );
-    expect(desktopEntry().args).toEqual([
-      "mcp-proxy",
-      "--url",
-      `https://ws.example.com/ai-gateway/mcp-services/${FQN}`,
-      "--host",
-      "https://ws.example.com",
-      "--workspace-id",
-      "123",
-      "--profile",
-      "DEFAULT",
-    ]);
-  });
-
-  it("treats a host as a single workspace only when its config names the registered workspace", async () => {
-    hostConfig.mockImplementation(async () =>
-      Response.json({ host_type: "workspace", workspace_id: 123 }),
-    );
-    await run("register", FQN, "--app", "my-app");
-    expect(log).toHaveBeenCalledWith(
-      `     ug mcp add --agents claude --workspace https://ws.example.com --names ${FQN}`,
-    );
-    expect(desktopEntry().args).not.toContain("--workspace-id");
-    expect(log.mock.calls.flat().join("\n")).not.toContain("Could not confirm");
-  });
-
-  it.each([
+  // The one rule: only a 200 with a plain JSON object whose host_type is the string "workspace"
+  // drops the selector. Every other outcome keeps it, with the note unless the host is unified.
+  const json =
+    (body: unknown, status = 200) =>
+    async () =>
+      Response.json(body, { status });
+  const fails = (err: Error) => async (): Promise<Response> => {
+    throw err;
+  };
+  const single = { host_type: "workspace" };
+  it.each<[string, () => Promise<Response>, "drop" | "keep" | "keep, no note"]>(
     [
-      "is unreachable",
-      async () => Promise.reject(new TypeError("fetch failed")),
+      ["200 with host_type workspace", json(single), "drop"],
+      [
+        "200 with host_type WORKSPACE",
+        json({ host_type: "WORKSPACE" }),
+        "drop",
+      ],
+      ["201", json(single, 201), "keep"],
+      ["401", json(single, 401), "keep"],
+      ["404", json(single, 404), "keep"],
+      ["429", json(single, 429), "keep"],
+      ["500", json(single, 500), "keep"],
+      ["503", json(single, 503), "keep"],
+      ["a network error", fails(new TypeError("fetch failed")), "keep"],
+      [
+        "a timeout",
+        fails(new DOMException("The operation timed out.", "TimeoutError")),
+        "keep",
+      ],
+      ["invalid JSON", async () => new Response("<html>"), "keep"],
+      ["an empty body", async () => new Response(""), "keep"],
+      ["an array body", json([single]), "keep"],
+      ["a string body", json("workspace"), "keep"],
+      ["a number body", json(42), "keep"],
+      ["a null body", json(null), "keep"],
+      ["no host_type", json({}), "keep"],
+      ["a null host_type", json({ host_type: null }), "keep"],
+      ["an array host_type", json({ host_type: ["workspace"] }), "keep"],
+      [
+        "an object host_type",
+        json({ host_type: { value: "workspace" } }),
+        "keep",
+      ],
+      ["a number host_type", json({ host_type: 1 }), "keep"],
+      ["an unknown host_type", json({ host_type: "account" }), "keep"],
+      ["an empty host_type", json({ host_type: "" }), "keep"],
+      ["host_type unified", json({ host_type: "UNIFIED" }), "keep, no note"],
     ],
-    ["answers 503", async () => new Response("", { status: 503 })],
-    ["answers 401", async () => new Response("", { status: 401 })],
-    ["answers 404", async () => new Response("", { status: 404 })],
-    ["answers 429", async () => new Response("", { status: 429 })],
-    ["answers with a body that isn't JSON", async () => new Response("<html>")],
-    ["answers without host_type", async () => Response.json({})],
-    [
-      "names another workspace",
-      async () =>
-        Response.json({ host_type: "workspace", workspace_id: "999" }),
-    ],
-  ])(
-    "still selects the registered workspace, and says so, when the host %s",
-    async (_case, answer) => {
+  )(
+    "keeps or drops the workspace selector for a host config answering %s",
+    async (_case, answer, outcome) => {
       hostConfig.mockImplementation(answer);
       await run("register", FQN, "--app", "my-app");
-      // Without the selector, ug would fall back to whatever workspace it has saved for the host.
+      const keep = outcome !== "drop";
+      // Quoted: `?` is a glob character in the shell.
+      const ws = keep
+        ? "'https://ws.example.com?o=123'"
+        : "https://ws.example.com";
       expect(log).toHaveBeenCalledWith(
-        `     ug mcp add --agents claude --workspace 'https://ws.example.com?o=123' --names ${FQN}`,
+        `     ug mcp add --agents claude --workspace ${ws} --names ${FQN}`,
       );
+      expect(log).toHaveBeenCalledWith(`     ug configure --workspace ${ws}\n`);
       expect(desktopEntry().args).toEqual([
         "mcp-proxy",
         "--url",
         `https://ws.example.com/ai-gateway/mcp-services/${FQN}`,
         "--host",
         "https://ws.example.com",
-        "--workspace-id",
-        "123",
+        ...(keep ? ["--workspace-id", "123"] : []),
         "--profile",
         "DEFAULT",
       ]);
-      expect(log).toHaveBeenCalledWith(
-        "  Could not confirm that https://ws.example.com serves only workspace 123, so steps 3 and 4",
-      );
-      expect(log).toHaveBeenCalledWith("  --workspace-id 123 from them.\n");
+      expect(
+        log.mock.calls.flat().join("\n").includes("Could not confirm"),
+      ).toBe(outcome === "keep");
       expect(errLog).not.toHaveBeenCalled();
       expect(process.exitCode).toBeUndefined();
     },

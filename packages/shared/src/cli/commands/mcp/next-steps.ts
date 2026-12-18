@@ -27,24 +27,32 @@ function sh(arg: string): string {
 }
 
 /**
- * What `host`'s unauthenticated `/.well-known/databricks-config` (where ug reads it too) says:
- * `unified` when it serves several workspaces, `single` only when it names `workspaceId` as its
- * one workspace, and undefined for any other answer or none, which proves neither.
+ * The one rule for dropping ug's workspace selector: an HTTP 200 whose body is a plain JSON object
+ * with the string `host_type` "workspace", which marks a single-workspace host. Anything else keeps it.
+ */
+function provesSingleWorkspace(status: number, body: unknown): boolean {
+  if (status !== 200 || typeof body !== "object" || body === null) return false;
+  if (Array.isArray(body)) return false;
+  const type: unknown = (body as Record<string, unknown>).host_type;
+  return typeof type === "string" && type.toLowerCase() === "workspace";
+}
+
+/**
+ * What `host`'s unauthenticated `/.well-known/databricks-config` (where ug reads it too) proves:
+ * `single` per {@link provesSingleWorkspace}, `unified` only to skip the note, else undefined.
  */
 export async function workspaceHostType(
   host: string,
-  workspaceId: string,
 ): Promise<"unified" | "single" | undefined> {
   try {
     const res = await fetch(`${host}/.well-known/databricks-config`, {
       headers: { Accept: "application/json" },
       signal: AbortSignal.timeout(5000),
     });
-    const body: any = res.ok ? await res.json() : undefined;
-    const type = String(body?.host_type).toLowerCase();
-    if (type === "unified") return "unified";
-    return type === "workspace" && String(body?.workspace_id) === workspaceId
-      ? "single"
+    const body: any = await res.json();
+    if (provesSingleWorkspace(res.status, body)) return "single";
+    return res.ok && String(body?.host_type).toLowerCase() === "unified"
+      ? "unified"
       : undefined;
   } catch {
     return undefined;
