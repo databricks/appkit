@@ -48,6 +48,15 @@ const registry = {
     annotations: { effect: "read" },
     execute: () => ["a", "b"],
   }),
+  "items.nothing": defineTool({
+    description: "Succeeds with no result payload, like a statement with none.",
+    schema: z.object({}),
+    outputSchema: toToolJSONSchema(
+      z.looseObject({ data: z.array(z.unknown()).optional() }),
+    ),
+    annotations: { effect: "read" },
+    execute: () => undefined,
+  }),
   "items.fail": defineTool({
     description: "Always fails.",
     schema: z.object({}),
@@ -277,6 +286,13 @@ describe("ctx.plugins (createToolPlugins)", () => {
     });
   });
 
+  test("a tool with an object output schema that returns nothing succeeds with an empty object", async () => {
+    expect(await plugins().demo["items.nothing"]({})).toEqual({
+      content: [{ type: "text", text: "" }],
+      structuredContent: {},
+    });
+  });
+
   test("bad arguments and tool failures come back as isError", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
@@ -302,7 +318,7 @@ describe("ctx.plugins (createToolPlugins)", () => {
       "referenced plugin 'plain', which is registered but exposes no agent tools",
     );
     expect(() => all.demo["items.nope"]).toThrow(
-      'Tool "t": ctx.plugins.demo has no tool "items.nope". Tools: items.read, items.get, items.list, items.fail, items.delete, items.slow, items.legacy, whoami, query.top.',
+      'Tool "t": ctx.plugins.demo has no tool "items.nope". Tools: items.read, items.get, items.list, items.nothing, items.fail, items.delete, items.slow, items.legacy, whoami, query.top.',
     );
   });
 

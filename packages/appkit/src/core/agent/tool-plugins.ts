@@ -303,7 +303,12 @@ export async function toCallToolResult(
         isError: true,
         content: [{ type: "text", text: inputError }],
       };
-    const structured = output?.wrapped ? { result } : result;
+    // No result (e.g. a statement without a result payload) is an empty object, as text it stays empty.
+    const structured = output?.wrapped
+      ? { result }
+      : result === undefined && output
+        ? {}
+        : result;
     if (output) {
       // A string cannot be the structured output, so it is the tool's own error message.
       if (typeof result === "string")

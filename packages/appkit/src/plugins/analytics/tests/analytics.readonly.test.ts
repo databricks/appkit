@@ -61,6 +61,8 @@ describe("AnalyticsPlugin.query agent tool — output schema", () => {
         statement_id: "s1",
       },
       { row_count: 0 },
+      // No result payload: mcp() serves it as an empty object.
+      {},
     ])
       expect(await acceptsOutput(def, result)).toEqual({
         wrapped: false,
