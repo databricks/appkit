@@ -210,6 +210,25 @@ function setup() {
       ...buildToolkitEntries("ghost", { whoami: registry.whoami }),
     }),
   });
+  // One valid tool next to one whose advertised input schema can't be compiled.
+  register("mixed", {
+    getAgentTools: () => [],
+    executeAgentTool: () => "ok",
+    toolkit: () => ({
+      ...buildToolkitEntries("mixed", { good: registry.whoami }),
+      "mixed.bad": {
+        __toolkitRef: true,
+        pluginName: "mixed",
+        localName: "bad",
+        def: {
+          name: "bad",
+          description: "Advertises an invalid schema.",
+          parameters: { type: "nonsense" } as never,
+          annotations: { effect: "read" },
+        },
+      },
+    }),
+  });
   fake.ctx.registerPlugin("plain", {} as BasePlugin);
   return fake.ctx;
 }
@@ -481,6 +500,31 @@ describe("ctx.plugins edge cases", () => {
     ).toBe("mutated");
     expect(() => composite.whoami({})).toThrow(
       'ctx.plugins.composite["whoami"] belongs to plugin "ghost", which isn\'t registered as a tool provider.',
+    );
+  });
+
+  test("a cancelled calling tool starts no more calls, even on a provider that ignores its signal", () => {
+    looseCalls.length = 0;
+    const controller = new AbortController();
+    controller.abort(new Error("caller cancelled"));
+    let budgetUsed = 0;
+    const loose = createToolPlugins(
+      setup(),
+      createMockRequest({ obo: true }),
+      controller.signal,
+      app,
+      { beforeCall: () => budgetUsed++ },
+    ).loose;
+    expect(() => loose.get({ id: "1" })).toThrow("caller cancelled");
+    expect(looseCalls).toEqual([]);
+    expect(budgetUsed).toBe(0);
+  });
+
+  test("a tool with an unusable input schema fails alone, when called", async () => {
+    const mixed = plugins().mixed;
+    expect((await mixed.good({})).content[0].text).toBe("ok");
+    expect(() => mixed.bad({})).toThrow(
+      'ctx.plugins.mixed["bad"] has an input schema that can\'t be used',
     );
   });
 

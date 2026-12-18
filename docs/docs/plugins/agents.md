@@ -84,9 +84,12 @@ export default tool({
   description: "Reads the uploaded notes file.",
   schema: z.object({}),
   annotations: { effect: "read" },
-  execute: async (_args, ctx) =>
-    (await ctx.plugins.files["uploads.read"]({ path: "notes.md" })).content[0]
-      .text,
+  execute: async (_args, ctx) => {
+    const notes = await ctx.plugins.files["uploads.read"]({ path: "notes.md" });
+    // A failed call doesn't throw: throw here, so this tool fails too.
+    if (notes.isError) throw new Error(notes.content[0].text);
+    return notes.content[0].text;
+  },
 });
 ```
 

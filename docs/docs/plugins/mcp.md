@@ -122,8 +122,10 @@ export default tool({
     const customers = await ctx.plugins.analytics["query.top_customers"]({
       limit,
     });
-    if (customers.isError) return customers.content[0].text;
+    // A failed call doesn't throw: throw here, so this tool fails too.
+    if (customers.isError) throw new Error(customers.content[0].text);
     const notes = await ctx.plugins.files["uploads.read"]({ path: "notes.md" });
+    if (notes.isError) throw new Error(notes.content[0].text);
     return { customers: customers.structuredContent, notes: notes.content[0].text };
   },
 });
@@ -131,7 +133,9 @@ export default tool({
 
 Each call returns the `CallToolResult` an MCP client gets from `tools/call` for
 that tool: `content`, `structuredContent` when the tool has an output schema,
-and `isError: true` for bad arguments or a failure. It runs as the calling
+and `isError: true` for bad arguments or a failure. A failed call doesn't
+throw, so check `isError` and throw (or return an error) to fail the calling
+tool. It runs as the calling
 tool's identity, like `ctx.client`. A plugin that picks its own identity keeps
 it: analytics runs a `.sql` named query as the App even from a user-run tool,
 and only an `.obo.sql` one as the caller. Calling an unknown plugin or tool

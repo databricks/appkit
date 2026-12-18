@@ -434,9 +434,24 @@ export function createToolPlugins(
         continue;
       owners.set(entry.localName, entry.pluginName);
       // Every call is checked against the schema the tool advertises, the one MCP clients are checked against.
-      const parameters = fromJsonSchema(
-        (entry.def.parameters ?? { type: "object" }) as Record<string, unknown>,
-      );
+      // A schema that can't be compiled fails only its own tool, when it is called.
+      let parameters: StandardSchemaWithJSON;
+      try {
+        parameters = fromJsonSchema(
+          (entry.def.parameters ?? { type: "object" }) as Record<
+            string,
+            unknown
+          >,
+        );
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        methods[entry.localName] = () => {
+          throw new Error(
+            `${label}.${pluginName}["${entry.localName}"] has an input schema that can't be used: ${reason}`,
+          );
+        };
+        continue;
+      }
       methods[entry.localName] = (args) =>
         call(pluginName, entry, args, parameters);
     }
@@ -480,6 +495,8 @@ export function createToolPlugins(
       throw new Error(
         `Tool "${caller.label}" is read-only, so it can't call ctx.plugins.${pluginName}["${localName}"], which isn't marked effect: "read". Mark "${caller.label}" effect: "write" to call it.`,
       );
+    // A cancelled calling tool starts no more calls, even on a provider that ignores its signal.
+    signal.throwIfAborted();
     beforeCall?.();
     return caller.run(() =>
       toCallToolResult(
