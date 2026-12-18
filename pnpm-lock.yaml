@@ -522,6 +522,9 @@ importers:
       vite-plugin-singlefile:
         specifier: 2.3.4
         version: 2.3.4(vite@8.4.1(@types/node@25.2.3)(esbuild@0.28.2)(jiti@2.6.1)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))
+      web-vitals:
+        specifier: 6.1.1
+        version: 6.1.1
       ws:
         specifier: 8.23.0
         version: 8.23.0
@@ -13080,6 +13083,9 @@ packages:
   web-streams-polyfill@3.3.3:
     resolution: {integrity: sha512-d2JWLCivmZYTSIoge9MsgFCZrt571BikcWGYkjC1khllbTeDlGqZ2D8vD8E/lJa8WGWbb7Plm8/XJYV7IJHZZw==}
     engines: {node: '>= 8'}
+
+  web-vitals@6.1.1:
+    resolution: {integrity: sha512-r93gKnR6ZC2O8F3JrS0AAGIQ0v0OhXuyg4DAj2oG7K+GPkwXfUSc3ZcWeu50AsV5yIc6xxnTjERipJ6EvSw2vg==}
 
   webidl-conversions@3.0.1:
     resolution: {integrity: sha512-2JAn3z8AR6rjK8Sm8orRC0h/bcl/DqL7tRPdGZ4I1CjdF+EaMLmYxBHyXuKL849eucPFhvBoxMsflfOb8kxaeQ==}
@@ -27329,6 +27335,8 @@ snapshots:
   web-namespaces@2.0.1: {}
 
   web-streams-polyfill@3.3.3: {}
+
+  web-vitals@6.1.1: {}
 
   webidl-conversions@3.0.1:
     optional: true
