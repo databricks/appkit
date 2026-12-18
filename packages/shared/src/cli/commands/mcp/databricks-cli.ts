@@ -71,11 +71,11 @@ function cliOutput(args: string[], profile?: string): Promise<string> {
   });
 }
 
-/** The `host[:port]` of a workspace URL, which may lack its scheme; undefined if it isn't one. */
-function hostKey(url: unknown): string | undefined {
+/** The origin of a workspace URL, which may lack its (then https) scheme; undefined if it isn't one. */
+function originOf(url: unknown): string | undefined {
   if (typeof url !== "string" || !url) return undefined;
   try {
-    return new URL(/^[a-z]+:\/\//i.test(url) ? url : `https://${url}`).host;
+    return new URL(/^[a-z]+:\/\//i.test(url) ? url : `https://${url}`).origin;
   } catch {
     return undefined;
   }
@@ -96,6 +96,8 @@ function idString(v: unknown): string | undefined {
 export async function workspaceAuth(profile?: string): Promise<{
   host: string;
   profile?: string;
+  usePat?: boolean;
+  configFile?: string;
   workspaceId?: string;
 }> {
   const out = await cliOutput(["auth", "describe", "-o", "json"], profile);
@@ -130,16 +132,25 @@ export async function workspaceAuth(profile?: string): Promise<{
           .then((o) => JSON.parse(o)?.profiles)
           .catch(() => undefined)
       : undefined;
-  const sameWorkspace = (p: any) =>
-    p?.name === reported &&
-    hostKey(p.host) === hostKey(host) &&
-    (!p.workspace_id || String(p.workspace_id) === workspaceId);
+  const match: any = Array.isArray(listed)
+    ? listed.find(
+        (p) =>
+          p?.name === reported &&
+          originOf(p.host) === originOf(host) &&
+          (!p.workspace_id || String(p.workspace_id) === workspaceId),
+      )
+    : undefined;
+  // The profiles list types a PAT profile only when validated, as ug reads it: else this run's type.
+  const authType = match?.auth_type || details.auth_type;
+  const file = process.env.DATABRICKS_CONFIG_FILE;
   return {
     host: host.replace(/\/+$/, ""),
-    profile:
-      Array.isArray(listed) && listed.some(sameWorkspace)
-        ? reported
-        : undefined,
+    profile: match ? reported : undefined,
+    usePat: match ? authType === "pat" : undefined,
+    // The file the profile was found in, absolute, so another client reads the same one.
+    configFile: file
+      ? nodePath.resolve(file.replace(/^~(?=$|[\\/])/, os.homedir()))
+      : undefined,
     workspaceId,
   };
 }

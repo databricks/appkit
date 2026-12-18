@@ -238,7 +238,7 @@ export const mcpRegisterCommand = new Command("register")
         printNextSteps({
           ...auth,
           fqn,
-          hostType: await workspaceHostType(auth.host),
+          hostType: await workspaceHostType(auth.host, auth.workspaceId),
         });
       }
     } catch (err) {
