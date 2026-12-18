@@ -1274,6 +1274,53 @@ describe("MCP tools", () => {
     ).toThrow("not a function tool or toolkit entry");
   });
 
+  it("skips a hanging App scope lookup after the timeout", async () => {
+    vi.useFakeTimers();
+    try {
+      const warn = vi.spyOn(console, "warn");
+      const getApp = vi.fn(() => new Promise(() => {}));
+      createTestPluginContext(
+        {},
+        {
+          env: { DATABRICKS_APP_NAME: "test" },
+          responses: { "apps.getApp": getApp },
+        },
+      );
+      let settled = false;
+      const check = checkScopes([]).then(() => {
+        settled = true;
+      });
+      await vi.advanceTimersByTimeAsync(2_999);
+      expect(settled).toBe(false);
+      expect(warn).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(settled).toBe(true);
+      await check;
+      expect(getApp).toHaveBeenCalledOnce();
+      expect(warn).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("clears the scope lookup timer after a fast response", async () => {
+    vi.useFakeTimers();
+    try {
+      createTestPluginContext(
+        {},
+        {
+          env: { DATABRICKS_APP_NAME: "test" },
+          responses: { "apps.getApp": { effectiveUserApiScopes: [] } },
+        },
+      );
+      await checkScopes([]);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("warns for missing scopes and failed App lookup", async () => {
     const warn = vi.spyOn(console, "warn");
     const fake = createTestPluginContext(

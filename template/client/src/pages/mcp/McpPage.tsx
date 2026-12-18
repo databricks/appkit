@@ -8,6 +8,7 @@ import {
 } from '@databricks/appkit-ui/react';
 import { useEffect, useState } from 'react';
 import { z } from 'zod';
+import { readRpcResponse } from '../../../../shared/mcp-rpc';
 
 const ServedTool = z.object({
   name: z.string(),
@@ -44,10 +45,11 @@ const MCP_HEADERS = {
 // SSE event; only its `data: ` line carries the JSON-RPC response.
 type ServedToolList = z.output<typeof ServedTool>[];
 
-async function listTools(): Promise<ServedToolList> {
+async function listTools(signal: AbortSignal): Promise<ServedToolList> {
   const response = await fetch('/mcp', {
     method: 'POST',
     headers: MCP_HEADERS,
+    signal,
     body: JSON.stringify({
       jsonrpc: '2.0',
       id: 1,
@@ -55,13 +57,7 @@ async function listTools(): Promise<ServedToolList> {
       params: {},
     }),
   });
-  if (!response.ok) throw new Error(`/mcp responded ${response.status}`);
-  const raw = await response.text();
-  // The reply is plain JSON or an SSE stream whose events may open with
-  // comments (`: keepalive`); use its first `data: ` line if there is one.
-  const dataLine = raw.split('\n').find((line) => line.startsWith('data: '));
-  const data = dataLine ? dataLine.slice(6) : raw;
-  const body = ToolsListResponse.safeParse(JSON.parse(data));
+  const body = ToolsListResponse.safeParse(await readRpcResponse(response, 1));
   if (!body.success) throw new Error('Unexpected /mcp response');
   if (body.data.error) throw new Error(body.data.error.message);
   // A proxy or non-MCP JSON body (e.g. a 503 with {}) is not a tool list.
@@ -82,9 +78,17 @@ export function McpPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    listTools().then(setTools, (e: unknown) => {
-      setError(e instanceof Error ? e.message : String(e));
-    });
+    // Strict Mode runs this effect twice: abort the first request and drop its result.
+    const controller = new AbortController();
+    listTools(controller.signal).then(
+      (served) => {
+        if (!controller.signal.aborted) setTools(served);
+      },
+      (e: unknown) => {
+        if (!controller.signal.aborted) setError(e instanceof Error ? e.message : String(e));
+      },
+    );
+    return () => controller.abort();
   }, []);
 
   return (

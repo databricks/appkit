@@ -1,9 +1,11 @@
 {{if .plugins.mcp -}}
+import { ServiceContext } from '@databricks/appkit';
 import { mcp } from '@databricks/appkit/beta';
-import { createTestApp } from '@databricks/appkit/testing';
-import { describe, expect, test } from 'vitest';
+import { createMockWorkspaceClient, createTestApp, getMock } from '@databricks/appkit/testing';
+import { describe, expect, test, vi } from 'vitest';
 import { z } from 'zod';
 import { mcpConfig } from './mcp-server';
+import { readRpcResponse } from '../shared/mcp-rpc';
 
 const headers = {
   accept: 'application/json, text/event-stream',
@@ -34,12 +36,8 @@ async function rpc(
     headers,
     body: { jsonrpc: '2.0', id: 1, method, params },
   });
-  const raw = await response.text();
-  // The reply is plain JSON or an SSE stream whose events may open with
-  // comments (`: keepalive`); use its first `data: ` line if there is one.
-  const dataLine = raw.split('\n').find((line) => line.startsWith('data: '));
-  const data = dataLine ? dataLine.slice(6) : raw;
-  return RpcResponse.parse(JSON.parse(data));
+  if (!response.ok) throw new Error(`/mcp responded ${response.status}`);
+  return RpcResponse.parse(await readRpcResponse(response, 1));
 }
 
 const initialize = {
@@ -50,13 +48,24 @@ const initialize = {
 
 const Identity = z.object({ id: z.string(), userName: z.string() });
 
+const serviceUser = { id: 'test-service-user', userName: 'test-service-user' };
+const callerUser = { id: 'alice-id', userName: 'alice' };
+
 describe('mcp server', () => {
-  test('serves the template tools at /mcp', async () => {
+  test('serves the template tools at /mcp with distinct identities', async () => {
+    const appClient = createMockWorkspaceClient({ responses: { 'currentUser.me': serviceUser } });
+    const callerClient = createMockWorkspaceClient({ responses: { 'currentUser.me': callerUser } });
     const app = await createTestApp({
       plugins: [mcp(mcpConfig)],
       nodeEnv: 'production',
+      client: appClient,
     });
     try {
+      // The test harness normally reuses the App client for callers.
+      const callerFactory = vi.spyOn(ServiceContext, 'createCallerContext');
+      const originalFactory = callerFactory.getMockImplementation();
+      if (!originalFactory) throw new Error('Expected the test caller factory');
+      callerFactory.mockImplementation((...args) => ({ ...originalFactory(...args), client: callerClient }));
       const boot = await rpc(app, 'initialize', initialize);
       expect(boot.result?.serverInfo?.name).toBe(mcpConfig.name);
 
@@ -66,32 +75,35 @@ describe('mcp server', () => {
         'caller_identity',
       ]);
 
-      // The App tool serves the App service principal, with or without a caller.
+      // The App tool serves the App service principal, with or without
+      // caller credentials: it runs outside the caller's scope either way.
       for (const extra of [{}, { obo: true }]) {
         const call = await rpc(app, 'tools/call', { name: 'app_identity', arguments: {} }, extra);
-        expect(call.result?.isError).toBeUndefined();
+        expect(call.result?.isError).not.toBe(true);
         const identity = Identity.parse(JSON.parse(call.result?.content?.[0]?.text ?? '{}'));
-        expect(identity).toMatchObject({ id: 'test-service-user', userName: 'test-service-user' });
+        expect(identity).toEqual(serviceUser);
       }
 
-      // With a caller (obo), the user tool runs as the caller.
-      // One mock answers the App and the caller alike, so these assertions
-      // prove the identity rule — a user tool runs with a caller and is
-      // refused without one — but cannot tell which client ran the tool.
+      // With a caller (obo), the user tool runs with the caller's client.
       const withCaller = await rpc(
         app,
         'tools/call',
         { name: 'caller_identity', arguments: {} },
         { obo: true },
       );
-      expect(withCaller.result?.isError).toBeUndefined();
+      expect(withCaller.result?.isError).not.toBe(true);
       const caller = Identity.parse(JSON.parse(withCaller.result?.content?.[0]?.text ?? '{}'));
-      expect(caller).toMatchObject({ id: 'test-service-user', userName: 'test-service-user' });
+      expect(caller).toEqual(callerUser);
 
-      // Without one, the request is refused: no caller, no tool run.
+      // Without caller credentials the request is refused before the tool
+      // runs, so currentUser.me gains no extra calls.
+      const beforeApp = getMock(appClient, 'currentUser.me').mock.calls.length;
+      const beforeCaller = getMock(callerClient, 'currentUser.me').mock.calls.length;
       const withoutCaller = await rpc(app, 'tools/call', { name: 'caller_identity', arguments: {} });
       expect(withoutCaller.result?.isError).toBe(true);
       expect(withoutCaller.result?.content?.[0]?.text).toContain('requires a user token');
+      expect(getMock(appClient, 'currentUser.me')).toHaveBeenCalledTimes(beforeApp);
+      expect(getMock(callerClient, 'currentUser.me')).toHaveBeenCalledTimes(beforeCaller);
     } finally {
       await app.close();
     }

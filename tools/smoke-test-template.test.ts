@@ -2,10 +2,12 @@ import { execFileSync, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { afterEach, expect, test } from "vitest";
@@ -114,6 +116,82 @@ test(
     expect(mcpServer).toContain("app_identity");
     expect(mcpServer).toContain("caller_identity");
     expect(mcpServer).not.toContain("{{");
+  },
+);
+
+test(
+  "the rendered MCP server serves the template tools at /mcp",
+  { timeout: 60_000 },
+  async () => {
+    const app = scaffold("--all-plugins");
+    const { mcp } = await import("@databricks/appkit/beta");
+    const { createTestApp } = await import("@databricks/appkit/testing");
+    const { mcpConfig } = await import(`${app}/server/mcp-server.ts`);
+    const booted = await createTestApp({ plugins: [mcp(mcpConfig)] });
+    try {
+      const response = await booted.post("/mcp", {
+        headers: {
+          accept: "application/json, text/event-stream",
+          "mcp-protocol-version": "2025-03-26",
+        },
+        body: { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} },
+      });
+      const raw = await response.text();
+      const payload = JSON.parse(
+        raw.startsWith("event:")
+          ? (
+              raw.split("\n").find((line) => line.startsWith("data: ")) ?? ""
+            ).slice(6)
+          : raw,
+      );
+      expect(
+        payload.result.tools.map((tool: { name: string }) => tool.name),
+      ).toEqual(["app_identity", "caller_identity"]);
+    } finally {
+      await booted.close();
+    }
+  },
+);
+
+test.each([false, true])(
+  "server.ts matches the Go template engine (all plugins: %s)",
+  { timeout: 60_000 },
+  (allPlugins) => {
+    const dir = mkdtempSync(join(tmpdir(), "mcp-server-render-"));
+    try {
+      const program = join(dir, "render.go");
+      writeFileSync(
+        program,
+        `package main
+import ("encoding/json"; "os"; "text/template")
+type Plugin struct { Stability string \`json:"stability"\` }
+func main() {
+  manifest, err := os.ReadFile(os.Args[2]); if err != nil { panic(err) }
+  var data struct { Plugins map[string]Plugin \`json:"plugins"\` }
+  if err = json.Unmarshal(manifest, &data); err != nil { panic(err) }
+  if os.Args[3] == "false" { data.Plugins = map[string]Plugin{"server": data.Plugins["server"]} }
+  tmpl := template.Must(template.ParseFiles(os.Args[1]))
+  if err = tmpl.Execute(os.Stdout, map[string]any{"plugins": data.Plugins}); err != nil { panic(err) }
+}`,
+      );
+      const expected = execFileSync(
+        "go",
+        [
+          "run",
+          program,
+          join(root, "template/server/server.ts"),
+          join(root, "template/appkit.plugins.json"),
+          String(allPlugins),
+        ],
+        { encoding: "utf8" },
+      );
+      const app = allPlugins ? scaffold("--all-plugins") : scaffold();
+      expect(readFileSync(join(app, "server/server.ts"), "utf8")).toBe(
+        expected,
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   },
 );
 
