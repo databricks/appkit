@@ -498,26 +498,37 @@ export function createToolPlugins(
     // A cancelled calling tool starts no more calls, even on a provider that ignores its signal.
     signal.throwIfAborted();
     beforeCall?.();
-    return caller.run(() =>
-      toCallToolResult(
-        async () => {
-          if (parameters) {
-            const checked = await parameters["~standard"].validate(args);
-            if (checked.issues)
-              return toolInputError(
-                `Invalid arguments for ${localName}: ${checked.issues
-                  .map((issue) => {
-                    const path = (issue.path ?? [])
-                      .map((segment) =>
-                        typeof segment === "object" ? segment.key : segment,
-                      )
-                      .join(".");
-                    return `${path || "(root)"}: ${issue.message}`;
-                  })
-                  .join("; ")}`,
-              );
-          }
-          return runToolkitTool(
+    const options = {
+      name: `${owner}.${localName}`,
+      scopes: caller.runAs === "app" ? [] : pluginScopes(provider),
+      output: servedOutput(
+        entry.def.outputSchema as Record<string, unknown> | undefined,
+      ),
+      req,
+      logger: toolsLogger,
+    };
+    return caller.run(async () => {
+      if (parameters) {
+        const checked = await parameters["~standard"].validate(args);
+        if (checked.issues) {
+          const message = `Invalid arguments for ${localName}: ${checked.issues
+            .map((issue) => {
+              const path = (issue.path ?? [])
+                .map((segment) =>
+                  typeof segment === "object" ? segment.key : segment,
+                )
+                .join(".");
+              return `${path || "(root)"}: ${issue.message}`;
+            })
+            .join("; ")}`;
+          return toCallToolResult(async () => toolInputError(message), options);
+        }
+      }
+      // The calling tool may have been cancelled while the arguments were checked.
+      signal.throwIfAborted();
+      return toCallToolResult(
+        () =>
+          runToolkitTool(
             context,
             req,
             provider,
@@ -527,18 +538,9 @@ export function createToolPlugins(
             args,
             signal,
             timeoutMs,
-          );
-        },
-        {
-          name: `${owner}.${localName}`,
-          scopes: caller.runAs === "app" ? [] : pluginScopes(provider),
-          output: servedOutput(
-            entry.def.outputSchema as Record<string, unknown> | undefined,
           ),
-          req,
-          logger: toolsLogger,
-        },
-      ),
-    );
+        options,
+      );
+    });
   }
 }

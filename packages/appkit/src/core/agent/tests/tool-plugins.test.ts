@@ -520,6 +520,21 @@ describe("ctx.plugins edge cases", () => {
     expect(budgetUsed).toBe(0);
   });
 
+  test("a calling tool cancelled while the arguments are checked starts no call", async () => {
+    looseCalls.length = 0;
+    const controller = new AbortController();
+    const loose = createToolPlugins(
+      setup(),
+      createMockRequest({ obo: true }),
+      controller.signal,
+      app,
+    ).loose;
+    const pending = loose.get({ id: "1" });
+    controller.abort(new Error("cancelled mid-validation"));
+    await expect(pending).rejects.toThrow("cancelled mid-validation");
+    expect(looseCalls).toEqual([]);
+  });
+
   test("a tool with an unusable input schema fails alone, when called", async () => {
     const mixed = plugins().mixed;
     expect((await mixed.good({})).content[0].text).toBe("ok");
