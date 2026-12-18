@@ -9,6 +9,7 @@ import { createRequestScope } from "../../context/request-scope";
 import { consumeAdapterStream } from "../../core/agent/consume-adapter-stream";
 import { normalizeToolResult } from "../../core/agent/normalize-result";
 import { getRequiredScopes } from "../../core/agent/scope-error";
+import { createToolPlugins } from "../../core/agent/tool-plugins";
 import type {
   BaseSystemPromptOption,
   RegisteredAgent,
@@ -84,6 +85,21 @@ export interface ToolDispatchDeps {
   baseSystemPrompt: BaseSystemPromptOption | undefined;
 }
 
+/** Count one tool call against the run's budget, aborting the run once it is spent. */
+function consumeToolCall(runState: RunState): void {
+  if (runState.toolCallsUsed.count >= runState.limits.maxToolCalls) {
+    runState.abortController.abort(
+      new Error(
+        `Tool-call budget exhausted (limit ${runState.limits.maxToolCalls}).`,
+      ),
+    );
+    throw new Error(
+      `Tool-call budget exhausted (limit ${runState.limits.maxToolCalls}). Raise agents({ limits: { maxToolCalls } }) or review the agent's tool-selection logic.`,
+    );
+  }
+  runState.toolCallsUsed.count++;
+}
+
 /**
  * Dispatch a single tool call from either the top-level adapter or a
  * sub-agent. Centralising this in one function is what makes the budget
@@ -103,17 +119,7 @@ export async function dispatchToolCall(
   args: unknown,
   depth: number,
 ): Promise<unknown> {
-  if (runState.toolCallsUsed.count >= runState.limits.maxToolCalls) {
-    runState.abortController.abort(
-      new Error(
-        `Tool-call budget exhausted (limit ${runState.limits.maxToolCalls}).`,
-      ),
-    );
-    throw new Error(
-      `Tool-call budget exhausted (limit ${runState.limits.maxToolCalls}). Raise agents({ limits: { maxToolCalls } }) or review the agent's tool-selection logic.`,
-    );
-  }
-  runState.toolCallsUsed.count++;
+  consumeToolCall(runState);
 
   const entry = toolIndex.get(name);
   if (!entry) throw new Error(`Unknown tool: ${name}`);
@@ -241,7 +247,23 @@ async function runToolEntry(
           `Function tool '${name}' received non-object arguments (got ${args === null ? "null" : Array.isArray(args) ? "array" : typeof args}); expected a JSON object.`,
         );
       }
-      return entry.functionTool.execute(args as Record<string, unknown>);
+      const context = deps.context;
+      return entry.functionTool.execute(args as Record<string, unknown>, {
+        plugins: context
+          ? (caller) =>
+              createToolPlugins(
+                context,
+                runState.req,
+                runState.signal,
+                caller,
+                {
+                  timeoutMs: runState.limits.toolCallTimeoutMs,
+                  // A function tool's plugin calls count against the run's tool-call budget too.
+                  beforeCall: () => consumeToolCall(runState),
+                },
+              )
+          : undefined,
+      });
     }
     case "mcp": {
       const mcpClient = deps.getMcpClient();

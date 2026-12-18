@@ -8,6 +8,7 @@ import { createRequestScope } from "../../../context/request-scope";
 import { scopeApi } from "../../../context/scoped-api";
 import { ServiceContext } from "../../../context/service-context";
 import { createApp } from "../../../core";
+import { servedOutput } from "../../../core/agent/tool-plugins";
 import { AuthenticationError } from "../../../errors";
 import { ResourceType } from "../../../registry";
 import { useTestCache, withEnv } from "../../../testing";
@@ -18,6 +19,7 @@ import {
 } from "../defaults";
 import { FilesPlugin, files } from "../plugin";
 import { PolicyDeniedError, policy, type FilePolicyUser } from "../policy";
+import type { DirectoryEntry, FileMetadata } from "../types";
 
 const { mockClient, MockApiError } = await vi.hoisted(async () => {
   const mockFilesApi = {
@@ -63,6 +65,20 @@ vi.mock("../../../context", async (importOriginal) => {
     getCurrentPrincipalId: vi.fn(() => "test-service-principal"),
   };
 });
+
+async function acceptsOutput(
+  def: { outputSchema?: unknown } | undefined,
+  value: unknown,
+): Promise<{ wrapped: boolean; issues: unknown }> {
+  const output = servedOutput(
+    def?.outputSchema as Record<string, unknown> | undefined,
+  );
+  if (!output) throw new Error("the tool has no output schema");
+  const checked = await output.schema["~standard"].validate(
+    output.wrapped ? { result: value } : value,
+  );
+  return { wrapped: output.wrapped, issues: checked.issues };
+}
 
 const VOLUMES_CONFIG = {
   volumes: {
@@ -197,6 +213,33 @@ describe("FilesPlugin", () => {
   });
 
   describe("getAgentTools / executeAgentTool", () => {
+    test("list, exists and metadata publish output schemas that accept their results", async () => {
+      const tools = new FilesPlugin(VOLUMES_CONFIG).getAgentTools();
+      const def = (name: string) => tools.find((tool) => tool.name === name);
+      const entries: DirectoryEntry[] = [
+        { name: "a.txt", path: "/Volumes/c/s/v/a.txt", file_size: 3 },
+        { name: "dir", is_directory: true, last_modified: 1 },
+      ];
+      const metadata: FileMetadata = {
+        contentLength: 3,
+        contentType: "text/plain",
+        lastModified: undefined,
+      };
+      expect(await acceptsOutput(def("uploads.list"), entries)).toEqual({
+        wrapped: true,
+        issues: undefined,
+      });
+      expect(await acceptsOutput(def("uploads.exists"), false)).toEqual({
+        wrapped: true,
+        issues: undefined,
+      });
+      expect(await acceptsOutput(def("uploads.metadata"), metadata)).toEqual({
+        wrapped: false,
+        issues: undefined,
+      });
+      expect(def("uploads.read")?.outputSchema).toBeUndefined();
+    });
+
     test("produces independent tool entries per volume", () => {
       const plugin = new FilesPlugin(VOLUMES_CONFIG);
       const tools = plugin.getAgentTools();

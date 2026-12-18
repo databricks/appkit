@@ -1,7 +1,7 @@
-import type { Plugins, PluginToolkitProvider } from "./types";
+import type { Plugins } from "./types";
 
 /**
- * Wrap a plain `Record<string, PluginToolkitProvider>` so that accessing an
+ * Wrap a plugin map so that accessing an
  * unknown plugin name throws with a named, actionable error instead of the
  * default `TypeError: Cannot read properties of undefined (reading 'toolkit')`
  * that surfaces from chained access on a missing key.
@@ -22,11 +22,11 @@ import type { Plugins, PluginToolkitProvider } from "./types";
  *   agent tools (no `.toolkit()`), so a miss on one of these reports "registered
  *   but not a ToolProvider" instead of the misleading "not registered".
  */
-export function createPluginsProxy(
-  entries: Record<string, PluginToolkitProvider>,
+export function createPluginsProxy<T extends object = Plugins>(
+  entries: Record<string, unknown>,
   contextLabel: string,
   nonProviderNames?: ReadonlySet<string>,
-): Plugins {
+): T {
   return new Proxy(entries, {
     get(target, prop, receiver) {
       // Symbols and well-known string accessors (e.g. `Symbol.toPrimitive`,
@@ -74,5 +74,5 @@ export function createPluginsProxy(
     getOwnPropertyDescriptor(target, prop) {
       return Reflect.getOwnPropertyDescriptor(target, prop);
     },
-  }) as Plugins;
+  }) as T;
 }

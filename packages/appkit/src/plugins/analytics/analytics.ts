@@ -31,6 +31,7 @@ import {
   type ToolRegistry,
   toolsFromRegistry,
 } from "../../core/agent/tools/define-tool";
+import { toOutputJSONSchema } from "../../core/agent/tools/json-schema";
 import { assertReadOnlySql } from "../../core/agent/tools/sql-policy";
 import {
   AppKitError,
@@ -1198,13 +1199,8 @@ export class AnalyticsPlugin extends Plugin implements ToolProvider {
     query: defineTool({
       description:
         "Execute a read-only SQL query against the Databricks SQL warehouse. Only SELECT, WITH, SHOW, EXPLAIN, and DESCRIBE statements are accepted; writes are rejected. Returns the query results as JSON.",
-      schema: z.object({
-        query: z
-          .string()
-          .describe(
-            "The SQL query to execute. Must be a SELECT, WITH, SHOW, EXPLAIN, or DESCRIBE statement.",
-          ),
-      }),
+      schema: analyticsQueryToolSchema,
+      outputSchema: toOutputJSONSchema(analyticsQueryToolOutput),
       annotations: {
         effect: "read",
         requiresUserContext: true,
@@ -1259,6 +1255,22 @@ export class AnalyticsPlugin extends Plugin implements ToolProvider {
     };
   }
 }
+
+/** Arguments of the analytics `query` tool. */
+export const analyticsQueryToolSchema = z.object({
+  query: z
+    .string()
+    .describe(
+      "The SQL query to execute. Must be a SELECT, WITH, SHOW, EXPLAIN, or DESCRIBE statement.",
+    ),
+});
+
+// What `query()` returns: the statement result, its rows as `data`.
+const analyticsQueryToolOutput = z.looseObject({
+  data: z.array(z.record(z.string(), z.unknown())).optional(),
+  columnNames: z.array(z.string()).optional(),
+  columnTypes: z.array(z.unknown()).optional(),
+});
 
 /**
  * Write one chunk to the response honoring backpressure: if the socket

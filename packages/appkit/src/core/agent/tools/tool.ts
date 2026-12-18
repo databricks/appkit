@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
 import type { ToolAnnotations } from "shared";
 import type { z } from "zod";
 
@@ -6,7 +8,10 @@ import {
   inDevNoTokenFallback,
 } from "../../../context/execution-context";
 import { ServiceContext } from "../../../context/service-context";
+import { requiresApproval } from "../../../plugins/agents/approval";
 import type { WorkspaceClient } from "../../../workspace-client";
+import { createPluginsProxy } from "../plugins-map";
+import { isReadOnly, type ToolPlugins } from "../tool-plugins";
 import type { FunctionTool } from "./function-tool";
 import { toToolJSONSchema } from "./json-schema";
 import { toolInputError } from "./tool-input-error";
@@ -19,6 +24,17 @@ export interface ToolContext {
    * on-behalf-of-user agent), otherwise the App's service principal.
    */
   readonly client: WorkspaceClient;
+  /**
+   * Every registered plugin's toolkit tools, keyed by their exact local names:
+   * `ctx.plugins.files["uploads.read"]({ path })`. A call returns the
+   * `CallToolResult` an MCP client gets from `tools/call`, runs as the identity
+   * `client` belongs to (a plugin that picks its own identity keeps it:
+   * analytics runs a `.sql` named query as the App), and reports bad arguments
+   * and failures as `isError`.
+   * It throws for an unknown plugin or tool, and for a write tool called from a
+   * tool that isn't itself `effect: "write"`.
+   */
+  readonly plugins: ToolPlugins;
 }
 
 /** Result type of a tool: the inferred `output` schema, or `unknown` without one. */
@@ -99,7 +115,7 @@ export interface ToolConfig<
    * `JSON.stringify`'d; `undefined` becomes `""`). Return whatever shape
    * is most natural for your tool — typically an object — and let the
    * runtime handle the wire format. Use `ctx.client` for Databricks calls as
-   * the identity the tool runs as.
+   * the identity the tool runs as, and `ctx.plugins` for other plugins' tools.
    */
   execute: (
     args: z.infer<S>,
@@ -145,7 +161,7 @@ export function tool<
     ...(config.visibility !== undefined
       ? { visibility: config.visibility }
       : {}),
-    execute: async (args: Record<string, unknown>) => {
+    execute: async (args: Record<string, unknown>, host) => {
       const parsed = config.schema.safeParse(args);
       if (!parsed.success) {
         return toolInputError(formatZodError(parsed.error, labelForErrors));
@@ -154,16 +170,37 @@ export function tool<
       // request fires) can't pick up that request's identity. The service client
       // stays lazy, so a tool that never reads `client` runs outside AppKit.
       const caller = getCallerContext();
+      const restore = AsyncLocalStorage.snapshot();
       // Only createRequestScope's development fallback for a tokenless request runs a user tool as the App.
       const asApp =
         !caller && config.runAs === "user" && !inDevNoTokenFallback();
+      const requireCaller = () => {
+        if (asApp)
+          throw new Error(
+            `Tool "${labelForErrors}" declares runAs: "user", but no caller is in scope; it won't run as the App.`,
+          );
+      };
+      let plugins: ToolPlugins | undefined;
       return config.execute(parsed.data as z.infer<S>, {
         get client() {
-          if (asApp)
-            throw new Error(
-              `Tool "${labelForErrors}" declares runAs: "user", but no caller is in scope; it won't run as the App.`,
-            );
+          requireCaller();
           return (caller ?? ServiceContext.get()).client;
+        },
+        get plugins() {
+          requireCaller();
+          plugins ??=
+            host?.plugins?.({
+              label: labelForErrors,
+              writes: requiresApproval(config.annotations),
+              readOnly: isReadOnly(config.annotations),
+              runAs: caller ? "user" : "app",
+              run: restore,
+            }) ??
+            createPluginsProxy<ToolPlugins>(
+              {},
+              `Tool "${labelForErrors}": ctx.plugins`,
+            );
+          return plugins;
         },
       });
     },
