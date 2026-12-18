@@ -52,6 +52,12 @@ After running this, you will need to write the DATABRICKS_HOST in the .env file 
 Documentation to obtain the dev token [here](https://docs.databricks.com/aws/en/dev-tools/auth/pat#databricks-personal-access-tokens-for-workspace-users)
 
 
+## Clickstream relay tests
+
+Install Python 3.10+ as `python3` to run the Python guide examples in Vitest and Playwright.
+They use only the standard library. CI requires Python. Without it, local runs skip the Python cases
+with a notice and still test the Node handler. AppKit itself does not require Python.
+
 ## Starting the project
 
 The following command will compile all the packages and app in watch mode.
