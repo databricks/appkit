@@ -8,6 +8,12 @@ Copy **one** handler below. AppKit does not register this route. Mount `POST /_a
 
 Both examples read `OTEL_EXPORTER_OTLP_ENDPOINT` on the server only. They support a loopback HTTP receiver such as `http://localhost:4314` with an optional `/v1/logs` suffix. A Unix socket or gRPC receiver needs a different exporter. Never send a workspace token or collector address to the browser.
 
+### Which records the relays accept
+
+These handlers accept a subset of the [App Analytics v1 schema](https://docs.databricks.com/aws/en/dev-tools/databricks-apps/app-analytics-queries). Send a batch in `resourceLogs[0].scopeLogs[0].logRecords`, not a bare record. Although v1 makes the session optional, the Analytics reader tested with these examples requires `databricks.app.analytics.session.id` on every record. Reuse an opaque ID for the originating session. If you copy a payload from the reference, add that attribute before sending it.
+
+The relays reject the entire batch with `400` if an action name is invalid or a Web Vital's unit or rating disagrees with its metric and cumulative value. They preserve the optional `web_vital.navigation_type` only on Web Vitals, using the six v1 values. Producers still own path and property sanitization. Check app attribution in your telemetry table, especially if several apps share it: these examples do not copy client resource metadata or set `service.name`.
+
 ### Express 4 on Node.js 22
 
 ```js title="relay.mjs"
@@ -15,6 +21,16 @@ import { request } from "node:http";
 
 const prefix = "databricks.app.analytics.";
 const limit = 65536;
+const thresholds = new Map([
+  ["lcp", [2500, 4000]], ["inp", [200, 500]], ["cls", [0.1, 0.25]],
+  ["fcp", [1800, 3000]], ["ttfb", [800, 1800]],
+]);
+const navigationTypes = ["navigate", "reload", "back_forward", "back_forward_cache", "prerender", "restore"];
+const reserved = /(^|[._])(analytics|identity|session|telemetry|url|user|users|email|password|passwd|secret|token|authorization|cookie|username|ip|credential|api_key|private_key|html|dom|selector|selectors|stack|stacktrace|text|input|referrer)([._]|$)/;
+
+function validName(name) {
+  return name.length <= 128 && /^[a-z][a-z0-9]*([._][a-z0-9]+)*$/.test(name) && !reserved.test(name);
+}
 
 function clean({ timeUnixNano, eventName, attributes }) {
   if (typeof timeUnixNano !== "string" || !/^[1-9]\d{0,19}$/.test(timeUnixNano) || !Array.isArray(attributes)) throw Error();
@@ -38,16 +54,20 @@ function clean({ timeUnixNano, eventName, attributes }) {
   if (fields.has("page.path")) take("page.path");
   const type = take("event.type");
   if (type === "web_vital") {
-    if (!["lcp", "inp", "cls", "fcp", "ttfb"].includes(eventName)) throw Error();
-    take("web_vital.value", "doubleValue");
+    if (!thresholds.has(eventName)) throw Error();
+    const [good, poor] = thresholds.get(eventName);
+    const value = take("web_vital.value", "doubleValue");
     take("web_vital.delta", "doubleValue");
     take("web_vital.sample_id");
     if (take("web_vital.unit") !== (eventName === "cls" ? "score" : "ms")) throw Error();
-    if (!["good", "needs_improvement", "poor"].includes(take("web_vital.rating"))) throw Error();
+    const rating = value <= good ? "good" : value > poor ? "poor" : "needs_improvement";
+    if (take("web_vital.rating") !== rating) throw Error();
+    if (fields.has("web_vital.navigation_type") && !navigationTypes.includes(take("web_vital.navigation_type"))) throw Error();
   } else if (type === "action") {
+    if (!validName(eventName) || /\d{1,3}(\.\d{1,3}){3}|[a-z0-9_]{20,}\.[a-z0-9_]{20,}/.test(eventName)) throw Error();
     if (fields.size > 50) throw Error();
     for (const [key, v] of fields) {
-      if (!/^properties\.[a-z][a-z0-9]*([._][a-z0-9]+)*$/.test(key)) throw Error();
+      if (!key.startsWith("properties.") || !validName(key.slice("properties.".length))) throw Error();
       if (!(typeof v.stringValue === "string" || typeof v.boolValue === "boolean" || Number.isFinite(v.doubleValue) ||
         (typeof v.intValue === "string" && /^-?\d+$/.test(v.intValue) && Number.isSafeInteger(Number(v.intValue))))) throw Error();
     }
@@ -148,6 +168,19 @@ from urllib.parse import urlsplit
 
 PREFIX = "databricks.app.analytics."
 LIMIT = 65536
+THRESHOLDS = {"lcp": (2500, 4000), "inp": (200, 500), "cls": (0.1, 0.25),
+              "fcp": (1800, 3000), "ttfb": (800, 1800)}
+NAVIGATION_TYPES = ("navigate", "reload", "back_forward", "back_forward_cache", "prerender", "restore")
+RESERVED = re.compile(
+    r"(^|[._])(analytics|identity|session|telemetry|url|user|users|email|password|passwd|secret|token|"
+    r"authorization|cookie|username|ip|credential|api_key|private_key|html|dom|selector|selectors|stack|"
+    r"stacktrace|text|input|referrer)([._]|$)"
+)
+
+
+def valid_name(name):
+    return (len(name) <= 128 and re.fullmatch(r"[a-z][a-z0-9]*([._][a-z0-9]+)*", name)
+            and not RESERVED.search(name))
 
 
 def number(value):
@@ -184,22 +217,26 @@ def clean(record):
         take("page.path")
     kind = take("event.type")
     if kind == "web_vital":
-        if name not in ("lcp", "inp", "cls", "fcp", "ttfb"):
+        good, poor = THRESHOLDS[name]
+        value = fields.pop("web_vital.value")["doubleValue"]
+        delta = fields.pop("web_vital.delta")["doubleValue"]
+        if not number(value) or value < 0 or not number(delta) or delta < 0:
             raise ValueError
-        for key in ("web_vital.value", "web_vital.delta"):
-            value = fields.pop(key)["doubleValue"]
-            if not number(value) or value < 0:
-                raise ValueError
         take("web_vital.sample_id")
         if take("web_vital.unit") != ("score" if name == "cls" else "ms"):
             raise ValueError
-        if take("web_vital.rating") not in ("good", "needs_improvement", "poor"):
+        rating = "good" if value <= good else "poor" if value > poor else "needs_improvement"
+        if take("web_vital.rating") != rating:
+            raise ValueError
+        if "web_vital.navigation_type" in fields and take("web_vital.navigation_type") not in NAVIGATION_TYPES:
             raise ValueError
     elif kind == "action":
+        if not valid_name(name) or re.search(r"\d{1,3}(\.\d{1,3}){3}|[a-z0-9_]{20,}\.[a-z0-9_]{20,}", name):
+            raise ValueError
         if len(fields) > 50:
             raise ValueError
         for key, value in fields.items():
-            if not re.fullmatch(r"properties\.[a-z][a-z0-9]*([._][a-z0-9]+)*", key):
+            if not key.startswith("properties.") or not valid_name(key.removeprefix("properties.")):
                 raise ValueError
             if not (isinstance(value.get("stringValue"), str) or isinstance(value.get("boolValue"), bool)
                     or number(value.get("doubleValue")) or (re.fullmatch(r"-?[0-9]+", value.get("intValue", ""))

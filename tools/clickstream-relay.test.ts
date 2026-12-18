@@ -146,6 +146,100 @@ function suite(host: Host, path: string) {
         connection: "close",
       });
     });
+    it.each([
+      "Report Exported",
+      "report..exported",
+      "a".repeat(129),
+      "report.user_count",
+      "api_key",
+      "v1.2.3.4",
+      "a".repeat(20) + "." + "b".repeat(20),
+    ])("rejects invalid action name %s before forwarding", async (name) => {
+      expect(
+        await post(JSON.stringify(envelope(page, record("action", name)))),
+      ).toBe(400);
+      expect(receiver.requests).toEqual([]);
+    });
+    it("accepts valid names at the length limit and across reserved-term boundaries", async () => {
+      const body = envelope(
+        record("action", "a".repeat(128)),
+        record("action", "keyboard.api_keys"),
+      );
+      expect(await post(JSON.stringify(body))).toBe(204);
+      expect(JSON.parse(receiver.requests[0].body)).toEqual(body);
+    });
+    it.each([
+      ["lcp", 2500, 4000],
+      ["inp", 200, 500],
+      ["cls", 0.1, 0.25],
+      ["fcp", 1800, 3000],
+      ["ttfb", 800, 1800],
+    ] as const)(
+      "checks %s ratings against cumulative value, not delta",
+      async (name, good, poor) => {
+        const measurement = (value: number, rating: string) =>
+          record(
+            "web_vital",
+            name,
+            attribute("web_vital.value", { doubleValue: value }),
+            attribute("web_vital.delta", { doubleValue: 0 }),
+            attribute("web_vital.sample_id", { stringValue: "sample-1" }),
+            attribute("web_vital.unit", {
+              stringValue: name === "cls" ? "score" : "ms",
+            }),
+            attribute("web_vital.rating", { stringValue: rating }),
+          );
+        for (const [value, rating, wrong] of [
+          [good, "good", "needs_improvement"],
+          [poor, "needs_improvement", "poor"],
+          [poor + 1, "poor", "good"],
+        ] as const) {
+          expect(
+            await post(JSON.stringify(envelope(measurement(value, rating)))),
+          ).toBe(204);
+          expect(
+            await post(JSON.stringify(envelope(measurement(value, wrong)))),
+          ).toBe(400);
+        }
+        expect(receiver.requests).toHaveLength(3);
+      },
+    );
+    it("preserves optional v1 navigation types only on vitals", async () => {
+      const navigation = (value: string) =>
+        attribute("web_vital.navigation_type", { stringValue: value });
+      for (const type of [
+        "navigate",
+        "reload",
+        "back_forward",
+        "back_forward_cache",
+        "prerender",
+        "restore",
+      ]) {
+        const body = envelope({
+          ...vital,
+          attributes: [...vital.attributes, navigation(type)],
+        });
+        expect(await post(JSON.stringify(body))).toBe(204);
+        expect(JSON.parse(receiver.requests.at(-1)?.body ?? "")).toEqual(body);
+      }
+      for (const [row, type] of [
+        [vital, "back-forward"],
+        [action, "navigate"],
+        [page, "reload"],
+      ] as const) {
+        expect(
+          await post(
+            JSON.stringify(
+              envelope({
+                ...row,
+                attributes: [...row.attributes, navigation(type)],
+              }),
+            ),
+          ),
+        ).toBe(400);
+      }
+      expect(receiver.requests).toHaveLength(6);
+    });
     it("rejects unauthenticated requests and unsupported media", async () => {
       expect(await post(valid, "application/json", false)).toBe(401);
       expect(await post(valid, "text/plain")).toBe(415);
@@ -170,6 +264,8 @@ function suite(host: Host, path: string) {
       [400, valid.replace('"intValue":"1"', '"intValue":"2"')],
       [400, valid.replace(prefix + "properties.rows", "identity")],
       [400, valid.replace("properties.rows", "user.id")],
+      [400, valid.replace("properties.rows", "properties.user_count")],
+      [400, valid.replace("properties.rows", "properties." + "x".repeat(129))],
       [
         400,
         valid.replace(
