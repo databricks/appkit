@@ -363,15 +363,18 @@ export async function toCallToolResult(
  * Build `ctx.plugins` for one call of a tool: every registered plugin's toolkit
  * tools (`toolkit()`, else `getAgentTools()`, plus named queries), each
  * returning what `tools/call` returns for it, run as the calling tool.
- * `timeoutMs` bounds each call, as the host bounds its own tool calls.
+ * `timeoutMs` bounds each call and `beforeCall` runs before each one (the
+ * agents plugin counts it against the run's tool-call budget), as the host
+ * treats its own tool calls.
  */
 export function createToolPlugins(
   context: PluginContext,
   req: Request,
   signal: AbortSignal,
   caller: ToolPluginsCaller,
-  timeoutMs = 300_000,
+  options: { timeoutMs?: number; beforeCall?: () => void } = {},
 ): ToolPlugins {
+  const { timeoutMs = 300_000, beforeCall } = options;
   const label = `Tool "${caller.label}": ctx.plugins`;
   const plugins: Record<string, unknown> = Object.create(null);
   for (const { name, provider } of context.getToolProviders()) {
@@ -460,6 +463,7 @@ export function createToolPlugins(
       throw new Error(
         `Tool "${caller.label}" is read-only, so it can't call ctx.plugins.${pluginName}["${localName}"], which isn't marked effect: "read". Mark "${caller.label}" effect: "write" to call it.`,
       );
+    beforeCall?.();
     return caller.run(() =>
       toCallToolResult(
         async () => {

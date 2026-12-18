@@ -28,7 +28,9 @@ export interface ToolContext {
    * Every registered plugin's toolkit tools, keyed by their exact local names:
    * `ctx.plugins.files["uploads.read"]({ path })`. A call returns the
    * `CallToolResult` an MCP client gets from `tools/call`, runs as the identity
-   * `client` belongs to, and reports bad arguments and failures as `isError`.
+   * `client` belongs to (a plugin that picks its own identity keeps it:
+   * analytics runs a `.sql` named query as the App), and reports bad arguments
+   * and failures as `isError`.
    * It throws for an unknown plugin or tool, and for a write tool called from a
    * tool that isn't itself `effect: "write"`.
    */

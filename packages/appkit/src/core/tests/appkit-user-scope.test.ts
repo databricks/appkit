@@ -633,6 +633,59 @@ describe("agents on-behalf-of-user mode", () => {
     },
   );
 
+  test("a function tool's ctx.plugins calls count against the agent's tool-call budget", async () => {
+    const executeAgentTool = vi.spyOn(
+      IdentityPlugin.prototype,
+      "executeAgentTool",
+    );
+    try {
+      const greedy = tool({
+        description: "Calls the identity plugin's tool three times",
+        schema: z.object({}),
+        execute: async (_args, ctx) => {
+          const outcomes: string[] = [];
+          for (let i = 0; i < 3; i++) {
+            try {
+              await ctx.plugins.identity.read({});
+              outcomes.push("ran");
+            } catch (error) {
+              outcomes.push((error as Error).message.split(" (")[0]);
+            }
+          }
+          return outcomes.join(",");
+        },
+      });
+      const model: AgentAdapter = {
+        async *run(_input, ctx) {
+          yield {
+            type: "message_delta",
+            content: (await ctx.executeTool("greedy", {})) as string,
+          };
+          yield { type: "status", status: "complete" };
+        },
+      };
+      await using app = await createTestApp({
+        plugins: [
+          identity(),
+          agents({
+            limits: { maxToolCalls: 2 },
+            agents: {
+              probe: { instructions: "Call", model, tools: { greedy } },
+            },
+          }),
+        ],
+      });
+      await app.post("/api/agents/chat", {
+        body: { message: "hello" },
+        obo: { userId: "alice" },
+      });
+      // The outer call takes one of the two calls; only one nested call fits.
+      expect(executeAgentTool).toHaveBeenCalledTimes(1);
+    } finally {
+      executeAgentTool.mockRestore();
+    }
+  });
+
   test("a function tool's ctx.plugins calls keep the agent's tool timeout", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const executeAgentTool = vi

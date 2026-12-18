@@ -200,13 +200,17 @@ const app: ToolPluginsCaller = {
   run: (fn) => fn(),
 };
 
-function plugins(caller: ToolPluginsCaller = app, timeoutMs?: number) {
+function plugins(
+  caller: ToolPluginsCaller = app,
+  timeoutMs?: number,
+  beforeCall?: () => void,
+) {
   return createToolPlugins(
     setup(),
     createMockRequest({ obo: true }),
     new AbortController().signal,
     caller,
-    timeoutMs,
+    { timeoutMs, beforeCall },
   );
 }
 
@@ -365,6 +369,17 @@ describe("ctx.plugins edge cases", () => {
     expect(
       (await readOnly.demo["items.read"]({ id: "1" })).content[0].text,
     ).toBe("item 1");
+  });
+
+  test("the host's beforeCall runs before each call, and a throwing one stops it", async () => {
+    looseCalls.length = 0;
+    let budget = 1;
+    const loose = plugins(app, undefined, () => {
+      if (budget-- <= 0) throw new Error("budget spent");
+    }).loose;
+    expect((await loose.get({ id: "1" })).isError).toBeUndefined();
+    expect(() => loose.get({ id: "2" })).toThrow("budget spent");
+    expect(looseCalls).toEqual([{ name: "get", args: { id: "1" } }]);
   });
 
   test("a tool flagged only readOnly: false counts as a write", () => {
