@@ -235,23 +235,9 @@ export const mcpRegisterCommand = new Command("register")
         return undefined;
       });
       if (auth) {
-        const workspaceId =
-          auth.workspaceId ??
-          (await databricksApi(
-            "get",
-            "/api/2.1/unity-catalog/current-metastore-assignment",
-            { profile },
-          ).then(
-            (a) =>
-              a?.workspace_id != null ? String(a.workspace_id) : undefined,
-            () => undefined,
-          ));
         printNextSteps({
+          ...auth,
           fqn,
-          host: auth.host,
-          // Checked like any other: environment variables can point even a named profile elsewhere.
-          profile: auth.profile,
-          workspaceId,
           hostType: await workspaceHostType(auth.host),
         });
       }

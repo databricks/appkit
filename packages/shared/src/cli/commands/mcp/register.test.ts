@@ -217,7 +217,7 @@ describe("appkit mcp", () => {
       "https://ws.example.com",
     ]);
     expect(log).toHaveBeenCalledWith(
-      "     This run used no Databricks CLI profile. Create one with `databricks auth login --host https://ws.example.com`",
+      "     Found no Databricks CLI profile for this workspace. Create one with `databricks auth login --host https://ws.example.com`",
     );
   });
 
@@ -314,6 +314,34 @@ describe("appkit mcp", () => {
     log.mockClear();
     await run("register", FQN, "--app", "my-app");
     expect(desktopEntry().args.slice(-2)).toEqual(["--profile", "dev"]);
+
+    // The workspace id can come from the metastore assignment instead of `auth describe`; the
+    // profile is checked against that final id, and dropped when no id can prove it.
+    const noId =
+      '{"details":{"host":"https://ws.example.com","configuration":{"profile":{"value":"dev"}}}}';
+    for (const [metastore, kept] of [
+      [ok('{"workspace_id":123}'), false],
+      [ok('{"workspace_id":999}'), true],
+      [{ err: "Error: no metastore assignment" }, false],
+    ] as const) {
+      respond = (args) =>
+        args[1] === "profiles"
+          ? ok(
+              listed({
+                name: "dev",
+                host: "https://ws.example.com",
+                workspace_id: "999",
+              }),
+            )
+          : args[1] === "describe"
+            ? ok(noId)
+            : args[2] === "/api/2.1/unity-catalog/current-metastore-assignment"
+              ? metastore
+              : base(args);
+      log.mockClear();
+      await run("register", FQN, "--app", "my-app");
+      expect(desktopEntry().args.includes("--profile")).toBe(kept);
+    }
 
     // An explicit --profile that holds this host is kept, and no hint is printed.
     respond = base;

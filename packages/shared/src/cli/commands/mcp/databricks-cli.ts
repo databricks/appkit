@@ -81,7 +81,18 @@ function hostKey(url: unknown): string | undefined {
   }
 }
 
-/** Resolved CLI auth, with the workspace host stripped of trailing slashes. */
+/** A workspace id as the CLI or an API gives it (a string or a number); undefined if absent. */
+function idString(v: unknown): string | undefined {
+  return typeof v === "number" || (typeof v === "string" && v)
+    ? String(v)
+    : undefined;
+}
+
+/**
+ * Everything about the CLI's resolved auth that the next steps print, settled in one place so no
+ * fact can contradict another: the host (without trailing slashes), the workspace id (from
+ * `auth describe`, else the metastore assignment), then a profile checked against both.
+ */
 export async function workspaceAuth(profile?: string): Promise<{
   host: string;
   profile?: string;
@@ -95,11 +106,21 @@ export async function workspaceAuth(profile?: string): Promise<{
       "Could not determine the workspace host from `databricks auth describe`.",
     );
   }
+  const workspaceId =
+    idString(details.configuration?.workspace_id?.value) ??
+    (await databricksApi(
+      "get",
+      "/api/2.1/unity-catalog/current-metastore-assignment",
+      { profile },
+    ).then(
+      (a) => idString(a?.workspace_id),
+      () => undefined,
+    ));
   const reported = details.configuration?.profile?.value;
   // The CLI reports a profile even for environment-only credentials ("default", held by no config
   // file), and environment variables can point a real profile at another host. Another client gets
   // only the config file, so the profile counts only when `databricks auth profiles` lists it for
-  // this host and, if the profile names one, this workspace.
+  // this host and, when the profile names a workspace, for this workspace, which must be known.
   const listed =
     typeof reported === "string" && reported
       ? await cliOutput(
@@ -109,17 +130,10 @@ export async function workspaceAuth(profile?: string): Promise<{
           .then((o) => JSON.parse(o)?.profiles)
           .catch(() => undefined)
       : undefined;
-  const rawId = details.configuration?.workspace_id?.value;
-  const workspaceId =
-    typeof rawId === "number"
-      ? String(rawId)
-      : typeof rawId === "string" && rawId
-        ? rawId
-        : undefined;
   const sameWorkspace = (p: any) =>
     p?.name === reported &&
     hostKey(p.host) === hostKey(host) &&
-    (!p.workspace_id || !workspaceId || String(p.workspace_id) === workspaceId);
+    (!p.workspace_id || String(p.workspace_id) === workspaceId);
   return {
     host: host.replace(/\/+$/, ""),
     profile:
