@@ -454,9 +454,9 @@ describe("appkit mcp", () => {
       hostConfig.mockImplementation(answer);
       await run("register", FQN, "--app", "my-app");
       const keep = outcome !== "drop";
-      // Quoted: `?` is a glob character in the shell.
+      // Double-quoted, which every shell reads alike: `?` is a glob character in POSIX shells.
       const ws = keep
-        ? "'https://ws.example.com?o=123'"
+        ? '"https://ws.example.com?o=123"'
         : "https://ws.example.com";
       expect(log).toHaveBeenCalledWith(
         `     ug mcp add --agents claude --workspace ${ws} --names ${FQN}`,
@@ -675,29 +675,27 @@ describe("appkit mcp", () => {
     );
   });
 
-  it("prints no shell command on Windows when an argument needs quoting cmd.exe doesn't read", async () => {
-    const platform = Object.getOwnPropertyDescriptor(process, "platform");
-    Object.defineProperty(process, "platform", { value: "win32" });
-    try {
-      await run("register", "a.b.c&calc", "--app", "my-app");
+  it("quotes shell commands so POSIX shells, cmd.exe and PowerShell all read them alike", async () => {
+    // The text may be pasted on another platform than the one that printed it, so no platform check:
+    // inside double quotes, `&` (a command separator in cmd.exe and POSIX shells) is literal everywhere.
+    await run("register", "a.b.c&calc", "--app", "my-app");
+    expect(log).toHaveBeenCalledWith(
+      '     ug mcp add --agents claude --workspace https://ws.example.com --names "a.b.c&calc"',
+    );
+
+    // `%` (cmd.exe), `$` (PowerShell and POSIX shells) and `!` stay active even in double quotes, so
+    // no quoting is safe everywhere: the command isn't printed, while the JSON entry needs no shell.
+    for (const name of ["a.b.c%PATH%", "a.b.c$(calc)", "a.b.c!x"]) {
+      log.mockClear();
+      await run("register", name, "--app", "my-app");
       const out = log.mock.calls.flat().join("\n");
       expect(out).not.toContain(
         "ug mcp add --agents claude --workspace https://ws.example.com --names",
       );
-      expect(out).toContain("Not printed for Windows");
-      // The JSON entry needs no shell, so it's still printed.
-      expect(desktopEntry("a.b.c&calc").args[2]).toBe(
-        "https://ws.example.com/ai-gateway/mcp-services/a.b.c%26calc",
+      expect(out).toContain(
+        "Not printed: the workspace URL or service name holds characters",
       );
-
-      // Arguments that need no quoting are safe in any shell.
-      log.mockClear();
-      await run("register", FQN, "--app", "my-app");
-      expect(log).toHaveBeenCalledWith(
-        `     ug mcp add --agents claude --workspace https://ws.example.com --names ${FQN}`,
-      );
-    } finally {
-      if (platform) Object.defineProperty(process, "platform", platform);
+      expect(desktopEntry(name).command).toBe(path.join(binDir, "ug"));
     }
   });
 
@@ -1209,17 +1207,17 @@ describe("appkit mcp", () => {
       "     https://ws.example.com/mcp-service-login?name=a.b.c%23x&o=123\n",
     );
     expect(log).toHaveBeenCalledWith(
-      "     ug mcp add --agents claude --workspace https://ws.example.com --names 'a.b.c#x'",
+      '     ug mcp add --agents claude --workspace https://ws.example.com --names "a.b.c#x"',
     );
     expect(desktopEntry("a.b.c#x").args[2]).toBe(
       "https://ws.example.com/ai-gateway/mcp-services/a.b.c%23x",
     );
   });
 
-  it("escapes apostrophes in the Claude Code command", async () => {
+  it("keeps apostrophes literal in the Claude Code command", async () => {
     await run("register", "a.b.c'x", "--app", "my-app");
     expect(log).toHaveBeenCalledWith(
-      "     ug mcp add --agents claude --workspace https://ws.example.com --names 'a.b.c'\\''x'",
+      `     ug mcp add --agents claude --workspace https://ws.example.com --names "a.b.c'x"`,
     );
   });
 

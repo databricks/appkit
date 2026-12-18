@@ -23,17 +23,24 @@ function findOnPath(cmd: string): string | undefined {
   return undefined;
 }
 
-// POSIX quoting; on Windows a command that needs it isn't printed at all (see shellLine).
-function sh(arg: string): string {
-  return /^[\w@+=:,./-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, "'\\''")}'`;
+/**
+ * An argument as every shell the printed text may be pasted into reads it alike: POSIX shells,
+ * cmd.exe and PowerShell, whatever platform printed it. Plain text goes as is; anything else in
+ * double quotes, inside which all three treat every character but these as literal. With one of
+ * them, no quoting is safe everywhere: undefined.
+ */
+function quote(arg: string): string | undefined {
+  if (/^[\w+=:./-]+$/.test(arg)) return arg;
+  // Printable ASCII only, so no control or look-alike character hides in the pasted line.
+  return /^[ -~]+$/.test(arg) && !/["$`\\!%^]/.test(arg)
+    ? `"${arg}"`
+    : undefined;
 }
 
-/** A command line, or undefined on Windows when an argument needs quoting cmd.exe wouldn't read. */
+/** A command line every shell reads alike, or undefined when an argument can't be quoted so. */
 function shellLine(args: string[]): string | undefined {
-  const quoted = args.map(sh);
-  return process.platform === "win32" && quoted.some((a, i) => a !== args[i])
-    ? undefined
-    : quoted.join(" ");
+  const quoted = args.map(quote);
+  return quoted.every((a) => a !== undefined) ? quoted.join(" ") : undefined;
 }
 
 /**
@@ -220,7 +227,7 @@ export function printNextSteps({
     console.log(`     ${configure}\n`);
   } else {
     console.log(
-      "     Not printed for Windows: the workspace URL or service name needs shell quoting. Run",
+      "     Not printed: the workspace URL or service name holds characters no quoting keeps literal in every shell. Run",
     );
     console.log(
       "     `ug mcp add --agents claude --workspace <workspace URL> --names <service name>` with both quoted for your shell.\n",
