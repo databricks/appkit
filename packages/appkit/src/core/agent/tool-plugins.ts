@@ -402,34 +402,41 @@ export function createToolPlugins(
     const { result: toolkit } = keepEveryToolkitTool(() =>
       resolveToolkitFromProvider(pluginName, provider),
     );
-    const entries = [
-      ...Object.values(toolkit),
-      ...(hasQueries(provider) ? Object.values(provider.queries()) : []),
-    ];
-    // SDK plugins (with toolkit()) check arguments against their zod schemas; others get their advertised schema checked here.
-    const checkArgs =
-      typeof (provider as { toolkit?: unknown }).toolkit !== "function";
+    const entries = Object.values(toolkit);
+    // Named queries are read from disk; a failure there must not hide the plugin's other tools.
+    let queriesFailed: string | undefined;
+    if (hasQueries(provider)) {
+      try {
+        entries.push(...Object.values(provider.queries()));
+      } catch (error) {
+        queriesFailed = error instanceof Error ? error.message : String(error);
+        toolsLogger.warn(
+          'Plugin "%s": its named queries could not be loaded: %s',
+          pluginName,
+          queriesFailed,
+        );
+      }
+    }
     const methods: Record<string, ToolMethod> = Object.create(null);
     for (const entry of entries) {
-      const parameters = checkArgs
-        ? fromJsonSchema(entry.def.parameters as Record<string, unknown>)
-        : undefined;
+      // Every call is checked against the schema the tool advertises, the one MCP clients are checked against.
+      const parameters = fromJsonSchema(
+        (entry.def.parameters ?? { type: "object" }) as Record<string, unknown>,
+      );
       methods[entry.localName] = (args) =>
         call(pluginName, provider, entry, args, parameters);
     }
     return new Proxy(methods, {
       get(target, prop) {
+        // A tool named "then" must not make the map a thenable that `await` would call.
+        if (prop === "then") return undefined;
         if (typeof prop !== "string" || Object.hasOwn(target, prop))
           return Reflect.get(target, prop);
-        // Probes from runtime tooling (await, JSON, inspection) are not tool lookups.
-        if (
-          ["then", "toJSON", "constructor", "toString", "valueOf"].includes(
-            prop,
-          )
-        )
+        // Probes from runtime tooling (JSON, inspection) are not tool lookups.
+        if (["toJSON", "constructor", "toString", "valueOf"].includes(prop))
           return undefined;
         throw new Error(
-          `${label}.${pluginName} has no tool "${prop}". Tools: ${Object.keys(target).join(", ") || "(none)"}.`,
+          `${label}.${pluginName} has no tool "${prop}". Tools: ${Object.keys(target).join(", ") || "(none)"}.${queriesFailed ? ` Its named queries could not be loaded: ${queriesFailed}.` : ""}`,
         );
       },
     });

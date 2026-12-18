@@ -153,9 +153,44 @@ function setup() {
     toolkit: () =>
       buildToolkitEntries("twins", twins, { rename: { a: "same", b: "same" } }),
   });
+  // A toolkit() provider whose executor doesn't check arguments itself.
+  const loose = {
+    get: defineTool({
+      description: "Gets by id.",
+      schema: z.object({ id: z.string() }),
+      annotations: { effect: "read" },
+      execute: () => "unused",
+    }),
+    // oxlint-disable-next-line unicorn/no-thenable -- a tool named then is the case under test
+    then: defineTool({
+      description: "A tool literally named then.",
+      schema: z.object({}),
+      annotations: { effect: "read" },
+      execute: () => "unused",
+    }),
+  };
+  register("loose", {
+    getAgentTools: () => toolsFromRegistry(loose),
+    executeAgentTool: (name: string, args: unknown) => {
+      looseCalls.push({ name, args });
+      return { got: args };
+    },
+    toolkit: () => buildToolkitEntries("loose", loose),
+  });
+  // Named queries that fail to load, next to a working toolkit tool.
+  register("partial", {
+    getAgentTools: () => toolsFromRegistry({ ok: registry.whoami }),
+    executeAgentTool: () => "ok",
+    toolkit: () => buildToolkitEntries("partial", { ok: registry.whoami }),
+    queries: () => {
+      throw new Error("bad query file");
+    },
+  });
   fake.ctx.registerPlugin("plain", {} as BasePlugin);
   return fake.ctx;
 }
+
+const looseCalls: { name: string; args: unknown }[] = [];
 
 const app: ToolPluginsCaller = {
   label: "t",
@@ -352,6 +387,37 @@ describe("ctx.plugins edge cases", () => {
     expect(await custom.get({ id: "1" })).toEqual({
       content: [{ type: "text", text: '{"got":{"id":"1"}}' }],
     });
+  });
+
+  test("arguments are checked against the advertised schema for every provider, toolkit() ones included", async () => {
+    looseCalls.length = 0;
+    const loose = plugins().loose;
+    const bad = await loose.get({});
+    expect(bad.isError).toBe(true);
+    expect(bad.content[0].text).toMatch(/^Invalid arguments for get: /);
+    expect(looseCalls).toEqual([]);
+    expect(await loose.get({ id: "1" })).toEqual({
+      content: [{ type: "text", text: '{"got":{"id":"1"}}' }],
+    });
+  });
+
+  test("named queries that fail to load leave the plugin's other tools callable", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const partial = plugins().partial;
+      expect((await partial.ok({})).content[0].text).toBe("ok");
+      expect(() => partial["query.top"]).toThrow(
+        "Its named queries could not be loaded: bad query file.",
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("a tool named then doesn't make the plugin's methods a thenable", async () => {
+    const loose = plugins().loose;
+    expect(loose.then).toBeUndefined();
+    await expect(Promise.resolve(loose)).resolves.toBe(loose);
   });
 
   test("two local tools given one toolkit key both stay callable", async () => {
