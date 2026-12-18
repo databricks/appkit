@@ -14,7 +14,7 @@ import {
   servicePath,
   workspaceAuth,
 } from "./databricks-cli";
-import { isUnifiedHost, printNextSteps } from "./next-steps";
+import { printNextSteps, workspaceHostType } from "./next-steps";
 
 interface RegisterOptions {
   app?: string;
@@ -251,7 +251,9 @@ export const mcpRegisterCommand = new Command("register")
           host: auth.host,
           profile: profile ?? auth.profile,
           workspaceId,
-          unifiedHost: workspaceId ? await isUnifiedHost(auth.host) : false,
+          hostType: workspaceId
+            ? await workspaceHostType(auth.host)
+            : undefined,
         });
       }
     } catch (err) {

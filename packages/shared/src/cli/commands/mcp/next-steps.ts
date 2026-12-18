@@ -5,7 +5,8 @@ import { encodeFqn } from "./databricks-cli";
 
 function findOnPath(cmd: string): string | undefined {
   for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
-    if (!dir) continue;
+    // npx puts every ancestor node_modules/.bin first: a dependency's bin is not the user's tool.
+    if (!dir || dir.split(/[\\/]/).includes("node_modules")) continue;
     const candidate = path.join(
       dir,
       cmd + (process.platform === "win32" ? ".exe" : ""),
@@ -27,18 +28,26 @@ function sh(arg: string): string {
 
 /**
  * Whether `host` serves several workspaces, read the way ug reads it: the `host_type` of its
- * unauthenticated `/.well-known/databricks-config`. No answer counts as no, as it does in ug.
+ * unauthenticated `/.well-known/databricks-config`. Any answer without `unified` is a single
+ * workspace, as in ug; no answer or a server error is undefined, which ug refuses to guess at too.
  */
-export async function isUnifiedHost(host: string): Promise<boolean> {
+export async function workspaceHostType(
+  host: string,
+): Promise<"unified" | "single" | undefined> {
   try {
     const res = await fetch(`${host}/.well-known/databricks-config`, {
       headers: { Accept: "application/json" },
       signal: AbortSignal.timeout(5000),
     });
-    const body: any = res.ok ? await res.json() : undefined;
-    return String(body?.host_type).toLowerCase() === "unified";
+    if (res.status >= 500) return undefined;
+    const body: any = res.ok
+      ? await res.json().catch(() => undefined)
+      : undefined;
+    return String(body?.host_type).toLowerCase() === "unified"
+      ? "unified"
+      : "single";
   } catch {
-    return false;
+    return undefined;
   }
 }
 
@@ -50,21 +59,24 @@ export function printNextSteps({
   host,
   profile,
   workspaceId,
-  unifiedHost,
+  hostType,
 }: {
   fqn: string;
   host: string;
   profile?: string;
   workspaceId?: string;
-  unifiedHost: boolean;
+  /** undefined: the host type could not be read. */
+  hostType?: "unified" | "single";
 }): void {
   const ug = findOnPath("ug");
   const databricks = findOnPath("databricks");
   const gatewayUrl = `${host}/ai-gateway/mcp-services/${encodeFqn(fqn)}`;
   const loginUrl = `${host}/mcp-service-login?name=${encodeURIComponent(fqn)}${workspaceId ? `&o=${encodeURIComponent(workspaceId)}` : ""}`;
-  // Only a host serving several workspaces gets ug's selector (`?o=`, --workspace-id): on any other
-  // host ug keeps the `?o=` in its workspace key, which then no longer matches an existing setup.
-  const selector = unifiedHost ? workspaceId : undefined;
+  // A single-workspace host gets no selector (`?o=`, --workspace-id), as in ug: it rejects the
+  // selector headers, and ug keeps a `?o=` in its workspace key. When the host type is unknown,
+  // select the registered workspace anyway: a wrong guess then fails instead of letting ug fall
+  // back to another workspace it has saved for the host.
+  const selector = hostType === "single" ? undefined : workspaceId;
   const ugWorkspace = selector
     ? `${host}?o=${encodeURIComponent(selector)}`
     : host;
@@ -107,6 +119,15 @@ export function printNextSteps({
     );
     console.log(`     uv tool install ${UG_INSTALL}`);
     console.log('  then set "command" below to the path `which ug` prints.\n');
+  }
+  if (selector && !hostType) {
+    console.log(
+      `  Could not check whether ${host} serves several workspaces, so steps 3 and 4 select`,
+    );
+    console.log(
+      `  workspace ${selector}. If it serves a single workspace, remove ?o=${selector} and`,
+    );
+    console.log(`  --workspace-id ${selector} from them.\n`);
   }
   console.log("  3. Claude Code:");
   console.log(

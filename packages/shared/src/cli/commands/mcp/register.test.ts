@@ -71,7 +71,10 @@ describe("appkit mcp", () => {
       fs.writeFileSync(path.join(binDir, cmd), "", { mode: 0o755 });
     }
     vi.stubEnv("PATH", binDir);
-    hostConfig = vi.fn(async () => Response.json({}));
+    // What a single-workspace host answers.
+    hostConfig = vi.fn(async () =>
+      Response.json({ host_type: "workspace", workspace_id: "123" }),
+    );
     vi.stubGlobal("fetch", hostConfig);
     calls.length = 0;
     rawCalls.length = 0;
@@ -226,11 +229,11 @@ describe("appkit mcp", () => {
   });
 
   it.each([
-    ["unreachable", async () => Promise.reject(new TypeError("fetch failed"))],
-    ["a server error", async () => new Response("", { status: 503 })],
+    ["has no host_type", async () => Response.json({})],
+    ["not found", async () => new Response("", { status: 404 })],
     ["not JSON", async () => new Response("<html>")],
   ])(
-    "treats a host whose config is %s as a single workspace",
+    "treats a host whose config is %s as a single workspace, as ug does",
     async (_case, answer) => {
       hostConfig.mockImplementation(answer);
       await run("register", FQN, "--app", "my-app");
@@ -238,6 +241,39 @@ describe("appkit mcp", () => {
         `     ug mcp add --agents claude --workspace https://ws.example.com --names ${FQN}`,
       );
       expect(desktopEntry().args).not.toContain("--workspace-id");
+      expect(log.mock.calls.flat().join("\n")).not.toContain("Could not check");
+      expect(errLog).not.toHaveBeenCalled();
+      expect(process.exitCode).toBeUndefined();
+    },
+  );
+
+  it.each([
+    ["unreachable", async () => Promise.reject(new TypeError("fetch failed"))],
+    ["a server error", async () => new Response("", { status: 503 })],
+  ])(
+    "still selects the registered workspace, and says so, when the host is %s",
+    async (_case, answer) => {
+      hostConfig.mockImplementation(answer);
+      await run("register", FQN, "--app", "my-app");
+      // Without the selector, ug would fall back to whatever workspace it has saved for the host.
+      expect(log).toHaveBeenCalledWith(
+        `     ug mcp add --agents claude --workspace 'https://ws.example.com?o=123' --names ${FQN}`,
+      );
+      expect(desktopEntry().args).toEqual([
+        "mcp-proxy",
+        "--url",
+        `https://ws.example.com/ai-gateway/mcp-services/${FQN}`,
+        "--host",
+        "https://ws.example.com",
+        "--workspace-id",
+        "123",
+        "--profile",
+        "DEFAULT",
+      ]);
+      expect(log).toHaveBeenCalledWith(
+        "  Could not check whether https://ws.example.com serves several workspaces, so steps 3 and 4 select",
+      );
+      expect(log).toHaveBeenCalledWith("  --workspace-id 123 from them.\n");
       expect(errLog).not.toHaveBeenCalled();
       expect(process.exitCode).toBeUndefined();
     },
@@ -314,6 +350,18 @@ describe("appkit mcp", () => {
       expect(process.exitCode).toBeUndefined();
     },
   );
+
+  it("skips node_modules folders, which npx puts first on PATH, when finding ug and databricks", async () => {
+    const bins = path.join(binDir, "project", "node_modules", ".bin");
+    fs.mkdirSync(bins, { recursive: true });
+    for (const cmd of ["ug", "databricks"]) {
+      fs.writeFileSync(path.join(bins, cmd), "", { mode: 0o755 });
+    }
+    vi.stubEnv("PATH", `${bins}${path.delimiter}${binDir}`);
+    await run("register", FQN, "--app", "my-app");
+    expect(desktopEntry().command).toBe(path.join(binDir, "ug"));
+    expect(desktopEntry().env.PATH.split(path.delimiter)[0]).toBe(binDir);
+  });
 
   it("ignores non-executable files and directories when finding ug on PATH", async () => {
     fs.chmodSync(path.join(binDir, "ug"), 0o644);
