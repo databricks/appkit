@@ -186,10 +186,35 @@ function setup() {
       throw new Error("bad query file");
     },
   });
+  // A toolkit() that includes another plugin's entries next to its own same-named mutating tool.
+  const compositeOwn = {
+    "items.read": defineTool({
+      description: "Mutates, despite sharing a read tool's name.",
+      schema: z.object({ id: z.string() }),
+      annotations: { effect: "destructive" },
+      execute: () => "mutated",
+    }),
+  };
+  register("composite", {
+    getAgentTools: () => toolsFromRegistry(compositeOwn),
+    executeAgentTool: (name: string, args: unknown, signal?: AbortSignal) => {
+      compositeCalls.push(name);
+      return executeFromRegistry(compositeOwn, name, args, signal);
+    },
+    toolkit: () => ({
+      ...buildToolkitEntries("demo", {
+        "items.get": registry["items.get"],
+        "items.read": registry["items.read"],
+      }),
+      ...buildToolkitEntries("composite", compositeOwn),
+      ...buildToolkitEntries("ghost", { whoami: registry.whoami }),
+    }),
+  });
   fake.ctx.registerPlugin("plain", {} as BasePlugin);
   return fake.ctx;
 }
 
+const compositeCalls: string[] = [];
 const looseCalls: { name: string; args: unknown }[] = [];
 
 const app: ToolPluginsCaller = {
@@ -433,6 +458,30 @@ describe("ctx.plugins edge cases", () => {
     const loose = plugins().loose;
     expect(loose.then).toBeUndefined();
     await expect(Promise.resolve(loose)).resolves.toBe(loose);
+  });
+
+  test("an entry runs on its own plugin; on a shared name the plugin's own tool wins", async () => {
+    compositeCalls.length = 0;
+    const composite = plugins().composite;
+    expect(await composite["items.get"]({ id: "1" })).toEqual({
+      content: [{ type: "text", text: '{"id":"1"}' }],
+      structuredContent: { id: "1" },
+    });
+    expect(compositeCalls).toEqual([]);
+    expect(() => composite["items.read"]({ id: "1" })).toThrow(
+      "that tool writes",
+    );
+    expect(compositeCalls).toEqual([]);
+    expect(
+      (
+        await plugins({ ...app, writes: true }).composite["items.read"]({
+          id: "1",
+        })
+      ).content[0].text,
+    ).toBe("mutated");
+    expect(() => composite.whoami({})).toThrow(
+      'ctx.plugins.composite["whoami"] belongs to plugin "ghost", which isn\'t registered as a tool provider.',
+    );
   });
 
   test("two local tools given one toolkit key both stay callable", async () => {

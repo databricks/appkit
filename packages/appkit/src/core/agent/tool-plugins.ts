@@ -376,8 +376,11 @@ export function createToolPlugins(
 ): ToolPlugins {
   const { timeoutMs = 300_000, beforeCall } = options;
   const label = `Tool "${caller.label}": ctx.plugins`;
+  const providers = new Map(
+    context.getToolProviders().map(({ name, provider }) => [name, provider]),
+  );
   const plugins: Record<string, unknown> = Object.create(null);
-  for (const { name, provider } of context.getToolProviders()) {
+  for (const [name, provider] of providers) {
     let methods: Record<string, ToolMethod> | undefined;
     Object.defineProperty(plugins, name, {
       enumerable: true,
@@ -421,13 +424,21 @@ export function createToolPlugins(
       }
     }
     const methods: Record<string, ToolMethod> = Object.create(null);
+    const owners = new Map<string, string>();
     for (const entry of entries) {
+      // A toolkit may include another plugin's entry; on a shared local name the plugin's own tool wins.
+      if (
+        owners.get(entry.localName) === pluginName &&
+        entry.pluginName !== pluginName
+      )
+        continue;
+      owners.set(entry.localName, entry.pluginName);
       // Every call is checked against the schema the tool advertises, the one MCP clients are checked against.
       const parameters = fromJsonSchema(
         (entry.def.parameters ?? { type: "object" }) as Record<string, unknown>,
       );
       methods[entry.localName] = (args) =>
-        call(pluginName, provider, entry, args, parameters);
+        call(pluginName, entry, args, parameters);
     }
     return new Proxy(methods, {
       get(target, prop) {
@@ -447,12 +458,18 @@ export function createToolPlugins(
 
   function call(
     pluginName: string,
-    provider: ToolProvider,
     entry: ToolkitEntry,
     args: unknown,
     parameters: StandardSchemaWithJSON | undefined,
   ): Promise<CallToolResult> {
     const localName = entry.localName;
+    // The entry's own plugin runs it, as in mcp(), so the checks below match the handler that runs.
+    const owner = entry.pluginName;
+    const provider = providers.get(owner);
+    if (!provider)
+      throw new Error(
+        `${label}.${pluginName}["${localName}"] belongs to plugin "${owner}", which isn't registered as a tool provider.`,
+      );
     const annotations = entry.annotations ?? entry.def.annotations;
     if (isWriteTool(annotations) && !caller.writes)
       throw new Error(
@@ -487,7 +504,7 @@ export function createToolPlugins(
             context,
             req,
             provider,
-            pluginName,
+            owner,
             localName,
             caller.runAs,
             args,
@@ -496,7 +513,7 @@ export function createToolPlugins(
           );
         },
         {
-          name: `${pluginName}.${localName}`,
+          name: `${owner}.${localName}`,
           scopes: caller.runAs === "app" ? [] : pluginScopes(provider),
           output: servedOutput(
             entry.def.outputSchema as Record<string, unknown> | undefined,
