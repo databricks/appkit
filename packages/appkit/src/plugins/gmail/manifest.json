@@ -27,6 +27,13 @@
             "type": "string",
             "enum": ["search"]
           }
+        },
+        "serverWrites": {
+          "type": "array",
+          "description": "Exact write tool names for a server-side catalog. Defaults to none.",
+          "items": {
+            "type": "string"
+          }
         }
       }
     }

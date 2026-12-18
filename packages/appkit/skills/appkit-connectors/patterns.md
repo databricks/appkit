@@ -51,3 +51,22 @@ For asana, box, microsoft365, powerBi, salesforce, slack, tableau and workiq the
 Style the anchor returned by `connectProps("popup")` or choose `"tab"`. Spread all the props onto a native anchor so a blocked popup falls back to the link. Show a manual check and cancel option. The hook listens for return and refreshes metadata. A service may list tools before the provider has authorized a read. Label that state “Available”, and let the viewer retry a read.
 
 Handle `state.kind === "error"` and query errors. For `needs_login`, offer the sign-in link. For `missing_viewer`, explain that the app needs user authorization. For `denied`, explain the missing access without retrying sign-in. For `invalid_input`, help correct the input. For `unavailable`, offer retry. Keep the UI and error wording specific to the user's task.
+
+## The rest of a managed server
+
+For a GitHub read beyond the built-in views, use a fixed server handler and the viewer-scoped plugin. The installed SDK includes a reviewed snapshot of GitHub MCP input types. Check `GitHubReadTool`, `GitHubWriteTool` and `GitHubToolInputs` from `@databricks/appkit/beta`. Use `listTools()` only to confirm availability when authorized. Do not send the entire catalog to the model.
+
+```ts
+import { parseConnectorResult } from "@databricks/appkit/beta";
+import { z } from "zod";
+
+const git = appkit.asUser(req).github;
+const response = await git.readTool("list_releases", { owner, repo, perPage: 5 });
+const releases = parseConnectorResult(response, z.array(z.object({ tag_name: z.string() })));
+```
+
+Validate the actual output the screen needs. GitHub can return unstructured text or resources. Only use the JSON helper for structured output or one JSON text block. Never return the raw response to the browser.
+
+For another provider use `appkit.asUser(req).gmail.bindTools({ toolSchemas, toolAccess })` with a reviewed local catalog generated from that provider. Never accept a catalog from an HTTP request.
+
+Writes are off by default. For an explicitly requested action enable only its exact name in `serverWrites`. Use `writeTool` in an authenticated, authorized server handler after the viewer confirms the target and change. Validate inputs and protect against cross-site requests and double submission. Never automatically retry a failed write. Never run writes during generation or tests against real accounts.

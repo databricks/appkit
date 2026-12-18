@@ -7,12 +7,7 @@ import {
 import { z } from "zod";
 
 import { readSseEvents } from "../../stream/sse-reader";
-import type { WorkspaceClient } from "../../workspace-client";
-import {
-  assertResolvedHostSafe,
-  buildMcpHostPolicy,
-  checkMcpUrl,
-} from "./host-policy";
+import type { ManagedEndpoint } from "./managed-endpoint";
 
 const services: Record<ConnectorName, string> = {
   asana: "asana",
@@ -61,7 +56,7 @@ const listing = z.object({
           .transform((value) => value ?? null),
         annotations: z
           .object({
-            readOnlyHint: z.boolean().default(false),
+            readOnlyHint: z.boolean().nullish(),
             destructiveHint: z.boolean().default(false),
           })
           .nullish(),
@@ -70,6 +65,7 @@ const listing = z.object({
         name: tool.name,
         inputSchema: tool.inputSchema,
         outputSchema: tool.outputSchema,
+        writable: tool.annotations?.readOnlyHint === false,
         readOnly:
           tool.annotations?.readOnlyHint === true &&
           !tool.annotations.destructiveHint,
@@ -94,6 +90,7 @@ const toolSuccess = z.object({
   content: z.array(objectSchema),
   structuredContent: objectSchema.nullish().transform((value) => value ?? null),
 });
+export type ConnectorToolResult = z.output<typeof toolSuccess>;
 export const result = z.object({
   isError: z.literal(false).default(false),
   content: z.tuple([z.object({ type: z.literal("text"), text: z.string() })]),
@@ -185,17 +182,12 @@ async function envelope(
 }
 
 export type ViewerContext = {
-  client: Pick<WorkspaceClient, "authenticate">;
-  api: string;
+  endpoint: ManagedEndpoint;
   signal: AbortSignal | null;
 };
 
-function transport(
-  { client, api, signal: caller }: ViewerContext,
-  name: string,
-) {
-  const url = api + "/ai-gateway/mcp-services/" + name;
-  const loginUrl = new URL("/mcp-service-login", api);
+function transport({ endpoint, signal: caller }: ViewerContext, name: string) {
+  const loginUrl = new URL("/mcp-service-login", endpoint.workspace);
   loginUrl.searchParams.set("name", name);
   const org = process.env.DATABRICKS_WORKSPACE_ID;
   if (org) loginUrl.searchParams.set("o", org);
@@ -209,17 +201,10 @@ function transport(
       "Content-Type": "application/json",
       Accept: "application/json, text/event-stream",
     });
-    const policy = buildMcpHostPolicy({ allowLocalhost: false }, api);
-    const checked = checkMcpUrl(url, policy);
-    if (!checked.ok || !checked.forwardWorkspaceAuth)
-      throw new ConnectorError("denied");
-    await assertResolvedHostSafe(checked.url.hostname, policy);
     // A unified workspace host otherwise redirects to workspace selection.
     // Like the sign-in URL, every RPC must target the configured workspace.
     if (org) headers.set("X-Databricks-Org-Id", org);
-    await client.authenticate(headers);
-    if (!headers.has("authorization"))
-      throw new ConnectorError("missing_viewer");
+    const url = await endpoint.authorize(name, headers);
     async function post(
       id: number | null,
       method: string,
@@ -238,6 +223,9 @@ function transport(
           params: params ?? undefined,
         }),
       });
+      // A runtime can reject an expired viewer handle before MCP sees the
+      // request. A valid MCP challenge is handled separately below.
+      const unauthorized = endpoint.proxied ? "missing_viewer" : "denied";
       if (
         signal.aborted ||
         id === null ||
@@ -247,15 +235,15 @@ function transport(
           // Cancellation is best effort; keep the HTTP error classification.
         });
         signal.throwIfAborted();
-        if (response.status === 403 || response.status === 401)
-          throw new ConnectorError("denied");
+        if (response.status === 401) throw new ConnectorError(unauthorized);
+        if (response.status === 403) throw new ConnectorError("denied");
         if (!response.ok) throw new ConnectorError("unavailable");
         return null;
       }
       const reply = await envelope(response, id, signal).catch(() => {
         signal.throwIfAborted();
         throw new ConnectorError(
-          response.status === 401 ? "denied" : "unavailable",
+          response.status === 401 ? unauthorized : "unavailable",
         );
       });
       signal.throwIfAborted();
@@ -355,22 +343,33 @@ export function managedService(
 // The read hint is an additional check, never a substitute for an app or UC permission.
 export function managedMcp(context: ViewerContext, name: ConnectorName) {
   const client = transport(context, serviceName(name));
+  // Keep discovery and execution in the same viewer session. Never retry a call
+  // after dispatch: an interrupted write may already have reached the provider.
+  async function execute(tool: string, args: object, mode: "read" | "write") {
+    const input = objectSchema.safeParse(args);
+    if (!input.success) throw new ConnectorError("invalid_input");
+    const session = await client.session();
+    const tools = await session.listTools();
+    if (mode === "read") requireReadable(tools, tool);
+    else {
+      const definition = tools.find((candidate) => candidate.name === tool);
+      if (!definition?.writable || !definition.inputSchema)
+        throw new ConnectorError("denied");
+    }
+    return toolSuccess.parse(await session.call(tool, input.data));
+  }
   return {
     signInUrl: client.signInUrl,
     listTools: () =>
       sanitized(async () => (await client.session()).listTools()),
+    execute,
     callTool<I extends ToolArguments, O>(operation: ToolRead<I, O>) {
       return sanitized(async () => {
         const input = operation.input.safeParse(operation.arguments);
         if (!input.success) throw new ConnectorError("invalid_input");
-        const args = objectSchema.safeParse(input.data);
-        if (!args.success) throw new ConnectorError("invalid_input");
-        const session = await client.session();
-        requireReadable(await session.listTools(), operation.name);
-        const answer = toolSuccess.parse(
-          await session.call(operation.name, args.data),
+        return operation.output.parse(
+          await execute(operation.name, input.data, "read"),
         );
-        return operation.output.parse(answer);
       });
     },
   };
@@ -378,6 +377,18 @@ export function managedMcp(context: ViewerContext, name: ConnectorName) {
 
 export function decodeText(reply: unknown): unknown {
   return JSON.parse(result.parse(reply).content[0].text);
+}
+
+/** Parse structured output or one JSON text block, using the app's reviewed response shape. */
+export function parseConnectorResult<T>(
+  reply: ConnectorToolResult,
+  schema: z.ZodType<T>,
+): T {
+  try {
+    return schema.parse(reply.structuredContent ?? decodeText(reply));
+  } catch {
+    throw new ConnectorError("unavailable");
+  }
 }
 
 export async function sanitized<T>(action: () => Promise<T>): Promise<T> {

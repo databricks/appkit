@@ -6,7 +6,8 @@ import { gmailReads } from "../../plugins/gmail/reads";
 import { googleCalendarReads } from "../../plugins/google-calendar/reads";
 import { googleDriveReads } from "../../plugins/google-drive/reads";
 import type { WorkspaceClient } from "../../workspace-client";
-import { ConnectorError, managedMcp, origin, sanitized } from "./managed";
+import { ConnectorError, managedMcp, sanitized } from "./managed";
+import { managedEndpoint } from "./managed-endpoint";
 
 /** Resolve credentials only inside AppKit's user scope. */
 export async function currentViewer(signal: AbortSignal | null) {
@@ -22,7 +23,7 @@ export function managedViewer(
   host: string,
   signal: AbortSignal | null,
 ) {
-  const context = { client, api: origin(host), signal };
+  const context = { endpoint: managedEndpoint(client, host), signal };
 
   return {
     mcp: (name: ConnectorName) => managedMcp(context, name),

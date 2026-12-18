@@ -692,6 +692,11 @@ const typedocSidebar: SidebarsConfig = {
         },
         {
           type: "doc",
+          id: "api/appkit/TypeAlias.ConnectorToolResult",
+          label: "ConnectorToolResult"
+        },
+        {
+          type: "doc",
           id: "api/appkit/TypeAlias.DatabaseExports",
           label: "DatabaseExports"
         },
@@ -734,6 +739,21 @@ const typedocSidebar: SidebarsConfig = {
           type: "doc",
           id: "api/appkit/TypeAlias.FilesDownloadResponse",
           label: "FilesDownloadResponse"
+        },
+        {
+          type: "doc",
+          id: "api/appkit/TypeAlias.GitHubReadTool",
+          label: "GitHubReadTool"
+        },
+        {
+          type: "doc",
+          id: "api/appkit/TypeAlias.GitHubToolInputs",
+          label: "GitHubToolInputs"
+        },
+        {
+          type: "doc",
+          id: "api/appkit/TypeAlias.GitHubWriteTool",
+          label: "GitHubWriteTool"
         },
         {
           type: "doc",
@@ -1350,6 +1370,11 @@ const typedocSidebar: SidebarsConfig = {
           type: "doc",
           id: "api/appkit/Function.normalizeHost",
           label: "normalizeHost"
+        },
+        {
+          type: "doc",
+          id: "api/appkit/Function.parseConnectorResult",
+          label: "parseConnectorResult"
         },
         {
           type: "doc",

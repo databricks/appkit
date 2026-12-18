@@ -9,18 +9,22 @@ import {
   type BasePluginConfig,
   type IAppRouter,
 } from "shared";
+import type { z } from "zod";
 
 import { createRequestScope } from "../../context/request-scope";
 import { Plugin } from "../../plugin";
 import { ConnectorError, type ToolArguments, type ToolRead } from "./managed";
 import { currentViewer } from "./managed-viewer";
+import { catalogTools, type ToolCatalog } from "./tool-catalog";
 
 export type Viewer = Awaited<ReturnType<typeof currentViewer>>;
 type Method<N extends ConnectorName> = {
   [K in ConnectorRead]: K extends `${N}.${infer M}` ? M : never;
 }[ConnectorRead];
-type Config<N extends ConnectorName> = BasePluginConfig & {
+type Config<N extends ConnectorName, W extends string> = BasePluginConfig & {
   reads?: readonly Method<N>[];
+  /** Exact names for server handlers only. Registers no additional routes. */
+  serverWrites?: readonly W[];
 };
 
 function input<T>(
@@ -84,13 +88,20 @@ const statusCodes = {
 };
 
 /** A service has one plugin and one fixed endpoint per explicitly enabled read. */
-export abstract class ConnectorPlugin<N extends ConnectorName> extends Plugin<
-  Config<N>
-> {
+export abstract class ConnectorPlugin<
+  N extends ConnectorName,
+  W extends string = string,
+> extends Plugin<Config<N, W>> {
   protected abstract readonly provider: N;
 
   exports() {
     return {
+      bindTools: <
+        S extends Record<string, z.ZodType<object>>,
+        A extends Record<keyof S, "read" | "write">,
+      >(
+        catalog: ToolCatalog<S, A>,
+      ) => catalogTools(this.provider, catalog, this.config.serverWrites ?? []),
       listTools: async () =>
         (await currentViewer(null)).mcp(this.provider).listTools(),
       callTool: async <I extends ToolArguments, O>(operation: ToolRead<I, O>) =>

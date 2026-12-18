@@ -155,6 +155,7 @@ surface with `@databricks/appkit/beta`. Not meant for application imports.
 | [BaseSystemPromptOption](TypeAlias.BaseSystemPromptOption.md) | - |
 | [CallerPrincipal](TypeAlias.CallerPrincipal.md) | The caller identity whose permissions authorize execution, not its resources. |
 | [ConfigSchema](TypeAlias.ConfigSchema.md) | Configuration schema definition for plugin config. Re-exported from the standard JSON Schema Draft 7 types. |
+| [ConnectorToolResult](TypeAlias.ConnectorToolResult.md) | - |
 | [DatabaseExports](TypeAlias.DatabaseExports.md) | Typed database API published by the plugin. |
 | [DatabricksAppKitDatabaseOperations](TypeAlias.DatabricksAppKitDatabaseOperations.md) | The same global registry, available as a module type for package exports. |
 | [EvalProgress](TypeAlias.EvalProgress.md) | - |
@@ -164,6 +165,9 @@ surface with `@databricks/appkit/beta`. Not meant for application imports.
 | [FilePolicy](TypeAlias.FilePolicy.md) | A policy function that decides whether `user` may perform `action` on `resource`. Return `true` to allow, `false` to deny. |
 | [FilesDirectoryEntry](TypeAlias.FilesDirectoryEntry.md) | A single directory entry in the modular SDK shape (camelCase). `list()` and the `/list` route still return the legacy [DirectoryEntry](Interface.DirectoryEntry.md); they move to this type in a future release. |
 | [FilesDownloadResponse](TypeAlias.FilesDownloadResponse.md) | Download response in the modular SDK shape (`contentLength` is a `bigint`). `download()` still returns the legacy [DownloadResponse](Interface.DownloadResponse.md); it moves to this type in a future release. |
+| [GitHubReadTool](TypeAlias.GitHubReadTool.md) | - |
+| [GitHubToolInputs](TypeAlias.GitHubToolInputs.md) | - |
+| [GitHubWriteTool](TypeAlias.GitHubWriteTool.md) | - |
 | [HostedTool](TypeAlias.HostedTool.md) | - |
 | [IAppRouter](TypeAlias.IAppRouter.md) | Express router type for plugin route registration |
 | [IDatabaseConfig](TypeAlias.IDatabaseConfig.md) | Configuration for one schema-bound DatabasePlugin instance. |
@@ -294,6 +298,7 @@ surface with `@databricks/appkit/beta`. Not meant for application imports.
 | [mcp](Function.mcp.md) | Serve one MCP server at `POST /mcp` (stateless streamable HTTP), for registration as a Unity Catalog MCP Service. It serves the tools returned by `config.tools(plugins)`, or, without `tools`, the server discovered from `server/mcp/`: `mcp.md` and one `tool()` per file in `tools/`. |
 | [mcpServer](Function.mcpServer.md) | Factory for declaring a custom MCP server tool. |
 | [normalizeHost](Function.normalizeHost.md) | Ensure the host has a scheme (Databricks env often lacks `https://`). |
+| [parseConnectorResult](Function.parseConnectorResult.md) | Parse structured output or one JSON text block, using the app's reviewed response shape. |
 | [parseTextToolCalls](Function.parseTextToolCalls.md) | Parses text-based tool calls from model output. |
 | [readEvalDataset](Function.readEvalDataset.md) | Read a Databricks managed evaluation dataset (a Unity Catalog table with `inputs`/`expectations` columns) into rows, over the public SQL Statement Execution API. Reuses SQLWarehouseConnector for submit/poll/transform — its result transform already JSON-parses string columns into objects, so `inputs`/`expectations` come back as records whether the table stores them as JSON strings or structs. |
 | [reportToMlflow](Function.reportToMlflow.md) | Write one pass/fail assessment per eval result to the Databricks MLflow REST API. Never throws — failures are collected so the run still reports. |

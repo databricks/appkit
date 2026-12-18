@@ -33,6 +33,13 @@
               "listCommits"
             ]
           }
+        },
+        "serverWrites": {
+          "type": "array",
+          "description": "Explicit GitHub MCP write tool names for server handlers only. Defaults to none.",
+          "items": {
+            "type": "string"
+          }
         }
       }
     }

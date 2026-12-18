@@ -15,5 +15,19 @@
         "Read skills/appkit-connectors/SKILL.md in @databricks/appkit before configuring tableau."
       ]
     }
+  },
+  "config": {
+    "schema": {
+      "type": "object",
+      "properties": {
+        "serverWrites": {
+          "type": "array",
+          "description": "Exact write tool names for a server-side catalog. Defaults to none.",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
   }
 }

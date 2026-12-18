@@ -217,4 +217,10 @@ export {
 export type { McpPluginConfig } from "./plugins/mcp";
 export { appKitMcpViewsPlugin } from "./plugins/mcp/vite-plugin";
 
-export { ConnectorError } from "./connectors/mcp/managed";
+export {
+  ConnectorError,
+  type ConnectorToolResult,
+  parseConnectorResult,
+} from "./connectors/mcp/managed";
+export type { GitHubReadTool, GitHubWriteTool } from "./plugins/github";
+export type { GitHubToolInputs } from "./plugins/github/tool-inputs";
