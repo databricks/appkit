@@ -347,6 +347,22 @@
   --radius: var(--radius);
 }
 
+/* Not inline, so the --radius-* variables stay defined on :root for app CSS
+   (var(--radius-md)) as they were before. */
+@theme {
+  /* Scale Tailwind's radius steps from --radius so rounded-* follows the app theme.
+     At the default --radius (0.625rem) each step equals Tailwind's built-in value;
+     --radius: 0 makes every rounded-xs … rounded-4xl square. */
+  --radius-xs: calc(var(--radius) * 0.2);
+  --radius-sm: calc(var(--radius) * 0.4);
+  --radius-md: calc(var(--radius) * 0.6);
+  --radius-lg: calc(var(--radius) * 0.8);
+  --radius-xl: calc(var(--radius) * 1.2);
+  --radius-2xl: calc(var(--radius) * 1.6);
+  --radius-3xl: calc(var(--radius) * 2.4);
+  --radius-4xl: calc(var(--radius) * 3.2);
+}
+
 @layer base {
   * {
     border-color: var(--border);
@@ -425,7 +441,7 @@
   ::-webkit-scrollbar-thumb {
     background-color: var(--muted-foreground);
     opacity: 0.5;
-    border-radius: 0.375rem;
+    border-radius: var(--radius-md);
   }
 
   ::-webkit-scrollbar-thumb:hover {
