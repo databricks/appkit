@@ -34,9 +34,11 @@ import { mcpCommand } from "./index";
 
 const FQN = "main.default.my_app";
 // `databricks auth profiles --skip-validate -o json`: the profiles the config file holds.
-const PROFILES = JSON.stringify({
-  profiles: [{ name: "DEFAULT" }, { name: "dev" }],
-});
+const listed = (...profiles: object[]) => JSON.stringify({ profiles });
+const PROFILES = listed(
+  { name: "DEFAULT", host: "https://ws.example.com", workspace_id: "123" },
+  { name: "dev", host: "https://ws.example.com", workspace_id: "123" },
+);
 const ok = (out = "{}") => ({ out });
 const notFound = { err: "Error: 404 NOT_FOUND mcp service does not exist" };
 const api = (method: string) => calls.filter((c) => c[1] === method);
@@ -93,7 +95,12 @@ describe("appkit mcp", () => {
             details: {
               host: "https://ws.example.com/",
               configuration: {
-                profile: { value: "DEFAULT" },
+                // Like the CLI: the profile --profile names, else the default one.
+                profile: {
+                  value: args.includes("--profile")
+                    ? args[args.indexOf("--profile") + 1]
+                    : "DEFAULT",
+                },
                 workspace_id: { value: "123" },
               },
             },
@@ -138,7 +145,7 @@ describe("appkit mcp", () => {
     // A single-workspace host: the bare host, the workspace key ug already has for it.
     expect(hostConfig).toHaveBeenCalledWith(
       "https://ws.example.com/.well-known/databricks-config",
-      expect.anything(),
+      expect.objectContaining({ redirect: "error" }),
     );
     expect(log).toHaveBeenCalledWith(
       `     ug mcp add --agents claude --workspace https://ws.example.com --names ${FQN}`,
@@ -281,12 +288,53 @@ describe("appkit mcp", () => {
     await run("register", FQN, "--app", "my-app");
     expect(desktopEntry().args).not.toContain("--profile");
 
-    // An explicit --profile is a real profile, so it is kept and no hint is printed.
+    // A listed profile of the same name that points elsewhere would give Desktop another
+    // workspace's credentials: environment variables overrode its host, or it names another id.
+    for (const other of [
+      { name: "dev", host: "https://other.example.com", workspace_id: "123" },
+      { name: "dev", host: "https://ws.example.com", workspace_id: "999" },
+    ]) {
+      respond = (args) =>
+        args[1] === "profiles"
+          ? ok(listed(other))
+          : args[1] === "describe"
+            ? ok(envProfile)
+            : base(args);
+      log.mockClear();
+      await run("register", FQN, "--app", "my-app");
+      expect(desktopEntry().args).not.toContain("--profile");
+    }
+    // The same host written without its scheme or with a trailing slash is still this host.
+    respond = (args) =>
+      args[1] === "profiles"
+        ? ok(listed({ name: "dev", host: "ws.example.com/" }))
+        : args[1] === "describe"
+          ? ok(envProfile)
+          : base(args);
+    log.mockClear();
+    await run("register", FQN, "--app", "my-app");
+    expect(desktopEntry().args.slice(-2)).toEqual(["--profile", "dev"]);
+
+    // An explicit --profile that holds this host is kept, and no hint is printed.
     respond = base;
     log.mockClear();
     await run("register", FQN, "--app", "my-app", "--profile", "dev");
     expect(desktopEntry().args.slice(-2)).toEqual(["--profile", "dev"]);
     expect(log.mock.calls.flat().join("\n")).not.toContain(
+      "no Databricks CLI profile",
+    );
+
+    // Even an explicit --profile is checked: DATABRICKS_HOST can override its host for this run.
+    respond = (args) =>
+      args[1] === "describe"
+        ? ok(
+            '{"details":{"host":"https://other.example.com","configuration":{"profile":{"value":"dev"},"workspace_id":{"value":"123"}}}}',
+          )
+        : base(args);
+    log.mockClear();
+    await run("register", FQN, "--app", "my-app", "--profile", "dev");
+    expect(desktopEntry().args).not.toContain("--profile");
+    expect(log.mock.calls.flat().join("\n")).toContain(
       "no Databricks CLI profile",
     );
   });
@@ -437,12 +485,45 @@ describe("appkit mcp", () => {
         `     ug mcp add --agents claude --workspace https://ws.example.com --names ${FQN}`,
       );
       expect(desktopEntry().args).not.toContain("--workspace-id");
-      // Without a workspace id there is nothing to select, so the host isn't asked.
-      expect(hostConfig).not.toHaveBeenCalled();
+      // A single-workspace host (the default fake) needs no selector, so nothing is said.
+      expect(log.mock.calls.flat().join("\n")).not.toContain(
+        "Could not read the workspace id",
+      );
       expect(errLog).not.toHaveBeenCalled();
       expect(process.exitCode).toBeUndefined();
+
+      // Any other host might serve several workspaces, and none can be selected: say so.
+      hostConfig.mockImplementation(async () =>
+        Response.json({ host_type: "unified" }),
+      );
+      log.mockClear();
+      await run("register", FQN, "--app", "my-app");
+      expect(desktopEntry().args).not.toContain("--workspace-id");
+      expect(log).toHaveBeenCalledWith(
+        "  Could not read the workspace id, so steps 3 and 4 select no workspace. If https://ws.example.com",
+      );
     },
   );
+
+  it("doesn't trust the host config of a host without TLS", async () => {
+    const base = respond;
+    respond = (args) =>
+      args[1] === "describe"
+        ? ok(
+            '{"details":{"host":"http://ws.example.com","configuration":{"workspace_id":{"value":"123"}}}}',
+          )
+        : base(args);
+    await run("register", FQN, "--app", "my-app");
+    expect(hostConfig).not.toHaveBeenCalled();
+    expect(desktopEntry().args).toContain("--workspace-id");
+    expect(log.mock.calls.flat().join("\n")).toContain("Could not confirm");
+  });
+
+  it("skips relative PATH entries when finding ug and databricks", async () => {
+    vi.stubEnv("PATH", path.relative(process.cwd(), binDir));
+    await run("register", FQN, "--app", "my-app");
+    expect(desktopEntry().command).toBe("ug");
+  });
 
   it("skips node_modules folders, which npx puts first on PATH, when finding ug and databricks", async () => {
     const bins = path.join(binDir, "project", "node_modules", ".bin");

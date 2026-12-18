@@ -249,11 +249,10 @@ export const mcpRegisterCommand = new Command("register")
         printNextSteps({
           fqn,
           host: auth.host,
-          profile: profile ?? auth.profile,
+          // Checked like any other: environment variables can point even a named profile elsewhere.
+          profile: auth.profile,
           workspaceId,
-          hostType: workspaceId
-            ? await workspaceHostType(auth.host)
-            : undefined,
+          hostType: await workspaceHostType(auth.host),
         });
       }
     } catch (err) {

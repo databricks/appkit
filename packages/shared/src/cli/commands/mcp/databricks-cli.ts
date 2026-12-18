@@ -71,6 +71,16 @@ function cliOutput(args: string[], profile?: string): Promise<string> {
   });
 }
 
+/** The `host[:port]` of a workspace URL, which may lack its scheme; undefined if it isn't one. */
+function hostKey(url: unknown): string | undefined {
+  if (typeof url !== "string" || !url) return undefined;
+  try {
+    return new URL(/^[a-z]+:\/\//i.test(url) ? url : `https://${url}`).host;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Resolved CLI auth, with the workspace host stripped of trailing slashes. */
 export async function workspaceAuth(profile?: string): Promise<{
   host: string;
@@ -87,7 +97,9 @@ export async function workspaceAuth(profile?: string): Promise<{
   }
   const reported = details.configuration?.profile?.value;
   // The CLI reports a profile even for environment-only credentials ("default", held by no config
-  // file), so only a profile `databricks auth profiles` lists is one another client can use.
+  // file), and environment variables can point a real profile at another host. Another client gets
+  // only the config file, so the profile counts only when `databricks auth profiles` lists it for
+  // this host and, if the profile names one, this workspace.
   const listed =
     typeof reported === "string" && reported
       ? await cliOutput(
@@ -97,19 +109,24 @@ export async function workspaceAuth(profile?: string): Promise<{
           .then((o) => JSON.parse(o)?.profiles)
           .catch(() => undefined)
       : undefined;
-  const workspaceId = details.configuration?.workspace_id?.value;
+  const rawId = details.configuration?.workspace_id?.value;
+  const workspaceId =
+    typeof rawId === "number"
+      ? String(rawId)
+      : typeof rawId === "string" && rawId
+        ? rawId
+        : undefined;
+  const sameWorkspace = (p: any) =>
+    p?.name === reported &&
+    hostKey(p.host) === hostKey(host) &&
+    (!p.workspace_id || !workspaceId || String(p.workspace_id) === workspaceId);
   return {
     host: host.replace(/\/+$/, ""),
     profile:
-      Array.isArray(listed) && listed.some((p) => p?.name === reported)
+      Array.isArray(listed) && listed.some(sameWorkspace)
         ? reported
         : undefined,
-    workspaceId:
-      typeof workspaceId === "number"
-        ? String(workspaceId)
-        : typeof workspaceId === "string" && workspaceId
-          ? workspaceId
-          : undefined,
+    workspaceId,
   };
 }
 

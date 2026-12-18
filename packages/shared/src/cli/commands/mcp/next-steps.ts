@@ -6,7 +6,9 @@ import { encodeFqn } from "./databricks-cli";
 function findOnPath(cmd: string): string | undefined {
   for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
     // npx puts every ancestor node_modules/.bin first: a dependency's bin is not the user's tool.
-    if (!dir || dir.split(/[\\/]/).includes("node_modules")) continue;
+    // A relative entry would find whatever the current folder holds.
+    if (!path.isAbsolute(dir) || dir.split(/[\\/]/).includes("node_modules"))
+      continue;
     const candidate = path.join(
       dir,
       cmd + (process.platform === "win32" ? ".exe" : ""),
@@ -44,9 +46,12 @@ function provesSingleWorkspace(status: number, body: unknown): boolean {
 export async function workspaceHostType(
   host: string,
 ): Promise<"unified" | "single" | undefined> {
+  // Unauthenticated, so only an answer over TLS from the host itself is trusted, never a redirect.
+  if (!host.startsWith("https://")) return undefined;
   try {
     const res = await fetch(`${host}/.well-known/databricks-config`, {
       headers: { Accept: "application/json" },
+      redirect: "error",
       signal: AbortSignal.timeout(5000),
     });
     const body: any = await res.json();
@@ -137,6 +142,14 @@ export function printNextSteps({
       `  select it. If the host serves a single workspace, remove ?o=${selector} and`,
     );
     console.log(`  --workspace-id ${selector} from them.\n`);
+  }
+  if (!workspaceId && hostType !== "single") {
+    console.log(
+      `  Could not read the workspace id, so steps 3 and 4 select no workspace. If ${host}`,
+    );
+    console.log(
+      "  serves several workspaces, add ?o=<workspace id> and --workspace-id <workspace id> to them.\n",
+    );
   }
   console.log("  3. Claude Code:");
   console.log(
