@@ -280,6 +280,15 @@ All notable changes to this project will be documented in this file.
 
 # Changelog
 
+# Changelog
+
+## [0.115.2](https://github.com/databricks/appkit/compare/v0.115.1...v0.115.2) (2026-12-18)
+
+### appkit
+
+* **appkit:** use the Apps gateway caller identity for database operations ([#800](https://github.com/databricks/appkit/issues/800)) ([835fa1a](https://github.com/databricks/appkit/commit/835fa1a6a599299822943ce5b14cf103bb2930cc))
+
+
 ## [0.115.1](https://github.com/databricks/appkit/compare/v0.115.0...v0.115.1) (2026-12-17)
 
 ### deps
