@@ -122,8 +122,12 @@ describe("appkit mcp", () => {
       `     https://ws.example.com/ai-gateway/mcp-services/${FQN}\n`,
     );
     expect(log).toHaveBeenCalledWith("  3. Claude Code:");
+    // Quoted: `?` is a glob character in the shell.
     expect(log).toHaveBeenCalledWith(
-      `     ug mcp add --agents claude --workspace https://ws.example.com --names ${FQN}\n`,
+      `     ug mcp add --agents claude --workspace 'https://ws.example.com?o=123' --names ${FQN}`,
+    );
+    expect(log).toHaveBeenCalledWith(
+      "     ug configure --workspace 'https://ws.example.com?o=123'\n",
     );
     expect(log).toHaveBeenCalledWith(
       '  4. Claude Desktop: add to "mcpServers" in claude_desktop_config.json:',
@@ -136,6 +140,8 @@ describe("appkit mcp", () => {
         `https://ws.example.com/ai-gateway/mcp-services/${FQN}`,
         "--host",
         "https://ws.example.com",
+        "--workspace-id",
+        "123",
         "--profile",
         "DEFAULT",
       ],
@@ -156,7 +162,7 @@ describe("appkit mcp", () => {
     await run("register", FQN, "--app", "my-app");
     expect(desktopEntry().command).toBe("ug");
     expect(log).toHaveBeenCalledWith(
-      "     uv tool install git+https://github.com/databricks/unity-gateway",
+      "     uv tool install git+https://github.com/databricks/unity-gateway@v0.2.8",
     );
     expect(log).toHaveBeenCalledWith(
       '  then set "command" below to the path `which ug` prints.\n',
@@ -184,6 +190,8 @@ describe("appkit mcp", () => {
       `https://ws.example.com/ai-gateway/mcp-services/${FQN}`,
       "--host",
       "https://ws.example.com",
+      "--workspace-id",
+      "123",
     ]);
   });
 
@@ -248,6 +256,10 @@ describe("appkit mcp", () => {
         `     https://ws.example.com/mcp-service-login?name=${FQN}\n`,
       );
       expect(log.mock.calls.flat().join("\n")).not.toContain("&o=");
+      expect(log).toHaveBeenCalledWith(
+        `     ug mcp add --agents claude --workspace https://ws.example.com --names ${FQN}`,
+      );
+      expect(desktopEntry().args).not.toContain("--workspace-id");
       expect(errLog).not.toHaveBeenCalled();
       expect(process.exitCode).toBeUndefined();
     },
@@ -743,7 +755,7 @@ describe("appkit mcp", () => {
       "     https://ws.example.com/mcp-service-login?name=a.b.c%23x&o=123\n",
     );
     expect(log).toHaveBeenCalledWith(
-      "     ug mcp add --agents claude --workspace https://ws.example.com --names 'a.b.c#x'\n",
+      "     ug mcp add --agents claude --workspace 'https://ws.example.com?o=123' --names 'a.b.c#x'",
     );
     expect(desktopEntry("a.b.c#x").args[2]).toBe(
       "https://ws.example.com/ai-gateway/mcp-services/a.b.c%23x",
@@ -753,7 +765,7 @@ describe("appkit mcp", () => {
   it("escapes apostrophes in the Claude Code command", async () => {
     await run("register", "a.b.c'x", "--app", "my-app");
     expect(log).toHaveBeenCalledWith(
-      "     ug mcp add --agents claude --workspace https://ws.example.com --names 'a.b.c'\\''x'\n",
+      "     ug mcp add --agents claude --workspace 'https://ws.example.com?o=123' --names 'a.b.c'\\''x'",
     );
   });
 

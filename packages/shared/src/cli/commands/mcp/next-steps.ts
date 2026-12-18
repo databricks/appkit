@@ -25,6 +25,9 @@ function sh(arg: string): string {
   return /^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, "'\\''")}'`;
 }
 
+// Pinned to a release tag so the hint never installs an unreleased revision; bump it with ug releases.
+const UG_INSTALL = "git+https://github.com/databricks/unity-gateway@v0.2.8";
+
 export function printNextSteps({
   fqn,
   host,
@@ -40,6 +43,10 @@ export function printNextSteps({
   const databricks = findOnPath("databricks");
   const gatewayUrl = `${host}/ai-gateway/mcp-services/${encodeFqn(fqn)}`;
   const loginUrl = `${host}/mcp-service-login?name=${encodeURIComponent(fqn)}${workspaceId ? `&o=${encodeURIComponent(workspaceId)}` : ""}`;
+  // A host can serve several workspaces; ug selects one with `?o=` and mcp-proxy with --workspace-id.
+  const ugWorkspace = workspaceId
+    ? `${host}?o=${encodeURIComponent(workspaceId)}`
+    : host;
   // Desktop starts with a minimal PATH; ug needs databricks for auth, but npx's short-lived shell PATH must not be copied.
   const PATH = [
     ...new Set([
@@ -59,6 +66,8 @@ export function printNextSteps({
           gatewayUrl,
           "--host",
           host,
+          // The flag ug itself writes into the client configs it generates.
+          ...(workspaceId ? ["--workspace-id", workspaceId] : []),
           ...(profile ? ["--profile", profile] : []),
         ],
         env: { PATH },
@@ -75,15 +84,16 @@ export function printNextSteps({
     console.log(
       "  Steps 3 and 4 use `ug`, which was not found on PATH. Install it with:",
     );
-    console.log(
-      "     uv tool install git+https://github.com/databricks/unity-gateway",
-    );
+    console.log(`     uv tool install ${UG_INSTALL}`);
     console.log('  then set "command" below to the path `which ug` prints.\n');
   }
   console.log("  3. Claude Code:");
   console.log(
-    `     ug mcp add --agents claude --workspace ${sh(host)} --names ${sh(fqn)}\n`,
+    `     ug mcp add --agents claude --workspace ${sh(ugWorkspace)} --names ${sh(fqn)}`,
   );
+  // ug mcp add refuses a workspace other than the one ug is set up for.
+  console.log("     If ug is set up for another workspace, switch first with:");
+  console.log(`     ug configure --workspace ${sh(ugWorkspace)}\n`);
   console.log(
     '  4. Claude Desktop: add to "mcpServers" in claude_desktop_config.json:',
   );

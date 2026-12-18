@@ -24,10 +24,10 @@ After a successful run, the command prints:
 
 - A sign-in link each user opens once.
 - The Unity Gateway URL for Genie One and connectors.
-- A `ug mcp add` command for Claude Code.
+- A `ug mcp add` command for Claude Code, with the `ug configure --workspace` command that switches `ug` to this workspace first when it is set up for another one.
 - A Claude Desktop `mcpServers` entry using `ug mcp-proxy`.
 
-Install `ug` with `uv tool install git+https://github.com/databricks/unity-gateway` if it is not on your PATH. If the workspace host cannot be determined, the command prints a warning instead of next steps.
+Install `ug` with `uv tool install git+https://github.com/databricks/unity-gateway@v0.2.8` if it is not on your PATH. If the workspace host cannot be determined, the command prints a warning instead of next steps.
 
 A new service is created without `include_tool_selectors`. Re-registering an existing service only changes its source to the app and keeps every other field of its config, such as tool selectors, rate limits and policy attachments (`service_policies`). A connection-backed service's `source_connection` is replaced by the app source. If the service changes between the command reading it and updating it, the update fails instead of overwriting that change: run the command again. If its current config or etag can't be read, the service is left unchanged.
 
