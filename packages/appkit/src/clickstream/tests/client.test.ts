@@ -150,6 +150,20 @@ it("keeps the tab session on reload and rotates after 30 idle minutes", async ()
   expect(attributes(1)["session.id"]).toEqual(attributes(0)["session.id"]);
   expect(attributes(2)["session.id"]).not.toEqual(attributes(1)["session.id"]);
 });
+it("keeps its own session when the opener's storage is inaccessible", async () => {
+  client.init();
+  await client.flush();
+  client.shutdown();
+  vi.stubGlobal("opener", {
+    get sessionStorage() {
+      throw new DOMException("Cross-origin opener", "SecurityError");
+    },
+  });
+  client.init();
+  await client.flush();
+  expect(attributes(1)["session.id"]).toEqual(attributes(0)["session.id"]);
+});
+
 it("discards invalid storage and works in memory when access is denied", async () => {
   vi.spyOn(Storage.prototype, "getItem").mockReturnValue(
     JSON.stringify({ id: "bad", last: Date.now() }),

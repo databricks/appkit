@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { build } from "esbuild";
 import { z } from "zod";
 
@@ -82,6 +82,59 @@ const envelope = z.object({
       }),
     )
     .length(1),
+});
+
+test("a same-origin popup starts its own session and keeps it on reload", async ({
+  page,
+  context,
+}) => {
+  await context.setExtraHTTPHeaders(auth);
+  const asset = await script("node");
+  const receiver = await collector();
+  async function sessionFor(tab: Page) {
+    const before = receiver.requests.length;
+    await tab.getByRole("button", { name: "Initialize" }).click();
+    await tab.getByRole("button", { name: "Export" }).click();
+    await expect(tab.locator("output")).toHaveText("Export complete");
+    const views = receiver.requests
+      .slice(before)
+      .flatMap(
+        ({ body }) =>
+          envelope.parse(JSON.parse(body)).resourceLogs[0].scopeLogs[0]
+            .logRecords,
+      )
+      .filter((row) => row.eventName === "page_view");
+    expect(views).toHaveLength(1);
+    const session = views[0].attributes.find(
+      (a) => a.key === "databricks.app.analytics.session.id",
+    );
+    return z.string().uuid().parse(session?.value.stringValue);
+  }
+  try {
+    const server = await startHost("node", receiver.endpoint, {
+      html,
+      script: asset,
+    });
+    try {
+      await page.goto(server.url);
+      const parent = await sessionFor(page);
+      const opened = page.waitForEvent("popup");
+      await page.evaluate(() => {
+        window.open("/", "_blank");
+      });
+      const popup = await opened;
+      const child = await sessionFor(popup);
+      expect(child).not.toBe(parent);
+      await popup.reload();
+      expect(await sessionFor(popup)).toBe(child);
+      await page.reload();
+      expect(await sessionFor(page)).toBe(parent);
+    } finally {
+      await server.close();
+    }
+  } finally {
+    receiver.close();
+  }
 });
 
 const python = hasPython();

@@ -5,9 +5,11 @@ import { subscribe } from "./vitals";
 type Options = { webVitals?: boolean; includePath?: boolean };
 type Session = { id: string; last: number };
 const key = "databricks.app.clickstream.session";
-function storedSession(): Session | undefined {
+function storedSession(owner: Window): Session | undefined {
   try {
-    const data: unknown = JSON.parse(sessionStorage.getItem(key) ?? "null");
+    const data: unknown = JSON.parse(
+      owner.sessionStorage.getItem(key) ?? "null",
+    );
     if (
       data &&
       typeof data === "object" &&
@@ -22,13 +24,21 @@ function storedSession(): Session | undefined {
     )
       return { id: data.id, last: data.last };
   } catch {
-    // Malformed or blocked tab storage starts a new in-memory session.
+    // Storage can be malformed, blocked or owned by a cross-origin opener.
   }
 }
 
 function start(options: Options) {
   const queue = delivery();
-  let current = storedSession();
+  let current = storedSession(window);
+  // A popup inherits a copy of the opener's storage. Its own ID must survive reloads.
+  if (
+    current &&
+    window.opener &&
+    storedSession(window.opener)?.id === current.id
+  ) {
+    current = undefined;
+  }
   const includePath = options.includePath === true;
   function session() {
     const last = Date.now();
