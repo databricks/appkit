@@ -33,6 +33,12 @@ vi.mock("node:child_process", () => ({
 import { mcpCommand } from "./index";
 
 const FQN = "main.default.my_app";
+// `databricks auth profiles --skip-validate -o json`: the profiles the config file holds.
+const listed = (...profiles: object[]) => JSON.stringify({ profiles });
+const PROFILES = listed(
+  { name: "DEFAULT", host: "https://ws.example.com", workspace_id: "123" },
+  { name: "dev", host: "https://ws.example.com", workspace_id: "123" },
+);
 const ok = (out = "{}") => ({ out });
 const notFound = { err: "Error: 404 NOT_FOUND mcp service does not exist" };
 const api = (method: string) => calls.filter((c) => c[1] === method);
@@ -54,15 +60,53 @@ async function run(...argv: string[]) {
 describe("appkit mcp", () => {
   let log: ReturnType<typeof vi.spyOn>;
   let errLog: ReturnType<typeof vi.spyOn>;
+  let binDir: string;
+  // The unauthenticated /.well-known/databricks-config read that tells a unified host apart.
+  let hostConfig: ReturnType<typeof vi.fn>;
+  const desktopEntry = (fqn = FQN) => {
+    const json = log.mock.calls.find(([msg]: string[]) =>
+      msg.trim().startsWith("{"),
+    )?.[0];
+    return JSON.parse(json).mcpServers[fqn];
+  };
   beforeEach(() => {
+    binDir = fs.mkdtempSync(
+      path.join(process.env.TMPDIR ?? os.tmpdir(), "mcp-bin-"),
+    );
+    for (const cmd of ["ug", "databricks"]) {
+      fs.writeFileSync(path.join(binDir, cmd), "", { mode: 0o755 });
+    }
+    vi.stubEnv("PATH", binDir);
+    vi.stubEnv("DATABRICKS_CONFIG_FILE", undefined);
+    // What a single-workspace host answers.
+    hostConfig = vi.fn(async () =>
+      Response.json({ host_type: "workspace", workspace_id: "123" }),
+    );
+    vi.stubGlobal("fetch", hostConfig);
     calls.length = 0;
     rawCalls.length = 0;
     process.exitCode = undefined;
     log = vi.spyOn(console, "log").mockImplementation(() => {});
     errLog = vi.spyOn(console, "error").mockImplementation(() => {});
     respond = (args) => {
+      if (args[0] === "auth" && args[1] === "profiles") return ok(PROFILES);
       if (args[0] === "auth")
-        return ok('{"details":{"host":"https://ws.example.com/"}}');
+        return ok(
+          JSON.stringify({
+            details: {
+              host: "https://ws.example.com/",
+              configuration: {
+                // Like the CLI: the profile --profile names, else the default one.
+                profile: {
+                  value: args.includes("--profile")
+                    ? args[args.indexOf("--profile") + 1]
+                    : "DEFAULT",
+                },
+                workspace_id: { value: "123" },
+              },
+            },
+          }),
+        );
       if (args[1] === "get")
         return args[2].startsWith(APP_PERMS) ? appAcl() : notFound;
       return ok();
@@ -70,10 +114,13 @@ describe("appkit mcp", () => {
   });
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    fs.rmSync(binDir, { recursive: true, force: true });
     process.exitCode = undefined;
   });
 
-  it("creates the service with source_app and no include_tool_selectors, then prints the gateway URL", async () => {
+  it("creates the service with source_app and no include_tool_selectors, then prints all four next steps", async () => {
     await run("register", FQN, "--app", "my-app");
     const [post] = api("post");
     expect(post[2]).toBe(
@@ -82,14 +129,607 @@ describe("appkit mcp", () => {
     expect(body(post)).toEqual({
       config: { source_app: { name: "my-app", mcp_path: "/mcp" } },
     });
+    expect(log).toHaveBeenCalledWith("\nNext steps:\n");
     expect(log).toHaveBeenCalledWith(
-      `Unity Gateway URL: https://ws.example.com/ai-gateway/mcp-services/${FQN}`,
+      "  1. Each user signs in once, by opening:",
     );
+    expect(log).toHaveBeenCalledWith(
+      `     https://ws.example.com/mcp-service-login?name=${FQN}&o=123\n`,
+    );
+    expect(log).toHaveBeenCalledWith(
+      "  2. Unity Gateway URL, for Genie One and connectors:",
+    );
+    expect(log).toHaveBeenCalledWith(
+      `     https://ws.example.com/ai-gateway/mcp-services/${FQN}\n`,
+    );
+    expect(log).toHaveBeenCalledWith("  3. Claude Code:");
+    // A single-workspace host: the bare host, the workspace key ug already has for it.
+    expect(hostConfig).toHaveBeenCalledWith(
+      "https://ws.example.com/.well-known/databricks-config",
+      expect.objectContaining({ redirect: "error" }),
+    );
+    expect(log).toHaveBeenCalledWith(
+      `     ug mcp add --agents claude --workspace https://ws.example.com --names ${FQN}`,
+    );
+    expect(log).toHaveBeenCalledWith(
+      "     ug configure --workspace https://ws.example.com\n",
+    );
+    expect(log).toHaveBeenCalledWith(
+      '  4. Claude Desktop: add to "mcpServers" in claude_desktop_config.json:',
+    );
+    expect(desktopEntry()).toEqual({
+      command: path.join(binDir, "ug"),
+      args: [
+        "mcp-proxy",
+        "--url",
+        `https://ws.example.com/ai-gateway/mcp-services/${FQN}`,
+        "--host",
+        "https://ws.example.com",
+        "--profile",
+        "DEFAULT",
+      ],
+      env: {
+        PATH: [
+          ...new Set([binDir, "/usr/bin", "/bin", "/usr/sbin", "/sbin"]),
+        ].join(path.delimiter),
+      },
+    });
+    expect(desktopEntry().env.PATH.split(path.delimiter)[0]).toBe(binDir);
+    expect(log.mock.calls.flat().join("\n")).not.toContain("uv tool install");
+    expect(log.mock.calls.flat().join("\n")).not.toContain(
+      "no Databricks CLI profile",
+    );
+    expect(api("get")).toHaveLength(1);
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it("prints an install hint and a placeholder command when ug is not on PATH", async () => {
+    fs.rmSync(path.join(binDir, "ug"));
+    await run("register", FQN, "--app", "my-app");
+    expect(desktopEntry().command).toBe("ug");
+    expect(log).toHaveBeenCalledWith(
+      "     uv tool install git+https://github.com/databricks/unity-gateway@73e0d197d0f454dae0b65e02f9b2d12665acae9b",
+    );
+    expect(log).toHaveBeenCalledWith(
+      '  then set "command" below to the path `which ug` prints.\n',
+    );
+    expect(
+      log.mock.calls.filter(([msg]: string[]) =>
+        msg.includes("uv tool install"),
+      ),
+    ).toHaveLength(1);
+    expect(desktopEntry().env.PATH.split(path.delimiter)[0]).toBe(binDir);
+  });
+
+  it("omits --profile from Desktop args when neither the flag nor resolved auth has one", async () => {
+    const base = respond;
+    respond = (args) =>
+      args[1] === "describe"
+        ? ok(
+            '{"details":{"host":"https://ws.example.com","configuration":{"workspace_id":{"value":"123"}}}}',
+          )
+        : base(args);
+    await run("register", FQN, "--app", "my-app");
+    expect(desktopEntry().args).toEqual([
+      "mcp-proxy",
+      "--url",
+      `https://ws.example.com/ai-gateway/mcp-services/${FQN}`,
+      "--host",
+      "https://ws.example.com",
+    ]);
+    expect(log).toHaveBeenCalledWith(
+      "     Found no Databricks CLI profile for this workspace. Create one with `databricks auth login --host https://ws.example.com`",
+    );
+
+    // On a host that may serve several workspaces, the profile to create names this one.
+    hostConfig.mockImplementation(async () =>
+      Response.json({ host_type: "unified" }),
+    );
+    log.mockClear();
+    await run("register", FQN, "--app", "my-app");
+    expect(log).toHaveBeenCalledWith(
+      "     Found no Databricks CLI profile for this workspace. Create one with `databricks auth login --host https://ws.example.com --workspace-id 123`",
+    );
+  });
+
+  it("uses the CLI's resolved profile only when `databricks auth profiles` lists it", async () => {
+    // What `databricks auth describe` says with DATABRICKS_HOST and DATABRICKS_TOKEN and no config file.
+    const envOnly = JSON.stringify({
+      details: {
+        host: "https://ws.example.com",
+        configuration: {
+          host: {
+            value: "https://ws.example.com",
+            source: { type: "environment variable", name: "DATABRICKS_HOST" },
+          },
+          profile: {
+            value: "default",
+            source: { type: "dynamic configuration" },
+          },
+          workspace_id: { value: "123" },
+        },
+      },
+    });
+    const base = respond;
+    respond = (args) => (args[1] === "describe" ? ok(envOnly) : base(args));
+    await run("register", FQN, "--app", "my-app");
+    expect(desktopEntry().args).not.toContain("--profile");
+    expect(log).toHaveBeenCalledWith(
+      '     and add "--profile", "<its name>" to "args".',
+    );
+
+    // DATABRICKS_CONFIG_PROFILE=dev with the host from DATABRICKS_HOST: a real profile, so it's kept.
+    const envProfile = JSON.stringify({
+      details: {
+        host: "https://ws.example.com",
+        configuration: {
+          host: {
+            value: "https://ws.example.com",
+            source: { type: "environment variable", name: "DATABRICKS_HOST" },
+          },
+          profile: {
+            value: "dev",
+            source: {
+              type: "environment variable",
+              name: "DATABRICKS_CONFIG_PROFILE",
+            },
+          },
+          workspace_id: { value: "123" },
+        },
+      },
+    });
+    respond = (args) => (args[1] === "describe" ? ok(envProfile) : base(args));
+    log.mockClear();
+    await run("register", FQN, "--app", "my-app");
+    expect(desktopEntry().args.slice(-2)).toEqual(["--profile", "dev"]);
+    expect(log.mock.calls.flat().join("\n")).not.toContain(
+      "no Databricks CLI profile",
+    );
+
+    // No profile list (no config file): nothing proves the profile, so it's left out.
+    respond = (args) =>
+      args[1] === "profiles"
+        ? {
+            err: "Error: cannot parse config file: no configuration file found",
+          }
+        : args[1] === "describe"
+          ? ok(envProfile)
+          : base(args);
+    log.mockClear();
+    await run("register", FQN, "--app", "my-app");
+    expect(desktopEntry().args).not.toContain("--profile");
+
+    // A listed profile of the same name that points elsewhere would give Desktop another
+    // workspace's credentials: environment variables overrode its host, or it names another id.
+    for (const other of [
+      { name: "dev", host: "https://other.example.com", workspace_id: "123" },
+      { name: "dev", host: "https://ws.example.com", workspace_id: "999" },
+    ]) {
+      respond = (args) =>
+        args[1] === "profiles"
+          ? ok(listed(other))
+          : args[1] === "describe"
+            ? ok(envProfile)
+            : base(args);
+      log.mockClear();
+      await run("register", FQN, "--app", "my-app");
+      expect(desktopEntry().args).not.toContain("--profile");
+    }
+    // The same hostname over http is another origin.
+    respond = (args) =>
+      args[1] === "profiles"
+        ? ok(listed({ name: "dev", host: "http://ws.example.com" }))
+        : args[1] === "describe"
+          ? ok(envProfile)
+          : base(args);
+    log.mockClear();
+    await run("register", FQN, "--app", "my-app");
+    expect(desktopEntry().args).not.toContain("--profile");
+
+    // The same host written without its scheme or with a trailing slash is still this host.
+    respond = (args) =>
+      args[1] === "profiles"
+        ? ok(listed({ name: "dev", host: "ws.example.com/" }))
+        : args[1] === "describe"
+          ? ok(envProfile)
+          : base(args);
+    log.mockClear();
+    await run("register", FQN, "--app", "my-app");
+    expect(desktopEntry().args.slice(-2)).toEqual(["--profile", "dev"]);
+
+    // The workspace id can come from the metastore assignment instead of `auth describe`; the
+    // profile is checked against that final id, and dropped when no id can prove it.
+    const noId =
+      '{"details":{"host":"https://ws.example.com","configuration":{"profile":{"value":"dev"}}}}';
+    for (const [metastore, kept] of [
+      [ok('{"workspace_id":123}'), false],
+      [ok('{"workspace_id":999}'), true],
+      [{ err: "Error: no metastore assignment" }, false],
+    ] as const) {
+      respond = (args) =>
+        args[1] === "profiles"
+          ? ok(
+              listed({
+                name: "dev",
+                host: "https://ws.example.com",
+                workspace_id: "999",
+              }),
+            )
+          : args[1] === "describe"
+            ? ok(noId)
+            : args[2] === "/api/2.1/unity-catalog/current-metastore-assignment"
+              ? metastore
+              : base(args);
+      log.mockClear();
+      await run("register", FQN, "--app", "my-app");
+      expect(desktopEntry().args.includes("--profile")).toBe(kept);
+    }
+
+    // An explicit --profile that holds this host is kept, and no hint is printed.
+    respond = base;
+    log.mockClear();
+    await run("register", FQN, "--app", "my-app", "--profile", "dev");
+    expect(desktopEntry().args.slice(-2)).toEqual(["--profile", "dev"]);
+    expect(log.mock.calls.flat().join("\n")).not.toContain(
+      "no Databricks CLI profile",
+    );
+
+    // Even an explicit --profile is checked: DATABRICKS_HOST can override its host for this run.
+    respond = (args) =>
+      args[1] === "describe"
+        ? ok(
+            '{"details":{"host":"https://other.example.com","configuration":{"profile":{"value":"dev"},"workspace_id":{"value":"123"}}}}',
+          )
+        : base(args);
+    log.mockClear();
+    await run("register", FQN, "--app", "my-app", "--profile", "dev");
+    expect(desktopEntry().args).not.toContain("--profile");
+    expect(log.mock.calls.flat().join("\n")).toContain(
+      "no Databricks CLI profile",
+    );
+  });
+
+  // The one rule: only a 200 with a plain JSON object whose host_type is the string "workspace"
+  // drops the selector. Every other outcome keeps it, with the note unless the host is unified.
+  const json =
+    (body: unknown, status = 200) =>
+    async () =>
+      Response.json(body, { status });
+  const fails = (err: Error) => async (): Promise<Response> => {
+    throw err;
+  };
+  const single = { host_type: "workspace", workspace_id: "123" };
+  it.each<[string, () => Promise<Response>, "drop" | "keep" | "keep, no note"]>(
+    [
+      ["200 with host_type workspace", json(single), "drop"],
+      [
+        "200 with host_type WORKSPACE",
+        json({ host_type: "WORKSPACE", workspace_id: 123 }),
+        "drop",
+      ],
+      [
+        "200 with host_type workspace for another workspace",
+        json({ host_type: "workspace", workspace_id: "999" }),
+        "keep",
+      ],
+      [
+        "200 with host_type workspace and no workspace_id",
+        json({ host_type: "workspace" }),
+        "keep",
+      ],
+      ["201", json(single, 201), "keep"],
+      ["401", json(single, 401), "keep"],
+      ["404", json(single, 404), "keep"],
+      ["429", json(single, 429), "keep"],
+      ["500", json(single, 500), "keep"],
+      ["503", json(single, 503), "keep"],
+      ["a network error", fails(new TypeError("fetch failed")), "keep"],
+      [
+        "a timeout",
+        fails(new DOMException("The operation timed out.", "TimeoutError")),
+        "keep",
+      ],
+      ["invalid JSON", async () => new Response("<html>"), "keep"],
+      ["an empty body", async () => new Response(""), "keep"],
+      ["an array body", json([single]), "keep"],
+      ["a string body", json("workspace"), "keep"],
+      ["a number body", json(42), "keep"],
+      ["a null body", json(null), "keep"],
+      ["no host_type", json({}), "keep"],
+      ["a null host_type", json({ host_type: null }), "keep"],
+      ["an array host_type", json({ host_type: ["workspace"] }), "keep"],
+      [
+        "an object host_type",
+        json({ host_type: { value: "workspace" } }),
+        "keep",
+      ],
+      ["a number host_type", json({ host_type: 1 }), "keep"],
+      ["an unknown host_type", json({ host_type: "account" }), "keep"],
+      ["an empty host_type", json({ host_type: "" }), "keep"],
+      ["host_type unified", json({ host_type: "UNIFIED" }), "keep, no note"],
+    ],
+  )(
+    "keeps or drops the workspace selector for a host config answering %s",
+    async (_case, answer, outcome) => {
+      hostConfig.mockImplementation(answer);
+      await run("register", FQN, "--app", "my-app");
+      const keep = outcome !== "drop";
+      // Double-quoted, which every shell reads alike: `?` is a glob character in POSIX shells.
+      const ws = keep
+        ? '"https://ws.example.com?o=123"'
+        : "https://ws.example.com";
+      expect(log).toHaveBeenCalledWith(
+        `     ug mcp add --agents claude --workspace ${ws} --names ${FQN}`,
+      );
+      expect(log).toHaveBeenCalledWith(`     ug configure --workspace ${ws}\n`);
+      expect(desktopEntry().args).toEqual([
+        "mcp-proxy",
+        "--url",
+        `https://ws.example.com/ai-gateway/mcp-services/${FQN}`,
+        "--host",
+        "https://ws.example.com",
+        ...(keep ? ["--workspace-id", "123"] : []),
+        "--profile",
+        "DEFAULT",
+      ]);
+      expect(
+        log.mock.calls.flat().join("\n").includes("Could not confirm"),
+      ).toBe(outcome === "keep");
+      expect(errLog).not.toHaveBeenCalled();
+      expect(process.exitCode).toBeUndefined();
+    },
+  );
+
+  it("accepts a numeric workspace id from resolved auth", async () => {
+    const base = respond;
+    respond = (args) =>
+      args[1] === "describe"
+        ? ok(
+            '{"details":{"host":"https://ws.example.com","configuration":{"workspace_id":{"value":456}}}}',
+          )
+        : base(args);
+    await run("register", FQN, "--app", "my-app");
+    expect(log).toHaveBeenCalledWith(
+      `     https://ws.example.com/mcp-service-login?name=${FQN}&o=456\n`,
+    );
+    expect(api("get")).toHaveLength(1);
+  });
+
+  it.each([undefined, ""])(
+    "falls back to the metastore assignment for workspace id %s",
+    async (workspaceId) => {
+      const base = respond;
+      respond = (args) =>
+        args[1] === "describe"
+          ? ok(
+              JSON.stringify({
+                details: {
+                  host: "https://ws.example.com",
+                  configuration: { workspace_id: { value: workspaceId } },
+                },
+              }),
+            )
+          : args[2] === "/api/2.1/unity-catalog/current-metastore-assignment"
+            ? ok('{"workspace_id":789}')
+            : base(args);
+      await run("register", FQN, "--app", "my-app", "--profile", "dev");
+      expect(calls).toContainEqual([
+        "api",
+        "get",
+        "/api/2.1/unity-catalog/current-metastore-assignment",
+        "--profile",
+        "dev",
+      ]);
+      expect(log).toHaveBeenCalledWith(
+        `     https://ws.example.com/mcp-service-login?name=${FQN}&o=789\n`,
+      );
+    },
+  );
+
+  it.each([{ err: "Error: no metastore assignment" }, ok("{}")])(
+    "prints a sign-in link without workspace id when the fallback has none: %j",
+    async (fallback) => {
+      const base = respond;
+      respond = (args) =>
+        args[1] === "describe"
+          ? ok('{"details":{"host":"https://ws.example.com"}}')
+          : args[2] === "/api/2.1/unity-catalog/current-metastore-assignment"
+            ? fallback
+            : base(args);
+      await run("register", FQN, "--app", "my-app");
+      expect(log).toHaveBeenCalledWith(
+        `     https://ws.example.com/mcp-service-login?name=${FQN}\n`,
+      );
+      expect(log.mock.calls.flat().join("\n")).not.toContain("&o=");
+      expect(log).toHaveBeenCalledWith(
+        `     ug mcp add --agents claude --workspace https://ws.example.com --names ${FQN}`,
+      );
+      expect(desktopEntry().args).not.toContain("--workspace-id");
+      // A single-workspace host (the default fake) needs no selector, so nothing is said.
+      expect(log.mock.calls.flat().join("\n")).not.toContain(
+        "Could not read the workspace id",
+      );
+      expect(errLog).not.toHaveBeenCalled();
+      expect(process.exitCode).toBeUndefined();
+
+      // Any other host might serve several workspaces, and none can be selected, so the client
+      // setup would reach whatever workspace ug has saved: it's withheld, with the reason.
+      hostConfig.mockImplementation(async () =>
+        Response.json({ host_type: "unified" }),
+      );
+      log.mockClear();
+      await run("register", FQN, "--app", "my-app");
+      const out = log.mock.calls.flat().join("\n");
+      expect(out).toContain(
+        `https://ws.example.com/ai-gateway/mcp-services/${FQN}`,
+      );
+      expect(out).not.toContain("mcpServers");
+      expect(out).not.toContain("ug mcp add");
+      expect(out).toContain(
+        "  3-4. The Claude Code and Claude Desktop setup is not printed: the workspace id could not be read",
+      );
+      expect(process.exitCode).toBeUndefined();
+    },
+  );
+
+  it("prints no client setup for a host without TLS, except this machine", async () => {
+    const base = respond;
+    const at = (host: string) => (args: string[]) =>
+      args[1] === "describe"
+        ? ok(
+            JSON.stringify({
+              details: {
+                host,
+                configuration: { workspace_id: { value: "123" } },
+              },
+            }),
+          )
+        : base(args);
+    respond = at("http://ws.example.com");
+    await run("register", FQN, "--app", "my-app");
+    // Unauthenticated over plain HTTP, so its host config isn't trusted either.
+    expect(hostConfig).not.toHaveBeenCalled();
+    const out = log.mock.calls.flat().join("\n");
+    expect(out).not.toContain("mcpServers");
+    expect(out).not.toContain("ug mcp add");
+    expect(out).toContain(
+      "  3-4. The Claude Code and Claude Desktop setup is not printed: http://ws.example.com isn't served over https",
+    );
+
+    respond = at("http://localhost:8080");
+    log.mockClear();
+    await run("register", FQN, "--app", "my-app");
+    expect(desktopEntry().args).toContain("http://localhost:8080");
+  });
+
+  it("reads the host config of an https host whatever the scheme's case", async () => {
+    const base = respond;
+    respond = (args) =>
+      args[1] === "describe"
+        ? ok(
+            '{"details":{"host":"HTTPS://ws.example.com","configuration":{"workspace_id":{"value":"123"}}}}',
+          )
+        : base(args);
+    await run("register", FQN, "--app", "my-app");
+    expect(hostConfig).toHaveBeenCalled();
+    expect(desktopEntry().args).not.toContain("--workspace-id");
+  });
+
+  it("adds --use-pat for a profile that authenticates with a personal access token", async () => {
+    const base = respond;
+    for (const [profiles, describeType] of [
+      [
+        listed({
+          name: "DEFAULT",
+          host: "https://ws.example.com",
+          auth_type: "pat",
+        }),
+        "databricks-cli",
+      ],
+      // Unvalidated, the list types no profile; this run's own type then tells.
+      [listed({ name: "DEFAULT", host: "https://ws.example.com" }), "pat"],
+    ]) {
+      respond = (args) =>
+        args[1] === "profiles"
+          ? ok(profiles)
+          : args[1] === "describe"
+            ? ok(
+                JSON.stringify({
+                  details: {
+                    host: "https://ws.example.com",
+                    auth_type: describeType,
+                    configuration: {
+                      profile: { value: "DEFAULT" },
+                      workspace_id: { value: "123" },
+                    },
+                  },
+                }),
+              )
+            : base(args);
+      log.mockClear();
+      await run("register", FQN, "--app", "my-app");
+      expect(desktopEntry().args.slice(-3)).toEqual([
+        "--profile",
+        "DEFAULT",
+        "--use-pat",
+      ]);
+    }
+    // An OAuth profile gets no --use-pat (the default fake).
+    respond = base;
+    log.mockClear();
+    await run("register", FQN, "--app", "my-app");
+    expect(desktopEntry().args).not.toContain("--use-pat");
+  });
+
+  it("names the config file the profile was checked in, absolute, for Claude Desktop", async () => {
+    vi.stubEnv("DATABRICKS_CONFIG_FILE", "~/alt.databrickscfg");
+    await run("register", FQN, "--app", "my-app");
+    expect(desktopEntry().env.DATABRICKS_CONFIG_FILE).toBe(
+      path.join(os.homedir(), "alt.databrickscfg"),
+    );
+    vi.stubEnv("DATABRICKS_CONFIG_FILE", "alt.databrickscfg");
+    log.mockClear();
+    await run("register", FQN, "--app", "my-app");
+    expect(desktopEntry().env.DATABRICKS_CONFIG_FILE).toBe(
+      path.resolve("alt.databrickscfg"),
+    );
+  });
+
+  it("quotes shell commands so POSIX shells, cmd.exe and PowerShell all read them alike", async () => {
+    // The text may be pasted on another platform than the one that printed it, so no platform check:
+    // inside double quotes, `&` (a command separator in cmd.exe and POSIX shells) is literal everywhere.
+    await run("register", "a.b.c&calc", "--app", "my-app");
+    expect(log).toHaveBeenCalledWith(
+      '     ug mcp add --agents claude --workspace https://ws.example.com --names "a.b.c&calc"',
+    );
+
+    // `%` (cmd.exe), `$` (PowerShell and POSIX shells) and `!` stay active even in double quotes, so
+    // no quoting is safe everywhere: the command isn't printed, while the JSON entry needs no shell.
+    for (const name of ["a.b.c%PATH%", "a.b.c$(calc)", "a.b.c!x"]) {
+      log.mockClear();
+      await run("register", name, "--app", "my-app");
+      const out = log.mock.calls.flat().join("\n");
+      expect(out).not.toContain(
+        "ug mcp add --agents claude --workspace https://ws.example.com --names",
+      );
+      expect(out).toContain(
+        "Not printed: the workspace URL or service name holds characters",
+      );
+      expect(desktopEntry(name).command).toBe(path.join(binDir, "ug"));
+    }
+  });
+
+  it("skips relative PATH entries when finding ug and databricks", async () => {
+    vi.stubEnv("PATH", path.relative(process.cwd(), binDir));
+    await run("register", FQN, "--app", "my-app");
+    expect(desktopEntry().command).toBe("ug");
+  });
+
+  it("skips node_modules folders, which npx puts first on PATH, when finding ug and databricks", async () => {
+    const bins = path.join(binDir, "project", "node_modules", ".bin");
+    fs.mkdirSync(bins, { recursive: true });
+    for (const cmd of ["ug", "databricks"]) {
+      fs.writeFileSync(path.join(bins, cmd), "", { mode: 0o755 });
+    }
+    vi.stubEnv("PATH", `${bins}${path.delimiter}${binDir}`);
+    await run("register", FQN, "--app", "my-app");
+    expect(desktopEntry().command).toBe(path.join(binDir, "ug"));
+    expect(desktopEntry().env.PATH.split(path.delimiter)[0]).toBe(binDir);
+  });
+
+  it("ignores non-executable files and directories when finding ug on PATH", async () => {
+    fs.chmodSync(path.join(binDir, "ug"), 0o644);
+    const other = path.join(binDir, "other");
+    fs.mkdirSync(path.join(other, "ug"), { recursive: true });
+    vi.stubEnv("PATH", `${binDir}${path.delimiter}${other}`);
+    await run("register", FQN, "--app", "my-app");
+    expect(desktopEntry().command).toBe("ug");
+    expect(process.exitCode).toBeUndefined();
   });
 
   it("updates with PATCH, keeping tool selectors and rate limits and dropping source_connection", async () => {
     respond = (args) =>
-      args[0] === "auth"
+      args[1] === "describe"
         ? ok('{"details":{"host":"https://h"}}')
         : args[1] === "get"
           ? ok(
@@ -128,7 +768,7 @@ describe("appkit mcp", () => {
       some_future_field: { enabled: true },
     };
     respond = (args) =>
-      args[0] === "auth"
+      args[1] === "describe"
         ? ok('{"details":{"host":"https://h"}}')
         : args[1] === "get"
           ? ok(JSON.stringify({ etag: "e", config: existingConfig }))
@@ -148,7 +788,7 @@ describe("appkit mcp", () => {
       name: `${i}`.padStart(239, "t"),
     }));
     respond = (args) =>
-      args[0] === "auth"
+      args[1] === "describe"
         ? ok('{"details":{"host":"https://h"}}')
         : args[1] === "get"
           ? ok(
@@ -386,6 +1026,7 @@ describe("appkit mcp", () => {
       `Append /ai-gateway/mcp-services/${FQN} to your workspace URL.`,
     );
     expect(errLog).not.toHaveBeenCalled();
+    expect(log.mock.calls.flat().join("\n")).not.toContain("Next steps");
     expect(process.exitCode).toBeUndefined();
   });
 
@@ -448,6 +1089,7 @@ describe("appkit mcp", () => {
     );
     expect(calls.length).toBeGreaterThan(3);
     for (const c of calls) expect(c.slice(-2)).toEqual(["--profile", "dev"]);
+    expect(desktopEntry().args.slice(-2)).toEqual(["--profile", "dev"]);
   });
 
   it("reads the app name from databricks.yml", async () => {
@@ -556,10 +1198,26 @@ describe("appkit mcp", () => {
     ]);
   });
 
-  it("prints a gateway URL with the name encoded, so a # cannot cut it short", async () => {
+  it("encodes # in URLs and quotes it in the Claude Code command", async () => {
     await run("register", "a.b.c#x", "--app", "my-app");
     expect(log).toHaveBeenCalledWith(
-      "Unity Gateway URL: https://ws.example.com/ai-gateway/mcp-services/a.b.c%23x",
+      "     https://ws.example.com/ai-gateway/mcp-services/a.b.c%23x\n",
+    );
+    expect(log).toHaveBeenCalledWith(
+      "     https://ws.example.com/mcp-service-login?name=a.b.c%23x&o=123\n",
+    );
+    expect(log).toHaveBeenCalledWith(
+      '     ug mcp add --agents claude --workspace https://ws.example.com --names "a.b.c#x"',
+    );
+    expect(desktopEntry("a.b.c#x").args[2]).toBe(
+      "https://ws.example.com/ai-gateway/mcp-services/a.b.c%23x",
+    );
+  });
+
+  it("keeps apostrophes literal in the Claude Code command", async () => {
+    await run("register", "a.b.c'x", "--app", "my-app");
+    expect(log).toHaveBeenCalledWith(
+      `     ug mcp add --agents claude --workspace https://ws.example.com --names "a.b.c'x"`,
     );
   });
 

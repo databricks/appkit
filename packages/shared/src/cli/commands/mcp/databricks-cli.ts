@@ -61,22 +61,98 @@ function run(method: string, path: string, args: string[]): Promise<any> {
   });
 }
 
-/** Workspace host of the CLI's resolved auth, without trailing slash. */
-export async function workspaceHost(profile?: string): Promise<string> {
-  const args = ["auth", "describe", "-o", "json"];
-  if (profile) args.push("--profile", profile);
-  const out = await new Promise<string>((resolve, reject) => {
+/** Stdout of `databricks <args> [--profile <profile>]`; a non-zero exit rejects with its stderr. */
+function cliOutput(args: string[], profile?: string): Promise<string> {
+  if (profile) args = [...args, "--profile", profile];
+  return new Promise((resolve, reject) => {
     execFile("databricks", args, (err, stdout, stderr) =>
       err ? reject(new Error((stderr || err.message).trim())) : resolve(stdout),
     );
   });
-  const host = JSON.parse(out)?.details?.host;
+}
+
+/** The origin of a workspace URL, which may lack its (then https) scheme; undefined if it isn't one. */
+function originOf(url: unknown): string | undefined {
+  if (typeof url !== "string" || !url) return undefined;
+  try {
+    return new URL(/^[a-z]+:\/\//i.test(url) ? url : `https://${url}`).origin;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A workspace id as the CLI or an API gives it (a string or a number); undefined if absent. */
+function idString(v: unknown): string | undefined {
+  return typeof v === "number" || (typeof v === "string" && v)
+    ? String(v)
+    : undefined;
+}
+
+/**
+ * Everything about the CLI's resolved auth that the next steps print, settled in one place so no
+ * fact can contradict another: the host (without trailing slashes), the workspace id (from
+ * `auth describe`, else the metastore assignment), then a profile checked against both.
+ */
+export async function workspaceAuth(profile?: string): Promise<{
+  host: string;
+  profile?: string;
+  usePat?: boolean;
+  configFile?: string;
+  workspaceId?: string;
+}> {
+  const out = await cliOutput(["auth", "describe", "-o", "json"], profile);
+  const details = JSON.parse(out)?.details;
+  const host = details?.host;
   if (typeof host !== "string" || !host) {
     throw new Error(
       "Could not determine the workspace host from `databricks auth describe`.",
     );
   }
-  return host.replace(/\/+$/, "");
+  const workspaceId =
+    idString(details.configuration?.workspace_id?.value) ??
+    (await databricksApi(
+      "get",
+      "/api/2.1/unity-catalog/current-metastore-assignment",
+      { profile },
+    ).then(
+      (a) => idString(a?.workspace_id),
+      () => undefined,
+    ));
+  const reported = details.configuration?.profile?.value;
+  // The CLI reports a profile even for environment-only credentials ("default", held by no config
+  // file), and environment variables can point a real profile at another host. Another client gets
+  // only the config file, so the profile counts only when `databricks auth profiles` lists it for
+  // this host and, when the profile names a workspace, for this workspace, which must be known.
+  const listed =
+    typeof reported === "string" && reported
+      ? await cliOutput(
+          ["auth", "profiles", "--skip-validate", "-o", "json"],
+          profile,
+        )
+          .then((o) => JSON.parse(o)?.profiles)
+          .catch(() => undefined)
+      : undefined;
+  const match: any = Array.isArray(listed)
+    ? listed.find(
+        (p) =>
+          p?.name === reported &&
+          originOf(p.host) === originOf(host) &&
+          (!p.workspace_id || String(p.workspace_id) === workspaceId),
+      )
+    : undefined;
+  // The profiles list types a PAT profile only when validated, as ug reads it: else this run's type.
+  const authType = match?.auth_type || details.auth_type;
+  const file = process.env.DATABRICKS_CONFIG_FILE;
+  return {
+    host: host.replace(/\/+$/, ""),
+    profile: match ? reported : undefined,
+    usePat: match ? authType === "pat" : undefined,
+    // The file the profile was found in, absolute, so another client reads the same one.
+    configFile: file
+      ? nodePath.resolve(file.replace(/^~(?=$|[\\/])/, os.homedir()))
+      : undefined,
+    workspaceId,
+  };
 }
 
 /** Shared by register/unregister: the three-part name the UC API addresses a service by. */

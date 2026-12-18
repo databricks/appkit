@@ -12,8 +12,9 @@ import {
   SERVICES_PATH,
   encodeFqn,
   servicePath,
-  workspaceHost,
+  workspaceAuth,
 } from "./databricks-cli";
+import { printNextSteps, workspaceHostType } from "./next-steps";
 
 interface RegisterOptions {
   app?: string;
@@ -227,13 +228,19 @@ export const mcpRegisterCommand = new Command("register")
 
       const gatewayPath = `/ai-gateway/mcp-services/${encodeFqn(fqn)}`;
       // The service and grants are in place by now, so a missing host is a warning, not a failure.
-      const host = await workspaceHost(profile).catch((err) => {
+      const auth = await workspaceAuth(profile).catch((err) => {
         console.warn(
           `Registered, but could not determine the workspace host (${err instanceof Error ? err.message : String(err)}). Append ${gatewayPath} to your workspace URL.`,
         );
         return undefined;
       });
-      if (host) console.log(`Unity Gateway URL: ${host}${gatewayPath}`);
+      if (auth) {
+        printNextSteps({
+          ...auth,
+          fqn,
+          hostType: await workspaceHostType(auth.host, auth.workspaceId),
+        });
+      }
     } catch (err) {
       console.error(err instanceof Error ? err.message : String(err));
       process.exitCode = 1;
