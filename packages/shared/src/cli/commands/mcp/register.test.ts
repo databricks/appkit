@@ -33,6 +33,10 @@ vi.mock("node:child_process", () => ({
 import { mcpCommand } from "./index";
 
 const FQN = "main.default.my_app";
+// `databricks auth profiles --skip-validate -o json`: the profiles the config file holds.
+const PROFILES = JSON.stringify({
+  profiles: [{ name: "DEFAULT" }, { name: "dev" }],
+});
 const ok = (out = "{}") => ({ out });
 const notFound = { err: "Error: 404 NOT_FOUND mcp service does not exist" };
 const api = (method: string) => calls.filter((c) => c[1] === method);
@@ -82,13 +86,13 @@ describe("appkit mcp", () => {
     log = vi.spyOn(console, "log").mockImplementation(() => {});
     errLog = vi.spyOn(console, "error").mockImplementation(() => {});
     respond = (args) => {
+      if (args[0] === "auth" && args[1] === "profiles") return ok(PROFILES);
       if (args[0] === "auth")
         return ok(
           JSON.stringify({
             details: {
               host: "https://ws.example.com/",
               configuration: {
-                host: { source: { type: "config file" } },
                 profile: { value: "DEFAULT" },
                 workspace_id: { value: "123" },
               },
@@ -192,7 +196,7 @@ describe("appkit mcp", () => {
   it("omits --profile from Desktop args when neither the flag nor resolved auth has one", async () => {
     const base = respond;
     respond = (args) =>
-      args[0] === "auth"
+      args[1] === "describe"
         ? ok(
             '{"details":{"host":"https://ws.example.com","configuration":{"workspace_id":{"value":"123"}}}}',
           )
@@ -210,7 +214,7 @@ describe("appkit mcp", () => {
     );
   });
 
-  it("ignores the synthetic default profile the CLI reports for environment-only credentials", async () => {
+  it("uses the CLI's resolved profile only when `databricks auth profiles` lists it", async () => {
     // What `databricks auth describe` says with DATABRICKS_HOST and DATABRICKS_TOKEN and no config file.
     const envOnly = JSON.stringify({
       details: {
@@ -229,14 +233,56 @@ describe("appkit mcp", () => {
       },
     });
     const base = respond;
-    respond = (args) => (args[0] === "auth" ? ok(envOnly) : base(args));
+    respond = (args) => (args[1] === "describe" ? ok(envOnly) : base(args));
     await run("register", FQN, "--app", "my-app");
     expect(desktopEntry().args).not.toContain("--profile");
     expect(log).toHaveBeenCalledWith(
       '     and add "--profile", "<its name>" to "args".',
     );
 
+    // DATABRICKS_CONFIG_PROFILE=dev with the host from DATABRICKS_HOST: a real profile, so it's kept.
+    const envProfile = JSON.stringify({
+      details: {
+        host: "https://ws.example.com",
+        configuration: {
+          host: {
+            value: "https://ws.example.com",
+            source: { type: "environment variable", name: "DATABRICKS_HOST" },
+          },
+          profile: {
+            value: "dev",
+            source: {
+              type: "environment variable",
+              name: "DATABRICKS_CONFIG_PROFILE",
+            },
+          },
+          workspace_id: { value: "123" },
+        },
+      },
+    });
+    respond = (args) => (args[1] === "describe" ? ok(envProfile) : base(args));
+    log.mockClear();
+    await run("register", FQN, "--app", "my-app");
+    expect(desktopEntry().args.slice(-2)).toEqual(["--profile", "dev"]);
+    expect(log.mock.calls.flat().join("\n")).not.toContain(
+      "no Databricks CLI profile",
+    );
+
+    // No profile list (no config file): nothing proves the profile, so it's left out.
+    respond = (args) =>
+      args[1] === "profiles"
+        ? {
+            err: "Error: cannot parse config file: no configuration file found",
+          }
+        : args[1] === "describe"
+          ? ok(envProfile)
+          : base(args);
+    log.mockClear();
+    await run("register", FQN, "--app", "my-app");
+    expect(desktopEntry().args).not.toContain("--profile");
+
     // An explicit --profile is a real profile, so it is kept and no hint is printed.
+    respond = base;
     log.mockClear();
     await run("register", FQN, "--app", "my-app", "--profile", "dev");
     expect(desktopEntry().args.slice(-2)).toEqual(["--profile", "dev"]);
@@ -329,7 +375,7 @@ describe("appkit mcp", () => {
   it("accepts a numeric workspace id from resolved auth", async () => {
     const base = respond;
     respond = (args) =>
-      args[0] === "auth"
+      args[1] === "describe"
         ? ok(
             '{"details":{"host":"https://ws.example.com","configuration":{"workspace_id":{"value":456}}}}',
           )
@@ -346,7 +392,7 @@ describe("appkit mcp", () => {
     async (workspaceId) => {
       const base = respond;
       respond = (args) =>
-        args[0] === "auth"
+        args[1] === "describe"
           ? ok(
               JSON.stringify({
                 details: {
@@ -377,7 +423,7 @@ describe("appkit mcp", () => {
     async (fallback) => {
       const base = respond;
       respond = (args) =>
-        args[0] === "auth"
+        args[1] === "describe"
           ? ok('{"details":{"host":"https://ws.example.com"}}')
           : args[2] === "/api/2.1/unity-catalog/current-metastore-assignment"
             ? fallback
@@ -422,7 +468,7 @@ describe("appkit mcp", () => {
 
   it("updates with PATCH, keeping tool selectors and rate limits and dropping source_connection", async () => {
     respond = (args) =>
-      args[0] === "auth"
+      args[1] === "describe"
         ? ok('{"details":{"host":"https://h"}}')
         : args[1] === "get"
           ? ok(
@@ -461,7 +507,7 @@ describe("appkit mcp", () => {
       some_future_field: { enabled: true },
     };
     respond = (args) =>
-      args[0] === "auth"
+      args[1] === "describe"
         ? ok('{"details":{"host":"https://h"}}')
         : args[1] === "get"
           ? ok(JSON.stringify({ etag: "e", config: existingConfig }))
@@ -481,7 +527,7 @@ describe("appkit mcp", () => {
       name: `${i}`.padStart(239, "t"),
     }));
     respond = (args) =>
-      args[0] === "auth"
+      args[1] === "describe"
         ? ok('{"details":{"host":"https://h"}}')
         : args[1] === "get"
           ? ok(

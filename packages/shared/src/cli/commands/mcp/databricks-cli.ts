@@ -61,19 +61,23 @@ function run(method: string, path: string, args: string[]): Promise<any> {
   });
 }
 
+/** Stdout of `databricks <args> [--profile <profile>]`; a non-zero exit rejects with its stderr. */
+function cliOutput(args: string[], profile?: string): Promise<string> {
+  if (profile) args = [...args, "--profile", profile];
+  return new Promise((resolve, reject) => {
+    execFile("databricks", args, (err, stdout, stderr) =>
+      err ? reject(new Error((stderr || err.message).trim())) : resolve(stdout),
+    );
+  });
+}
+
 /** Resolved CLI auth, with the workspace host stripped of trailing slashes. */
 export async function workspaceAuth(profile?: string): Promise<{
   host: string;
   profile?: string;
   workspaceId?: string;
 }> {
-  const args = ["auth", "describe", "-o", "json"];
-  if (profile) args.push("--profile", profile);
-  const out = await new Promise<string>((resolve, reject) => {
-    execFile("databricks", args, (err, stdout, stderr) =>
-      err ? reject(new Error((stderr || err.message).trim())) : resolve(stdout),
-    );
-  });
+  const out = await cliOutput(["auth", "describe", "-o", "json"], profile);
   const details = JSON.parse(out)?.details;
   const host = details?.host;
   if (typeof host !== "string" || !host) {
@@ -81,18 +85,24 @@ export async function workspaceAuth(profile?: string): Promise<{
       "Could not determine the workspace host from `databricks auth describe`.",
     );
   }
-  // A profile is real only if it supplied the host: with environment-only credentials the CLI
-  // still reports a "default" profile, which no config file holds.
-  const resolvedProfile =
-    details.configuration?.host?.source?.type === "config file"
-      ? details.configuration?.profile?.value
+  const reported = details.configuration?.profile?.value;
+  // The CLI reports a profile even for environment-only credentials ("default", held by no config
+  // file), so only a profile `databricks auth profiles` lists is one another client can use.
+  const listed =
+    typeof reported === "string" && reported
+      ? await cliOutput(
+          ["auth", "profiles", "--skip-validate", "-o", "json"],
+          profile,
+        )
+          .then((o) => JSON.parse(o)?.profiles)
+          .catch(() => undefined)
       : undefined;
   const workspaceId = details.configuration?.workspace_id?.value;
   return {
     host: host.replace(/\/+$/, ""),
     profile:
-      typeof resolvedProfile === "string" && resolvedProfile
-        ? resolvedProfile
+      Array.isArray(listed) && listed.some((p) => p?.name === reported)
+        ? reported
         : undefined,
     workspaceId:
       typeof workspaceId === "number"
