@@ -20,6 +20,7 @@ surface with `@databricks/appkit/beta`. Not meant for application imports.
 | [AuthenticationError](Class.AuthenticationError.md) | Error thrown when authentication fails. Use for missing tokens, invalid credentials, or authorization failures. |
 | [ConfigurationError](Class.ConfigurationError.md) | Error thrown when configuration is missing or invalid. Use for missing environment variables, invalid settings, or setup issues. |
 | [ConnectionError](Class.ConnectionError.md) | Error thrown when a connection or network operation fails. Use for database pool errors, API failures, timeouts, etc. |
+| [ConnectorError](Class.ConnectorError.md) | Safe for an app to map to a viewer-facing state. Never contains provider data. |
 | [DatabaseValidationError](Class.DatabaseValidationError.md) | Deliberate validation failure. An explicit transaction callback can throw it, and the transaction rethrows that same error. Generated routes answer `422` and echo only the issues naming a public column. Every other failure stays an opaque server error. |
 | [DatabricksAdapter](Class.DatabricksAdapter.md) | Adapter that talks directly to Databricks Model Serving `/invocations` endpoint. |
 | [ExecutionError](Class.ExecutionError.md) | Error thrown when an operation execution fails. Use for statement failures, canceled operations, or unexpected states. |
@@ -196,11 +197,23 @@ surface with `@databricks/appkit/beta`. Not meant for application imports.
 | ------ | ------ |
 | [agents](Variable.agents.md) | Plugin factory for the agents plugin. Discovers agents from `server/agents/<id>/agent.{ts,md}` by default (markdown still in `config/agents/` is read as a deprecated fallback), resolves toolkits/tools from registered plugins, exposes the `appkit.agents.*` runtime API and mounts `POST /invocations` and `POST /responses` (aliased non-streaming invoke endpoints) plus `POST /chat` (streaming, HITL-capable). |
 | [aiSearch](Variable.aiSearch.md) | - |
+| [asana](Variable.asana.md) | Asana managed connector. Browser reads require explicit configuration. |
+| [box](Variable.box.md) | Box managed connector. Browser reads require explicit configuration. |
 | [design](Variable.design.md) | - |
+| [github](Variable.github.md) | GitHub managed connector. Browser reads require explicit configuration. |
+| [gmail](Variable.gmail.md) | Gmail managed connector. Browser reads require explicit configuration. |
+| [googleCalendar](Variable.googleCalendar.md) | Google Calendar managed connector. Browser reads require explicit configuration. |
+| [googleDrive](Variable.googleDrive.md) | Google Drive managed connector. Browser reads require explicit configuration. |
+| [microsoft365](Variable.microsoft365.md) | Microsoft 365 managed connector. Browser reads require explicit configuration. |
+| [powerBi](Variable.powerBi.md) | Power BI managed connector. Browser reads require explicit configuration. |
 | [READ\_ACTIONS](Variable.READ_ACTIONS.md) | Actions that only read data. |
+| [salesforce](Variable.salesforce.md) | Salesforce managed connector. Browser reads require explicit configuration. |
+| [slack](Variable.slack.md) | Slack managed connector. Browser reads require explicit configuration. |
 | [sql](Variable.sql.md) | SQL helper namespace |
 | [SUPERVISOR\_EXTENSION\_KEY](Variable.SUPERVISOR_EXTENSION_KEY.md) | Namespace key under which the adapter reads its hosted-tool payload from [AgentInput.extensions](Interface.AgentInput.md#extensions). Exported so the agents plugin and standalone `runAgent` (the producers) can write under the same key the adapter reads. |
 | [supervisorTools](Variable.supervisorTools.md) | Concise factories for declaring Supervisor API tools. |
+| [tableau](Variable.tableau.md) | Tableau managed connector. Browser reads require explicit configuration. |
+| [workiq](Variable.workiq.md) | Work IQ managed connector. Browser reads require explicit configuration. |
 | [WRITE\_ACTIONS](Variable.WRITE_ACTIONS.md) | Actions that mutate data. |
 
 ## Functions

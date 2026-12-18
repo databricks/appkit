@@ -200,6 +200,48 @@
         }
       }
     },
+    "asana": {
+      "name": "asana",
+      "displayName": "Asana Connector",
+      "description": "Use the viewer’s Asana account through a managed MCP service.",
+      "package": "@databricks/appkit",
+      "resources": {
+        "required": [],
+        "optional": []
+      },
+      "scopes": [
+        "ai-gateway"
+      ],
+      "stability": "beta",
+      "scaffolding": {
+        "rules": {
+          "must": [
+            "Read skills/appkit-connectors/SKILL.md in @databricks/appkit before configuring asana."
+          ]
+        }
+      }
+    },
+    "box": {
+      "name": "box",
+      "displayName": "Box Connector",
+      "description": "Use the viewer’s Box account through a managed MCP service.",
+      "package": "@databricks/appkit",
+      "resources": {
+        "required": [],
+        "optional": []
+      },
+      "scopes": [
+        "ai-gateway"
+      ],
+      "stability": "beta",
+      "scaffolding": {
+        "rules": {
+          "must": [
+            "Read skills/appkit-connectors/SKILL.md in @databricks/appkit before configuring box."
+          ]
+        }
+      }
+    },
     "design": {
       "name": "design",
       "displayName": "Design Plugin",
@@ -317,6 +359,90 @@
         "rules": {
           "must": [
             "After init, configure the 'spaces' map in plugin config with alias-to-Space-ID mappings"
+          ]
+        }
+      }
+    },
+    "github": {
+      "name": "github",
+      "displayName": "GitHub Connector",
+      "description": "Use the viewer’s GitHub account through a managed MCP service.",
+      "package": "@databricks/appkit",
+      "resources": {
+        "required": [],
+        "optional": []
+      },
+      "scopes": [
+        "ai-gateway"
+      ],
+      "stability": "beta",
+      "scaffolding": {
+        "rules": {
+          "must": [
+            "Read skills/appkit-connectors/SKILL.md in @databricks/appkit before configuring github."
+          ]
+        }
+      }
+    },
+    "gmail": {
+      "name": "gmail",
+      "displayName": "Gmail Connector",
+      "description": "Use the viewer’s Gmail account through a managed MCP service.",
+      "package": "@databricks/appkit",
+      "resources": {
+        "required": [],
+        "optional": []
+      },
+      "scopes": [
+        "ai-gateway"
+      ],
+      "stability": "beta",
+      "scaffolding": {
+        "rules": {
+          "must": [
+            "Read skills/appkit-connectors/SKILL.md in @databricks/appkit before configuring gmail."
+          ]
+        }
+      }
+    },
+    "googleCalendar": {
+      "name": "googleCalendar",
+      "displayName": "Google Calendar Connector",
+      "description": "Use the viewer’s Google Calendar account through a managed MCP service.",
+      "package": "@databricks/appkit",
+      "resources": {
+        "required": [],
+        "optional": []
+      },
+      "scopes": [
+        "ai-gateway"
+      ],
+      "stability": "beta",
+      "scaffolding": {
+        "rules": {
+          "must": [
+            "Read skills/appkit-connectors/SKILL.md in @databricks/appkit before configuring googleCalendar."
+          ]
+        }
+      }
+    },
+    "googleDrive": {
+      "name": "googleDrive",
+      "displayName": "Google Drive Connector",
+      "description": "Use the viewer’s Google Drive account through a managed MCP service.",
+      "package": "@databricks/appkit",
+      "resources": {
+        "required": [],
+        "optional": []
+      },
+      "scopes": [
+        "ai-gateway"
+      ],
+      "stability": "beta",
+      "scaffolding": {
+        "rules": {
+          "must": [
+            "Read skills/appkit-connectors/SKILL.md in @databricks/appkit before configuring googleDrive."
           ]
         }
       }
@@ -485,6 +611,69 @@
       },
       "stability": "beta"
     },
+    "microsoft365": {
+      "name": "microsoft365",
+      "displayName": "Microsoft 365 Connector",
+      "description": "Use the viewer’s Microsoft 365 account through a managed MCP service.",
+      "package": "@databricks/appkit",
+      "resources": {
+        "required": [],
+        "optional": []
+      },
+      "scopes": [
+        "ai-gateway"
+      ],
+      "stability": "beta",
+      "scaffolding": {
+        "rules": {
+          "must": [
+            "Read skills/appkit-connectors/SKILL.md in @databricks/appkit before configuring microsoft365."
+          ]
+        }
+      }
+    },
+    "powerBi": {
+      "name": "powerBi",
+      "displayName": "Power BI Connector",
+      "description": "Use the viewer’s Power BI account through a managed MCP service.",
+      "package": "@databricks/appkit",
+      "resources": {
+        "required": [],
+        "optional": []
+      },
+      "scopes": [
+        "ai-gateway"
+      ],
+      "stability": "beta",
+      "scaffolding": {
+        "rules": {
+          "must": [
+            "Read skills/appkit-connectors/SKILL.md in @databricks/appkit before configuring powerBi."
+          ]
+        }
+      }
+    },
+    "salesforce": {
+      "name": "salesforce",
+      "displayName": "Salesforce Connector",
+      "description": "Use the viewer’s Salesforce account through a managed MCP service.",
+      "package": "@databricks/appkit",
+      "resources": {
+        "required": [],
+        "optional": []
+      },
+      "scopes": [
+        "ai-gateway"
+      ],
+      "stability": "beta",
+      "scaffolding": {
+        "rules": {
+          "must": [
+            "Read skills/appkit-connectors/SKILL.md in @databricks/appkit before configuring salesforce."
+          ]
+        }
+      }
+    },
     "server": {
       "name": "server",
       "displayName": "Server Plugin",
@@ -534,6 +723,69 @@
         "model-serving"
       ],
       "deprecated": true
+    },
+    "slack": {
+      "name": "slack",
+      "displayName": "Slack Connector",
+      "description": "Use the viewer’s Slack account through a managed MCP service.",
+      "package": "@databricks/appkit",
+      "resources": {
+        "required": [],
+        "optional": []
+      },
+      "scopes": [
+        "ai-gateway"
+      ],
+      "stability": "beta",
+      "scaffolding": {
+        "rules": {
+          "must": [
+            "Read skills/appkit-connectors/SKILL.md in @databricks/appkit before configuring slack."
+          ]
+        }
+      }
+    },
+    "tableau": {
+      "name": "tableau",
+      "displayName": "Tableau Connector",
+      "description": "Use the viewer’s Tableau account through a managed MCP service.",
+      "package": "@databricks/appkit",
+      "resources": {
+        "required": [],
+        "optional": []
+      },
+      "scopes": [
+        "ai-gateway"
+      ],
+      "stability": "beta",
+      "scaffolding": {
+        "rules": {
+          "must": [
+            "Read skills/appkit-connectors/SKILL.md in @databricks/appkit before configuring tableau."
+          ]
+        }
+      }
+    },
+    "workiq": {
+      "name": "workiq",
+      "displayName": "Work IQ Connector",
+      "description": "Use the viewer’s Work IQ account through a managed MCP service.",
+      "package": "@databricks/appkit",
+      "resources": {
+        "required": [],
+        "optional": []
+      },
+      "scopes": [
+        "ai-gateway"
+      ],
+      "stability": "beta",
+      "scaffolding": {
+        "rules": {
+          "must": [
+            "Read skills/appkit-connectors/SKILL.md in @databricks/appkit before configuring workiq."
+          ]
+        }
+      }
     }
   },
   "scaffolding": {

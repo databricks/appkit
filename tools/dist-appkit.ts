@@ -262,7 +262,16 @@ const llmsSourcePath = path.join(docsBuildPath, "llms.txt");
 let llmsContent = replaceDocPaths(fs.readFileSync(llmsSourcePath, "utf-8"));
 
 // Prepend AI agent guidance for navigating documentation
+const skillLinks = fs.existsSync("skills")
+  ? fs
+      .readdirSync("skills")
+      .sort()
+      .filter((name) => fs.existsSync(path.join("skills", name, "SKILL.md")))
+      .map((name) => `- [${name}](./skills/${name}/SKILL.md)`)
+      .join("\n")
+  : null;
 const agentGuidance = `## For AI Agents/Assistants
+${skillLinks ? "\nBundled coding skills\n\n" + skillLinks + "\n" : ""}
 
 The section names and doc paths below can be passed as the \`<query>\` argument:
 

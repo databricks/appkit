@@ -1,0 +1,34 @@
+{
+  "$schema": "https://databricks.github.io/appkit/schemas/plugin-manifest.schema.json",
+  "name": "github",
+  "displayName": "GitHub Connector",
+  "stability": "beta",
+  "description": "Use the viewer’s GitHub account through a managed MCP service.",
+  "scopes": ["ai-gateway"],
+  "resources": {
+    "required": [],
+    "optional": []
+  },
+  "scaffolding": {
+    "rules": {
+      "must": [
+        "Read skills/appkit-connectors/SKILL.md in @databricks/appkit before configuring github."
+      ]
+    }
+  },
+  "config": {
+    "schema": {
+      "type": "object",
+      "properties": {
+        "reads": {
+          "type": "array",
+          "description": "Browser operations to enable. Defaults to none.",
+          "items": {
+            "type": "string",
+            "enum": ["searchRepositories", "getContents", "listPullRequests"]
+          }
+        }
+      }
+    }
+  }
+}

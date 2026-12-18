@@ -1,0 +1,19 @@
+{
+  "$schema": "https://databricks.github.io/appkit/schemas/plugin-manifest.schema.json",
+  "name": "asana",
+  "displayName": "Asana Connector",
+  "stability": "beta",
+  "description": "Use the viewer’s Asana account through a managed MCP service.",
+  "scopes": ["ai-gateway"],
+  "resources": {
+    "required": [],
+    "optional": []
+  },
+  "scaffolding": {
+    "rules": {
+      "must": [
+        "Read skills/appkit-connectors/SKILL.md in @databricks/appkit before configuring asana."
+      ]
+    }
+  }
+}

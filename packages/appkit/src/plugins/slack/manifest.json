@@ -1,0 +1,19 @@
+{
+  "$schema": "https://databricks.github.io/appkit/schemas/plugin-manifest.schema.json",
+  "name": "slack",
+  "displayName": "Slack Connector",
+  "stability": "beta",
+  "description": "Use the viewer’s Slack account through a managed MCP service.",
+  "scopes": ["ai-gateway"],
+  "resources": {
+    "required": [],
+    "optional": []
+  },
+  "scaffolding": {
+    "rules": {
+      "must": [
+        "Read skills/appkit-connectors/SKILL.md in @databricks/appkit before configuring slack."
+      ]
+    }
+  }
+}

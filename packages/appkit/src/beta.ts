@@ -216,3 +216,5 @@ export {
 // is not a plugin factory, so it stays a hand export.
 export type { McpPluginConfig } from "./plugins/mcp";
 export { appKitMcpViewsPlugin } from "./plugins/mcp/vite-plugin";
+
+export { ConnectorError } from "./connectors/mcp/managed";
