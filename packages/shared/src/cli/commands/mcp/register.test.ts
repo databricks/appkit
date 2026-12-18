@@ -54,7 +54,21 @@ async function run(...argv: string[]) {
 describe("appkit mcp", () => {
   let log: ReturnType<typeof vi.spyOn>;
   let errLog: ReturnType<typeof vi.spyOn>;
+  let binDir: string;
+  const desktopEntry = (fqn = FQN) => {
+    const json = log.mock.calls.find(([msg]: string[]) =>
+      msg.trim().startsWith("{"),
+    )?.[0];
+    return JSON.parse(json).mcpServers[fqn];
+  };
   beforeEach(() => {
+    binDir = fs.mkdtempSync(
+      path.join(process.env.TMPDIR ?? os.tmpdir(), "mcp-bin-"),
+    );
+    for (const cmd of ["ug", "databricks"]) {
+      fs.writeFileSync(path.join(binDir, cmd), "", { mode: 0o755 });
+    }
+    vi.stubEnv("PATH", binDir);
     calls.length = 0;
     rawCalls.length = 0;
     process.exitCode = undefined;
@@ -62,7 +76,17 @@ describe("appkit mcp", () => {
     errLog = vi.spyOn(console, "error").mockImplementation(() => {});
     respond = (args) => {
       if (args[0] === "auth")
-        return ok('{"details":{"host":"https://ws.example.com/"}}');
+        return ok(
+          JSON.stringify({
+            details: {
+              host: "https://ws.example.com/",
+              configuration: {
+                profile: { value: "DEFAULT" },
+                workspace_id: { value: "123" },
+              },
+            },
+          }),
+        );
       if (args[1] === "get")
         return args[2].startsWith(APP_PERMS) ? appAcl() : notFound;
       return ok();
@@ -70,10 +94,12 @@ describe("appkit mcp", () => {
   });
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    fs.rmSync(binDir, { recursive: true, force: true });
     process.exitCode = undefined;
   });
 
-  it("creates the service with source_app and no include_tool_selectors, then prints the gateway URL", async () => {
+  it("creates the service with source_app and no include_tool_selectors, then prints all four next steps", async () => {
     await run("register", FQN, "--app", "my-app");
     const [post] = api("post");
     expect(post[2]).toBe(
@@ -82,9 +108,159 @@ describe("appkit mcp", () => {
     expect(body(post)).toEqual({
       config: { source_app: { name: "my-app", mcp_path: "/mcp" } },
     });
+    expect(log).toHaveBeenCalledWith("\nNext steps:\n");
     expect(log).toHaveBeenCalledWith(
-      `Unity Gateway URL: https://ws.example.com/ai-gateway/mcp-services/${FQN}`,
+      "  1. Each user signs in once, by opening:",
     );
+    expect(log).toHaveBeenCalledWith(
+      `     https://ws.example.com/mcp-service-login?name=${FQN}&o=123\n`,
+    );
+    expect(log).toHaveBeenCalledWith(
+      "  2. Unity Gateway URL, for Genie One and connectors:",
+    );
+    expect(log).toHaveBeenCalledWith(
+      `     https://ws.example.com/ai-gateway/mcp-services/${FQN}\n`,
+    );
+    expect(log).toHaveBeenCalledWith("  3. Claude Code:");
+    expect(log).toHaveBeenCalledWith(
+      `     ug mcp add --agents claude --workspace https://ws.example.com --names ${FQN}\n`,
+    );
+    expect(log).toHaveBeenCalledWith(
+      '  4. Claude Desktop: add to "mcpServers" in claude_desktop_config.json:',
+    );
+    expect(desktopEntry()).toEqual({
+      command: path.join(binDir, "ug"),
+      args: [
+        "mcp-proxy",
+        "--url",
+        `https://ws.example.com/ai-gateway/mcp-services/${FQN}`,
+        "--host",
+        "https://ws.example.com",
+        "--profile",
+        "DEFAULT",
+      ],
+      env: {
+        PATH: [
+          ...new Set([binDir, "/usr/bin", "/bin", "/usr/sbin", "/sbin"]),
+        ].join(path.delimiter),
+      },
+    });
+    expect(desktopEntry().env.PATH.split(path.delimiter)[0]).toBe(binDir);
+    expect(log.mock.calls.flat().join("\n")).not.toContain("uv tool install");
+    expect(api("get")).toHaveLength(1);
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it("prints an install hint and a placeholder command when ug is not on PATH", async () => {
+    fs.rmSync(path.join(binDir, "ug"));
+    await run("register", FQN, "--app", "my-app");
+    expect(desktopEntry().command).toBe("ug");
+    expect(log).toHaveBeenCalledWith(
+      "     uv tool install git+https://github.com/databricks/unity-gateway",
+    );
+    expect(log).toHaveBeenCalledWith(
+      '  then set "command" below to the path `which ug` prints.\n',
+    );
+    expect(
+      log.mock.calls.filter(([msg]: string[]) =>
+        msg.includes("uv tool install"),
+      ),
+    ).toHaveLength(1);
+    expect(desktopEntry().env.PATH.split(path.delimiter)[0]).toBe(binDir);
+  });
+
+  it("omits --profile from Desktop args when neither the flag nor resolved auth has one", async () => {
+    const base = respond;
+    respond = (args) =>
+      args[0] === "auth"
+        ? ok(
+            '{"details":{"host":"https://ws.example.com","configuration":{"workspace_id":{"value":"123"}}}}',
+          )
+        : base(args);
+    await run("register", FQN, "--app", "my-app");
+    expect(desktopEntry().args).toEqual([
+      "mcp-proxy",
+      "--url",
+      `https://ws.example.com/ai-gateway/mcp-services/${FQN}`,
+      "--host",
+      "https://ws.example.com",
+    ]);
+  });
+
+  it("accepts a numeric workspace id from resolved auth", async () => {
+    const base = respond;
+    respond = (args) =>
+      args[0] === "auth"
+        ? ok(
+            '{"details":{"host":"https://ws.example.com","configuration":{"workspace_id":{"value":456}}}}',
+          )
+        : base(args);
+    await run("register", FQN, "--app", "my-app");
+    expect(log).toHaveBeenCalledWith(
+      `     https://ws.example.com/mcp-service-login?name=${FQN}&o=456\n`,
+    );
+    expect(api("get")).toHaveLength(1);
+  });
+
+  it.each([undefined, ""])(
+    "falls back to the metastore assignment for workspace id %s",
+    async (workspaceId) => {
+      const base = respond;
+      respond = (args) =>
+        args[0] === "auth"
+          ? ok(
+              JSON.stringify({
+                details: {
+                  host: "https://ws.example.com",
+                  configuration: { workspace_id: { value: workspaceId } },
+                },
+              }),
+            )
+          : args[2] === "/api/2.1/unity-catalog/current-metastore-assignment"
+            ? ok('{"workspace_id":789}')
+            : base(args);
+      await run("register", FQN, "--app", "my-app", "--profile", "dev");
+      expect(calls).toContainEqual([
+        "api",
+        "get",
+        "/api/2.1/unity-catalog/current-metastore-assignment",
+        "--profile",
+        "dev",
+      ]);
+      expect(log).toHaveBeenCalledWith(
+        `     https://ws.example.com/mcp-service-login?name=${FQN}&o=789\n`,
+      );
+    },
+  );
+
+  it.each([{ err: "Error: no metastore assignment" }, ok("{}")])(
+    "prints a sign-in link without workspace id when the fallback has none: %j",
+    async (fallback) => {
+      const base = respond;
+      respond = (args) =>
+        args[0] === "auth"
+          ? ok('{"details":{"host":"https://ws.example.com"}}')
+          : args[2] === "/api/2.1/unity-catalog/current-metastore-assignment"
+            ? fallback
+            : base(args);
+      await run("register", FQN, "--app", "my-app");
+      expect(log).toHaveBeenCalledWith(
+        `     https://ws.example.com/mcp-service-login?name=${FQN}\n`,
+      );
+      expect(log.mock.calls.flat().join("\n")).not.toContain("&o=");
+      expect(errLog).not.toHaveBeenCalled();
+      expect(process.exitCode).toBeUndefined();
+    },
+  );
+
+  it("ignores non-executable files and directories when finding ug on PATH", async () => {
+    fs.chmodSync(path.join(binDir, "ug"), 0o644);
+    const other = path.join(binDir, "other");
+    fs.mkdirSync(path.join(other, "ug"), { recursive: true });
+    vi.stubEnv("PATH", `${binDir}${path.delimiter}${other}`);
+    await run("register", FQN, "--app", "my-app");
+    expect(desktopEntry().command).toBe("ug");
+    expect(process.exitCode).toBeUndefined();
   });
 
   it("updates with PATCH, keeping tool selectors and rate limits and dropping source_connection", async () => {
@@ -386,6 +562,7 @@ describe("appkit mcp", () => {
       `Append /ai-gateway/mcp-services/${FQN} to your workspace URL.`,
     );
     expect(errLog).not.toHaveBeenCalled();
+    expect(log.mock.calls.flat().join("\n")).not.toContain("Next steps");
     expect(process.exitCode).toBeUndefined();
   });
 
@@ -448,6 +625,7 @@ describe("appkit mcp", () => {
     );
     expect(calls.length).toBeGreaterThan(3);
     for (const c of calls) expect(c.slice(-2)).toEqual(["--profile", "dev"]);
+    expect(desktopEntry().args.slice(-2)).toEqual(["--profile", "dev"]);
   });
 
   it("reads the app name from databricks.yml", async () => {
@@ -556,10 +734,26 @@ describe("appkit mcp", () => {
     ]);
   });
 
-  it("prints a gateway URL with the name encoded, so a # cannot cut it short", async () => {
+  it("encodes # in URLs and quotes it in the Claude Code command", async () => {
     await run("register", "a.b.c#x", "--app", "my-app");
     expect(log).toHaveBeenCalledWith(
-      "Unity Gateway URL: https://ws.example.com/ai-gateway/mcp-services/a.b.c%23x",
+      "     https://ws.example.com/ai-gateway/mcp-services/a.b.c%23x\n",
+    );
+    expect(log).toHaveBeenCalledWith(
+      "     https://ws.example.com/mcp-service-login?name=a.b.c%23x&o=123\n",
+    );
+    expect(log).toHaveBeenCalledWith(
+      "     ug mcp add --agents claude --workspace https://ws.example.com --names 'a.b.c#x'\n",
+    );
+    expect(desktopEntry("a.b.c#x").args[2]).toBe(
+      "https://ws.example.com/ai-gateway/mcp-services/a.b.c%23x",
+    );
+  });
+
+  it("escapes apostrophes in the Claude Code command", async () => {
+    await run("register", "a.b.c'x", "--app", "my-app");
+    expect(log).toHaveBeenCalledWith(
+      "     ug mcp add --agents claude --workspace https://ws.example.com --names 'a.b.c'\\''x'\n",
     );
   });
 

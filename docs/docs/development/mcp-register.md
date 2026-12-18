@@ -20,7 +20,16 @@ npx @databricks/appkit mcp register main.default.my_app --app my-app \
 - `--grant <principal>` (repeatable): grants `EXECUTE` on the MCP Service and `CAN_USE` on the app. A principal containing `@` is a user, a UUID is a service principal (application ID), anything else is a group. Existing app permissions are kept: a principal that already has any level on the app, such as `CAN_MANAGE` or `CAN_BUILD`, keeps it, and `CAN_USE` is only added for principals with none. The app's permissions are read just before each principal's change; the Permissions API has no conditional update, so if someone changes that principal's app permission at the same moment, the `CAN_USE` can still overwrite it.
 - `--profile <profile>`: Databricks CLI profile, passed to every `databricks` call.
 
-The command prints the Unity Gateway URL to give MCP clients. A new service is created without `include_tool_selectors`. Re-registering an existing service only changes its source to the app and keeps every other field of its config, such as tool selectors, rate limits and policy attachments (`service_policies`). A connection-backed service's `source_connection` is replaced by the app source. If the service changes between the command reading it and updating it, the update fails instead of overwriting that change: run the command again. If its current config or etag can't be read, the service is left unchanged.
+After a successful run, the command prints:
+
+- A sign-in link each user opens once.
+- The Unity Gateway URL for Genie One and connectors.
+- A `ug mcp add` command for Claude Code.
+- A Claude Desktop `mcpServers` entry using `ug mcp-proxy`.
+
+Install `ug` with `uv tool install git+https://github.com/databricks/unity-gateway` if it is not on your PATH. If the workspace host cannot be determined, the command prints a warning instead of next steps.
+
+A new service is created without `include_tool_selectors`. Re-registering an existing service only changes its source to the app and keeps every other field of its config, such as tool selectors, rate limits and policy attachments (`service_policies`). A connection-backed service's `source_connection` is replaced by the app source. If the service changes between the command reading it and updating it, the update fails instead of overwriting that change: run the command again. If its current config or etag can't be read, the service is left unchanged.
 
 ## Requirements
 

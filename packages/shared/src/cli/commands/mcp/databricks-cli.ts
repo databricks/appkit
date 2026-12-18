@@ -61,8 +61,12 @@ function run(method: string, path: string, args: string[]): Promise<any> {
   });
 }
 
-/** Workspace host of the CLI's resolved auth, without trailing slash. */
-export async function workspaceHost(profile?: string): Promise<string> {
+/** Resolved CLI auth, with the workspace host stripped of trailing slashes. */
+export async function workspaceAuth(profile?: string): Promise<{
+  host: string;
+  profile?: string;
+  workspaceId?: string;
+}> {
   const args = ["auth", "describe", "-o", "json"];
   if (profile) args.push("--profile", profile);
   const out = await new Promise<string>((resolve, reject) => {
@@ -70,13 +74,28 @@ export async function workspaceHost(profile?: string): Promise<string> {
       err ? reject(new Error((stderr || err.message).trim())) : resolve(stdout),
     );
   });
-  const host = JSON.parse(out)?.details?.host;
+  const details = JSON.parse(out)?.details;
+  const host = details?.host;
   if (typeof host !== "string" || !host) {
     throw new Error(
       "Could not determine the workspace host from `databricks auth describe`.",
     );
   }
-  return host.replace(/\/+$/, "");
+  const resolvedProfile = details.configuration?.profile?.value;
+  const workspaceId = details.configuration?.workspace_id?.value;
+  return {
+    host: host.replace(/\/+$/, ""),
+    profile:
+      typeof resolvedProfile === "string" && resolvedProfile
+        ? resolvedProfile
+        : undefined,
+    workspaceId:
+      typeof workspaceId === "number"
+        ? String(workspaceId)
+        : typeof workspaceId === "string" && workspaceId
+          ? workspaceId
+          : undefined,
+  };
 }
 
 /** Shared by register/unregister: the three-part name the UC API addresses a service by. */
