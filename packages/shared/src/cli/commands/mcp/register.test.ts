@@ -88,6 +88,7 @@ describe("appkit mcp", () => {
             details: {
               host: "https://ws.example.com/",
               configuration: {
+                host: { source: { type: "config file" } },
                 profile: { value: "DEFAULT" },
                 workspace_id: { value: "123" },
               },
@@ -163,6 +164,9 @@ describe("appkit mcp", () => {
     });
     expect(desktopEntry().env.PATH.split(path.delimiter)[0]).toBe(binDir);
     expect(log.mock.calls.flat().join("\n")).not.toContain("uv tool install");
+    expect(log.mock.calls.flat().join("\n")).not.toContain(
+      "no Databricks CLI profile",
+    );
     expect(api("get")).toHaveLength(1);
     expect(process.exitCode).toBeUndefined();
   });
@@ -201,6 +205,44 @@ describe("appkit mcp", () => {
       "--host",
       "https://ws.example.com",
     ]);
+    expect(log).toHaveBeenCalledWith(
+      "     This run used no Databricks CLI profile. Create one with `databricks auth login --host https://ws.example.com`",
+    );
+  });
+
+  it("ignores the synthetic default profile the CLI reports for environment-only credentials", async () => {
+    // What `databricks auth describe` says with DATABRICKS_HOST and DATABRICKS_TOKEN and no config file.
+    const envOnly = JSON.stringify({
+      details: {
+        host: "https://ws.example.com",
+        configuration: {
+          host: {
+            value: "https://ws.example.com",
+            source: { type: "environment variable", name: "DATABRICKS_HOST" },
+          },
+          profile: {
+            value: "default",
+            source: { type: "dynamic configuration" },
+          },
+          workspace_id: { value: "123" },
+        },
+      },
+    });
+    const base = respond;
+    respond = (args) => (args[0] === "auth" ? ok(envOnly) : base(args));
+    await run("register", FQN, "--app", "my-app");
+    expect(desktopEntry().args).not.toContain("--profile");
+    expect(log).toHaveBeenCalledWith(
+      '     and add "--profile", "<its name>" to "args".',
+    );
+
+    // An explicit --profile is a real profile, so it is kept and no hint is printed.
+    log.mockClear();
+    await run("register", FQN, "--app", "my-app", "--profile", "dev");
+    expect(desktopEntry().args.slice(-2)).toEqual(["--profile", "dev"]);
+    expect(log.mock.calls.flat().join("\n")).not.toContain(
+      "no Databricks CLI profile",
+    );
   });
 
   // The one rule: only a 200 with a plain JSON object whose host_type is the string "workspace"

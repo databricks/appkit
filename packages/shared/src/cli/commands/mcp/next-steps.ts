@@ -154,4 +154,11 @@ export function printNextSteps({
       .map((line) => `     ${line}`)
       .join("\n"),
   );
+  if (!profile) {
+    // Desktop doesn't get this run's environment credentials, so it needs a profile to sign in with.
+    console.log(
+      `     This run used no Databricks CLI profile. Create one with \`databricks auth login --host ${sh(host)}\``,
+    );
+    console.log('     and add "--profile", "<its name>" to "args".');
+  }
 }

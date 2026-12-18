@@ -81,7 +81,12 @@ export async function workspaceAuth(profile?: string): Promise<{
       "Could not determine the workspace host from `databricks auth describe`.",
     );
   }
-  const resolvedProfile = details.configuration?.profile?.value;
+  // A profile is real only if it supplied the host: with environment-only credentials the CLI
+  // still reports a "default" profile, which no config file holds.
+  const resolvedProfile =
+    details.configuration?.host?.source?.type === "config file"
+      ? details.configuration?.profile?.value
+      : undefined;
   const workspaceId = details.configuration?.workspace_id?.value;
   return {
     host: host.replace(/\/+$/, ""),
