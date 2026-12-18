@@ -6,5 +6,17 @@
 // manifests and the synced appkit.plugins.json.
 
 export { aiSearch } from "./ai-search";
+export { asana } from "./asana";
+export { box } from "./box";
 export { design } from "./design";
+export { github } from "./github";
+export { gmail } from "./gmail";
+export { googleCalendar } from "./google-calendar";
+export { googleDrive } from "./google-drive";
 export { mcp } from "./mcp";
+export { microsoft365 } from "./microsoft365";
+export { powerBi } from "./power-bi";
+export { salesforce } from "./salesforce";
+export { slack } from "./slack";
+export { tableau } from "./tableau";
+export { workiq } from "./workiq";

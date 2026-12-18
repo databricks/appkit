@@ -42,6 +42,10 @@
       "development": "./src/react/beta.ts",
       "default": "./dist/react/beta.js"
     },
+    "./react/beta/connectors": {
+      "development": "./src/react/beta/connectors.ts",
+      "default": "./dist/react/beta/connectors.js"
+    },
     "./react/beta/mcp": {
       "development": "./src/react/beta/mcp.ts",
       "default": "./dist/react/beta/mcp.js"
@@ -109,7 +113,8 @@
     "shared": "workspace:*",
     "sonner": "2.0.7",
     "tailwind-merge": "3.4.0",
-    "vaul": "1.1.2"
+    "vaul": "1.1.2",
+    "zod": "4.6.7"
   },
   "peerDependencies": {
     "react": "^18.0.0 || ^19.0.0",
@@ -130,6 +135,7 @@
       "./js/beta": "./dist/js/beta.js",
       "./react": "./dist/react/index.js",
       "./react/beta": "./dist/react/beta.js",
+      "./react/beta/connectors": "./dist/react/beta/connectors.js",
       "./react/beta/mcp": "./dist/react/beta/mcp.js",
       "./package.json": "./package.json",
       "./styles.css": "./dist/styles.css"

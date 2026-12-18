@@ -29,3 +29,4 @@ export {
   createWorkspaceClient,
   isAuthConfigError,
 } from "./workspace-client";
+export * from "./connector-wire";

@@ -20,6 +20,7 @@ surface with `@databricks/appkit/beta`. Not meant for application imports.
 | [AuthenticationError](Class.AuthenticationError.md) | Error thrown when authentication fails. Use for missing tokens, invalid credentials, or authorization failures. |
 | [ConfigurationError](Class.ConfigurationError.md) | Error thrown when configuration is missing or invalid. Use for missing environment variables, invalid settings, or setup issues. |
 | [ConnectionError](Class.ConnectionError.md) | Error thrown when a connection or network operation fails. Use for database pool errors, API failures, timeouts, etc. |
+| [ConnectorError](Class.ConnectorError.md) | Safe for an app to map to a viewer-facing state. Never contains provider data. |
 | [DatabaseValidationError](Class.DatabaseValidationError.md) | Deliberate validation failure. An explicit transaction callback can throw it, and the transaction rethrows that same error. Generated routes answer `422` and echo only the issues naming a public column. Every other failure stays an opaque server error. |
 | [DatabricksAdapter](Class.DatabricksAdapter.md) | Adapter that talks directly to Databricks Model Serving `/invocations` endpoint. |
 | [ExecutionError](Class.ExecutionError.md) | Error thrown when an operation execution fails. Use for statement failures, canceled operations, or unexpected states. |
@@ -154,6 +155,7 @@ surface with `@databricks/appkit/beta`. Not meant for application imports.
 | [BaseSystemPromptOption](TypeAlias.BaseSystemPromptOption.md) | - |
 | [CallerPrincipal](TypeAlias.CallerPrincipal.md) | The caller identity whose permissions authorize execution, not its resources. |
 | [ConfigSchema](TypeAlias.ConfigSchema.md) | Configuration schema definition for plugin config. Re-exported from the standard JSON Schema Draft 7 types. |
+| [ConnectorToolResult](TypeAlias.ConnectorToolResult.md) | - |
 | [DatabaseExports](TypeAlias.DatabaseExports.md) | Typed database API published by the plugin. |
 | [DatabricksAppKitDatabaseOperations](TypeAlias.DatabricksAppKitDatabaseOperations.md) | The same global registry, available as a module type for package exports. |
 | [EvalProgress](TypeAlias.EvalProgress.md) | - |
@@ -163,6 +165,9 @@ surface with `@databricks/appkit/beta`. Not meant for application imports.
 | [FilePolicy](TypeAlias.FilePolicy.md) | A policy function that decides whether `user` may perform `action` on `resource`. Return `true` to allow, `false` to deny. |
 | [FilesDirectoryEntry](TypeAlias.FilesDirectoryEntry.md) | A single directory entry in the modular SDK shape (camelCase). `list()` and the `/list` route still return the legacy [DirectoryEntry](Interface.DirectoryEntry.md); they move to this type in a future release. |
 | [FilesDownloadResponse](TypeAlias.FilesDownloadResponse.md) | Download response in the modular SDK shape (`contentLength` is a `bigint`). `download()` still returns the legacy [DownloadResponse](Interface.DownloadResponse.md); it moves to this type in a future release. |
+| [GitHubReadTool](TypeAlias.GitHubReadTool.md) | - |
+| [GitHubToolInputs](TypeAlias.GitHubToolInputs.md) | - |
+| [GitHubWriteTool](TypeAlias.GitHubWriteTool.md) | - |
 | [HostedTool](TypeAlias.HostedTool.md) | - |
 | [IAppRouter](TypeAlias.IAppRouter.md) | Express router type for plugin route registration |
 | [IDatabaseConfig](TypeAlias.IDatabaseConfig.md) | Configuration for one schema-bound DatabasePlugin instance. |
@@ -196,11 +201,23 @@ surface with `@databricks/appkit/beta`. Not meant for application imports.
 | ------ | ------ |
 | [agents](Variable.agents.md) | Plugin factory for the agents plugin. Discovers agents from `server/agents/<id>/agent.{ts,md}` by default (markdown still in `config/agents/` is read as a deprecated fallback), resolves toolkits/tools from registered plugins, exposes the `appkit.agents.*` runtime API and mounts `POST /invocations` and `POST /responses` (aliased non-streaming invoke endpoints) plus `POST /chat` (streaming, HITL-capable). |
 | [aiSearch](Variable.aiSearch.md) | - |
+| [asana](Variable.asana.md) | Asana managed connector. Browser reads require explicit configuration. |
+| [box](Variable.box.md) | Box managed connector. Browser reads require explicit configuration. |
 | [design](Variable.design.md) | - |
+| [github](Variable.github.md) | GitHub managed connector. Browser reads require explicit configuration. |
+| [gmail](Variable.gmail.md) | Gmail managed connector. Browser reads require explicit configuration. |
+| [googleCalendar](Variable.googleCalendar.md) | Google Calendar managed connector. Browser reads require explicit configuration. |
+| [googleDrive](Variable.googleDrive.md) | Google Drive managed connector. Browser reads require explicit configuration. |
+| [microsoft365](Variable.microsoft365.md) | Microsoft 365 managed connector. Browser reads require explicit configuration. |
+| [powerBi](Variable.powerBi.md) | Power BI managed connector. Browser reads require explicit configuration. |
 | [READ\_ACTIONS](Variable.READ_ACTIONS.md) | Actions that only read data. |
+| [salesforce](Variable.salesforce.md) | Salesforce managed connector. Browser reads require explicit configuration. |
+| [slack](Variable.slack.md) | Slack managed connector. Browser reads require explicit configuration. |
 | [sql](Variable.sql.md) | SQL helper namespace |
 | [SUPERVISOR\_EXTENSION\_KEY](Variable.SUPERVISOR_EXTENSION_KEY.md) | Namespace key under which the adapter reads its hosted-tool payload from [AgentInput.extensions](Interface.AgentInput.md#extensions). Exported so the agents plugin and standalone `runAgent` (the producers) can write under the same key the adapter reads. |
 | [supervisorTools](Variable.supervisorTools.md) | Concise factories for declaring Supervisor API tools. |
+| [tableau](Variable.tableau.md) | Tableau managed connector. Browser reads require explicit configuration. |
+| [workiq](Variable.workiq.md) | Work IQ managed connector. Browser reads require explicit configuration. |
 | [WRITE\_ACTIONS](Variable.WRITE_ACTIONS.md) | Actions that mutate data. |
 
 ## Functions
@@ -281,6 +298,7 @@ surface with `@databricks/appkit/beta`. Not meant for application imports.
 | [mcp](Function.mcp.md) | Serve one MCP server at `POST /mcp` (stateless streamable HTTP), for registration as a Unity Catalog MCP Service. It serves the tools returned by `config.tools(plugins)`, or, without `tools`, the server discovered from `server/mcp/`: `mcp.md` and one `tool()` per file in `tools/`. |
 | [mcpServer](Function.mcpServer.md) | Factory for declaring a custom MCP server tool. |
 | [normalizeHost](Function.normalizeHost.md) | Ensure the host has a scheme (Databricks env often lacks `https://`). |
+| [parseConnectorResult](Function.parseConnectorResult.md) | Parse structured output or one JSON text block, using the app's reviewed response shape. |
 | [parseTextToolCalls](Function.parseTextToolCalls.md) | Parses text-based tool calls from model output. |
 | [readEvalDataset](Function.readEvalDataset.md) | Read a Databricks managed evaluation dataset (a Unity Catalog table with `inputs`/`expectations` columns) into rows, over the public SQL Statement Execution API. Reuses SQLWarehouseConnector for submit/poll/transform — its result transform already JSON-parses string columns into objects, so `inputs`/`expectations` come back as records whether the table stores them as JSON strings or structs. |
 | [reportToMlflow](Function.reportToMlflow.md) | Write one pass/fail assessment per eval result to the Databricks MLflow REST API. Never throws — failures are collected so the run still reports. |

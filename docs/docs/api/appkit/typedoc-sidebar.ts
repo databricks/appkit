@@ -53,6 +53,11 @@ const typedocSidebar: SidebarsConfig = {
         },
         {
           type: "doc",
+          id: "api/appkit/Class.ConnectorError",
+          label: "ConnectorError"
+        },
+        {
+          type: "doc",
           id: "api/appkit/Class.DatabaseValidationError",
           label: "DatabaseValidationError"
         },
@@ -687,6 +692,11 @@ const typedocSidebar: SidebarsConfig = {
         },
         {
           type: "doc",
+          id: "api/appkit/TypeAlias.ConnectorToolResult",
+          label: "ConnectorToolResult"
+        },
+        {
+          type: "doc",
           id: "api/appkit/TypeAlias.DatabaseExports",
           label: "DatabaseExports"
         },
@@ -729,6 +739,21 @@ const typedocSidebar: SidebarsConfig = {
           type: "doc",
           id: "api/appkit/TypeAlias.FilesDownloadResponse",
           label: "FilesDownloadResponse"
+        },
+        {
+          type: "doc",
+          id: "api/appkit/TypeAlias.GitHubReadTool",
+          label: "GitHubReadTool"
+        },
+        {
+          type: "doc",
+          id: "api/appkit/TypeAlias.GitHubToolInputs",
+          label: "GitHubToolInputs"
+        },
+        {
+          type: "doc",
+          id: "api/appkit/TypeAlias.GitHubWriteTool",
+          label: "GitHubWriteTool"
         },
         {
           type: "doc",
@@ -879,13 +904,63 @@ const typedocSidebar: SidebarsConfig = {
         },
         {
           type: "doc",
+          id: "api/appkit/Variable.asana",
+          label: "asana"
+        },
+        {
+          type: "doc",
+          id: "api/appkit/Variable.box",
+          label: "box"
+        },
+        {
+          type: "doc",
           id: "api/appkit/Variable.design",
           label: "design"
         },
         {
           type: "doc",
+          id: "api/appkit/Variable.github",
+          label: "github"
+        },
+        {
+          type: "doc",
+          id: "api/appkit/Variable.gmail",
+          label: "gmail"
+        },
+        {
+          type: "doc",
+          id: "api/appkit/Variable.googleCalendar",
+          label: "googleCalendar"
+        },
+        {
+          type: "doc",
+          id: "api/appkit/Variable.googleDrive",
+          label: "googleDrive"
+        },
+        {
+          type: "doc",
+          id: "api/appkit/Variable.microsoft365",
+          label: "microsoft365"
+        },
+        {
+          type: "doc",
+          id: "api/appkit/Variable.powerBi",
+          label: "powerBi"
+        },
+        {
+          type: "doc",
           id: "api/appkit/Variable.READ_ACTIONS",
           label: "READ_ACTIONS"
+        },
+        {
+          type: "doc",
+          id: "api/appkit/Variable.salesforce",
+          label: "salesforce"
+        },
+        {
+          type: "doc",
+          id: "api/appkit/Variable.slack",
+          label: "slack"
         },
         {
           type: "doc",
@@ -901,6 +976,16 @@ const typedocSidebar: SidebarsConfig = {
           type: "doc",
           id: "api/appkit/Variable.supervisorTools",
           label: "supervisorTools"
+        },
+        {
+          type: "doc",
+          id: "api/appkit/Variable.tableau",
+          label: "tableau"
+        },
+        {
+          type: "doc",
+          id: "api/appkit/Variable.workiq",
+          label: "workiq"
         },
         {
           type: "doc",
@@ -1285,6 +1370,11 @@ const typedocSidebar: SidebarsConfig = {
           type: "doc",
           id: "api/appkit/Function.normalizeHost",
           label: "normalizeHost"
+        },
+        {
+          type: "doc",
+          id: "api/appkit/Function.parseConnectorResult",
+          label: "parseConnectorResult"
         },
         {
           type: "doc",
