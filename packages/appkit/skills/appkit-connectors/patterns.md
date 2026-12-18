@@ -25,7 +25,15 @@ function RepoSearch({ query }: { query: string }) {
 }
 ```
 
+Use the exported `ConnectorQueryState<T>` type from the same hooks entry point for a reusable result component. Narrow on `kind` before reading `data`.
+
 Use one connector per service and share it between views. Add a query for `git.getContents`. On a repository click pass `{ owner, repo, path: "/" }`. For a directory, render `entries`, enable only `canOpen` rows and use each entry's exact `path`. For a file, display `text` in a preformatted block. Clear previous results when the selected repository changes.
+
+For pagination use `searchRepositories` with `{ query, page }` or `listPullRequests` with `{ owner, repo, page }`. Pages start at 1, end at 100 and return at most ten rows. Enable these extra reads for a history or branch picker.
+
+- `listBranches` takes `{ owner, repo, page }`. Render each `name` as text. Use its `sha` to browse a snapshot.
+- `listCommits` takes `{ owner, repo, page, sha }`. Use `null` for the default branch or the complete hash from a branch. Each row has `subject`, `sha` and `link`.
+- Pass `{ owner, repo, path, sha }` to `getContents` to open a snapshot. Keep that same hash while navigating folders. Omit it to follow the default branch. Reset pagination, path and results on a repository change.
 
 ## Other reads
 

@@ -52,7 +52,15 @@ const pathInput = z
             Array.from(segment).every((c) => c.charCodeAt(0) >= 32),
         ),
   );
+const sha = z.string().regex(/^[a-f0-9]{40}$/);
+const page = z.int().min(1).max(100);
+const pagedRepository = repository.extend({ page });
 const browse = repository.extend({ path: pathInput });
+const contents = browse.or(browse.extend({ sha }));
+const history = pagedRepository.extend({ sha: sha.nullable() });
+const repositorySearch = searchInput.or(
+  z.strictObject({ query: searchInput, page }),
+);
 const directory = z.array(
   z.object({
     type: z.enum(["dir", "file", "symlink", "submodule"]),
@@ -91,9 +99,19 @@ export const connectorWire = {
   repository,
   searchInput,
   calendarRange,
-  browse,
+  pathInput,
+  sha,
   directory,
-  empty: z.null(),
+  inputs: {
+    "gmail.search": searchInput,
+    "googleCalendar.listEvents": calendarRange,
+    "github.searchRepositories": repositorySearch,
+    "github.getContents": contents,
+    "github.listBranches": pagedRepository,
+    "github.listCommits": history,
+    "github.listPullRequests": repository.or(pagedRepository),
+    "googleDrive.listRecent": z.null(),
+  },
   body: z.strictObject({ input: z.json() }),
 
   replies: {
@@ -128,6 +146,20 @@ export const connectorWire = {
       }),
     ),
     "github.getContents": listing,
+    "github.listBranches": z.array(
+      z.object({
+        name: z.string().min(1),
+        sha,
+        protected: z.boolean(),
+      }),
+    ),
+    "github.listCommits": z.array(
+      z.object({
+        sha,
+        subject: z.string(),
+        link: z.url({ protocol: /^https$/, hostname: /^github\.com$/ }),
+      }),
+    ),
     "github.listPullRequests": z.array(
       z.object({
         title: z.string(),
@@ -152,3 +184,17 @@ export const connectorWire = {
 export type ConnectorRead = keyof typeof connectorWire.replies;
 export type ConnectorName = z.output<typeof connectorName>;
 export type ConnectorFailure = ReturnType<typeof connectorWire.failure.parse>;
+
+// Keep the key correlated with the parsed value when indexing with a generic K.
+export type ConnectorInput = {
+  [K in ConnectorRead]: z.output<(typeof connectorWire.inputs)[K]>;
+};
+export type ConnectorOutput = {
+  [K in ConnectorRead]: z.output<(typeof connectorWire.replies)[K]>;
+};
+export const connectorInputs: {
+  [K in ConnectorRead]: z.ZodType<ConnectorInput[K]>;
+} = connectorWire.inputs;
+export const connectorOutputs: {
+  [K in ConnectorRead]: z.ZodType<ConnectorOutput[K]>;
+} = connectorWire.replies;

@@ -11,18 +11,19 @@ class GithubPlugin extends ConnectorPlugin<"github"> {
   static manifest = defineManifest<"github">(manifest);
   protected readonly provider = GithubPlugin.manifest.name;
   exports() {
-    return {
-      ...super.exports(),
-      searchRepositories: async (
-        input: Parameters<Viewer["github"]["searchRepositories"]>[0],
-      ) => (await currentViewer(null)).github.searchRepositories(input),
-      getContents: async (
-        input: Parameters<Viewer["github"]["getContents"]>[0],
-      ) => (await currentViewer(null)).github.getContents(input),
-      listPullRequests: async (
-        input: Parameters<Viewer["github"]["listPullRequests"]>[0],
-      ) => (await currentViewer(null)).github.listPullRequests(input),
-    };
+    const reads = {
+      searchRepositories: async (input) =>
+        (await currentViewer(null)).github.searchRepositories(input),
+      getContents: async (input) =>
+        (await currentViewer(null)).github.getContents(input),
+      listBranches: async (input) =>
+        (await currentViewer(null)).github.listBranches(input),
+      listCommits: async (input) =>
+        (await currentViewer(null)).github.listCommits(input),
+      listPullRequests: async (input) =>
+        (await currentViewer(null)).github.listPullRequests(input),
+    } satisfies Omit<Viewer["github"], "check">;
+    return { ...super.exports(), ...reads };
   }
 }
 

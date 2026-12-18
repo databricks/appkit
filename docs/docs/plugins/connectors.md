@@ -53,10 +53,29 @@ Inside an authenticated request handler, call `appkit.asUser(req).github.getCont
 
 | Plugin | Typed operations |
 | --- | --- |
-| github | searchRepositories, getContents, listPullRequests |
+| github | searchRepositories, getContents, listBranches, listCommits, listPullRequests |
 | googleDrive | listRecent |
 | gmail | search |
 | googleCalendar | listEvents |
+
+### Browse a snapshot
+
+Use a branch's commit hash to keep the same revision while navigating. Fetch each page on demand. Pages start at 1 and contain up to ten rows. Search accepts either a query string or `{ query, page }`. Pull requests accept `{ owner, repo }` or `{ owner, repo, page }`.
+
+```ts
+const git = appkit.asUser(req).github;
+const branches = await git.listBranches({ owner, repo, page: 1 });
+const branch = branches.find((item) => item.name === "main");
+if (branch) {
+  const { sha } = branch;
+  const root = await git.getContents({ owner, repo, path: "/", sha });
+  const history = await git.listCommits({ owner, repo, page: 1, sha });
+}
+```
+
+Use `sha: null` with `listCommits` to follow the default branch. Commit rows expose the subject, hash and link. Render provider strings as plain text.
+
+### Other services
 
 These four plugins and `asana`, `box`, `microsoft365`, `powerBi`, `salesforce`, `slack`, `tableau` and `workiq` also expose server-only `listTools()` and `callTool({ name, input, arguments, output })`. Define the operation and Zod schemas in trusted server code. The output schema receives the MCP tool result envelope. A tool must advertise read-only behavior, omit destructive behavior and have an input schema. Annotations cannot replace authorization or a review of the tool's behavior. No generic browser endpoint is provided.
 

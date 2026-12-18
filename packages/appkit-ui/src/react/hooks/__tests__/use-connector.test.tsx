@@ -137,3 +137,31 @@ test("changing service clears the previous sign-in link", async () => {
   expect(result.current.state.kind).toBe("idle");
   expect(send).toHaveBeenCalledOnce();
 });
+
+test("commit history is explicit and can be narrowed after each pending state", async () => {
+  const send = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", send);
+  const git = renderHook(() =>
+    useConnectorQuery(useConnector("github").listCommits),
+  );
+  const sha = "a".repeat(40);
+  const row = {
+    sha,
+    subject: "First",
+    link: "https://github.com/org/app/commit/" + sha,
+  };
+  const input = { owner: "org", repo: "app", page: 2, sha };
+  expect(send).not.toHaveBeenCalled();
+  send.mockResolvedValueOnce(Response.json([row]));
+  await act(async () => git.result.current.run(input));
+  expect(send.mock.calls[0]?.[0]).toEqual("/api/github/listCommits");
+  const result = git.result.current.result;
+  if (
+    result.kind === "idle" ||
+    result.kind === "loading" ||
+    result.kind === "error"
+  ) {
+    throw new Error("Expected history");
+  }
+  expect(result.data[0]?.subject).toBe("First");
+});

@@ -1,5 +1,9 @@
 import {
   connectorWire,
+  connectorInputs,
+  connectorOutputs,
+  type ConnectorInput,
+  type ConnectorOutput,
   type ConnectorName,
   type ConnectorRead,
   type BasePluginConfig,
@@ -30,22 +34,29 @@ function input<T>(
   return parsed.data;
 }
 
-const operations = {
-  "gmail.search": (v: Viewer, body: unknown) =>
-    v.gmail.search(input(connectorWire.searchInput, body)),
-  "googleCalendar.listEvents": (v: Viewer, body: unknown) =>
-    v.googleCalendar.listEvents(input(connectorWire.calendarRange, body)),
-  "github.searchRepositories": (v: Viewer, body: unknown) =>
-    v.github.searchRepositories(input(connectorWire.searchInput, body)),
-  "github.getContents": (v: Viewer, body: unknown) =>
-    v.github.getContents(input(connectorWire.browse, body)),
-  "github.listPullRequests": (v: Viewer, body: unknown) =>
-    v.github.listPullRequests(input(connectorWire.repository, body)),
-  "googleDrive.listRecent": (v: Viewer, body: unknown) => {
-    input(connectorWire.empty, body);
-    return v.googleDrive.listRecent();
-  },
+const operations: {
+  [K in ConnectorRead]: (
+    viewer: Viewer,
+    arg: ConnectorInput[K],
+  ) => Promise<ConnectorOutput[K]>;
+} = {
+  "gmail.search": (v, arg) => v.gmail.search(arg),
+  "googleCalendar.listEvents": (v, arg) => v.googleCalendar.listEvents(arg),
+  "github.searchRepositories": (v, arg) => v.github.searchRepositories(arg),
+  "github.getContents": (v, arg) => v.github.getContents(arg),
+  "github.listPullRequests": (v, arg) => v.github.listPullRequests(arg),
+  "github.listBranches": (v, arg) => v.github.listBranches(arg),
+  "github.listCommits": (v, arg) => v.github.listCommits(arg),
+  "googleDrive.listRecent": (v) => v.googleDrive.listRecent(),
 };
+
+// Use the same wire schemas as React and project the output before serialization.
+function routeRead<K extends ConnectorRead>(key: K) {
+  return async (viewer: Viewer, body: unknown) => {
+    const arg = input<ConnectorInput[K]>(connectorInputs[key], body);
+    return connectorOutputs[key].parse(await operations[key](viewer, arg));
+  };
+}
 
 function isRead(key: string): key is ConnectorRead {
   return Object.hasOwn(operations, key);
@@ -100,7 +111,7 @@ export abstract class ConnectorPlugin<N extends ConnectorName> extends Plugin<
       if (!isRead(key))
         throw new Error("Unsupported connector operation: " + key);
       reads.push(key);
-      routes.set(method, operations[key]);
+      routes.set(method, routeRead(key));
     }
     routes.set("status", (viewer) => status(viewer, this.provider, reads));
     for (const [name, run] of routes) {

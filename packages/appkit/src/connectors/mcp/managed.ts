@@ -36,6 +36,8 @@ export const readTools: Record<ConnectorRead, string> = {
   "googleCalendar.listEvents": "calendar_event_list",
   "github.searchRepositories": "search_repositories",
   "github.getContents": "get_file_contents",
+  "github.listBranches": "list_branches",
+  "github.listCommits": "list_commits",
   "github.listPullRequests": "list_pull_requests",
   "googleDrive.listRecent": "google_drive_list_recent",
 };
@@ -212,6 +214,9 @@ function transport(
     if (!checked.ok || !checked.forwardWorkspaceAuth)
       throw new ConnectorError("denied");
     await assertResolvedHostSafe(checked.url.hostname, policy);
+    // A unified workspace host otherwise redirects to workspace selection.
+    // Like the sign-in URL, every RPC must target the configured workspace.
+    if (org) headers.set("X-Databricks-Org-Id", org);
     await client.authenticate(headers);
     if (!headers.has("authorization"))
       throw new ConnectorError("missing_viewer");

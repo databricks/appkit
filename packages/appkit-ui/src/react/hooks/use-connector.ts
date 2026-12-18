@@ -2,6 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   camelToKebab,
   connectorWire,
+  connectorInputs,
+  connectorOutputs,
+  type ConnectorInput,
+  type ConnectorOutput,
   type ConnectorName,
   type ConnectorFailure,
   type ConnectorRead,
@@ -18,8 +22,15 @@ type Read<I, T> = {
   readonly operation: ConnectorRead;
   subscribe: (invalidate: () => void) => () => void;
 };
+/** Each state narrows independently in a switch or a sequence of early returns. */
+export type ConnectorQueryState<T> =
+  | Outcome<T>
+  | { kind: "idle" }
+  | { kind: "loading" };
+
 type State =
-  | { kind: "idle" | "available" }
+  | { kind: "idle" }
+  | { kind: "available" }
   | { kind: "error"; error: ConnectorFailure };
 
 // Viewer authorization belongs to the app. Provider grants belong to one service.
@@ -133,11 +144,11 @@ function useConnection(name: ConnectorName) {
       version.current++;
     };
   }, []);
-  function query<I, T>(
-    read: ConnectorRead,
-    inputSchema: ZodType<I>,
-    schema: ZodType<T>,
-  ) {
+  function query<K extends ConnectorRead>(read: K) {
+    type I = ConnectorInput[K];
+    type T = ConnectorOutput[K];
+    const inputSchema = connectorInputs[read];
+    const schema = connectorOutputs[read];
     const run = async (input: I, signal: AbortSignal) => {
       stop();
       const id = version.current;
@@ -194,52 +205,23 @@ function useConnection(name: ConnectorName) {
 
 type Connection = ReturnType<typeof useConnection>;
 function github({ query, controls }: Connection) {
-  const replies = connectorWire.replies;
   return {
     ...controls,
-    searchRepositories: query(
-      "github.searchRepositories",
-      connectorWire.searchInput,
-      replies["github.searchRepositories"],
-    ),
-    getContents: query(
-      "github.getContents",
-      connectorWire.browse,
-      replies["github.getContents"],
-    ),
-    listPullRequests: query(
-      "github.listPullRequests",
-      connectorWire.repository,
-      replies["github.listPullRequests"],
-    ),
+    searchRepositories: query("github.searchRepositories"),
+    getContents: query("github.getContents"),
+    listBranches: query("github.listBranches"),
+    listCommits: query("github.listCommits"),
+    listPullRequests: query("github.listPullRequests"),
   };
 }
 function drive({ query, controls }: Connection) {
-  const recent = connectorWire.replies["googleDrive.listRecent"];
-  return {
-    ...controls,
-    listRecent: query("googleDrive.listRecent", connectorWire.empty, recent),
-  };
+  return { ...controls, listRecent: query("googleDrive.listRecent") };
 }
 function gmail({ query, controls }: Connection) {
-  return {
-    ...controls,
-    search: query(
-      "gmail.search",
-      connectorWire.searchInput,
-      connectorWire.replies["gmail.search"],
-    ),
-  };
+  return { ...controls, search: query("gmail.search") };
 }
 function googleCalendar({ query, controls }: Connection) {
-  return {
-    ...controls,
-    listEvents: query(
-      "googleCalendar.listEvents",
-      connectorWire.calendarRange,
-      connectorWire.replies["googleCalendar.listEvents"],
-    ),
-  };
+  return { ...controls, listEvents: query("googleCalendar.listEvents") };
 }
 /** Use one instance per service. Share the returned controls with any view. */
 export function useConnector(name: "github"): ReturnType<typeof github>;
@@ -272,9 +254,9 @@ export function useConnectorQuery<I, T>(read: Read<I, T>) {
       source.current.subscribe === subscribe
     );
   }
-  const [result, setResult] = useState<
-    Outcome<T> | { kind: "idle" | "loading" }
-  >({ kind: "idle" });
+  const [result, setResult] = useState<ConnectorQueryState<T>>({
+    kind: "idle",
+  });
   const current = useRef<AbortController | null>(null);
   useEffect(() => () => current.current?.abort(), []);
   function clear() {

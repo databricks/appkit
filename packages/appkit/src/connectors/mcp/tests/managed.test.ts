@@ -53,6 +53,7 @@ test("binds each session and all messages to one viewer", async () => {
     expect(url).toBe(api + "/ai-gateway/mcp-services/system.ai.google_drive");
     expect(options?.redirect).toBe("error");
     const headers = new Headers(options?.headers);
+    expect(headers.get("x-databricks-org-id")).toBe("42");
     const actor = headers.get("authorization");
     if (!actor || typeof options?.body !== "string")
       throw new Error("missing request");
@@ -397,4 +398,92 @@ test("follows tool discovery cursors but rejects a repeated one", async () => {
   );
   expect(send).toHaveBeenCalledTimes(4);
   expect(send.mock.calls[3]?.[1]?.body).toContain('"cursor":"same"');
+});
+
+test("browses an immutable branch snapshot and projects only the commit subject", async () => {
+  const git = viewer("alice").github;
+  const repo = { owner: "org", repo: "sample" };
+  const sha = "a".repeat(40);
+  initialize();
+  const branch = { name: "feature/test", sha, protected: false };
+  send.mockResolvedValueOnce(answer([{ ...branch, extra: "private" }]));
+  expect(await git.listBranches({ ...repo, page: 2 })).toEqual([branch]);
+  initialize();
+  send.mockResolvedValueOnce(
+    answer([
+      {
+        sha,
+        commit: {
+          message: "Fix a bug\r\n\r\nprivate details",
+          author: { email: "private" },
+        },
+        html_url: "https://ignored.example",
+      },
+    ]),
+  );
+  expect(await git.listCommits({ ...repo, sha, page: 1 })).toEqual([
+    {
+      sha,
+      subject: "Fix a bug",
+      link: "https://github.com/org/sample/commit/" + sha,
+    },
+  ]);
+  initialize();
+  send.mockResolvedValueOnce(answer([]));
+  await git.getContents({ ...repo, sha, path: "src" });
+  initialize();
+  send.mockResolvedValueOnce(answer([]));
+  await git.listCommits({ ...repo, sha: null, page: 2 });
+  const calls = send.mock.calls.flatMap(([, init]) => {
+    if (typeof init?.body !== "string") return [];
+    const message = JSON.parse(init.body);
+    return message.method === "tools/call" ? [message.params] : [];
+  });
+  expect(calls).toEqual([
+    { name: "list_branches", arguments: { ...repo, page: 2, perPage: 10 } },
+    { name: "list_commits", arguments: { ...repo, page: 1, sha, perPage: 10 } },
+    { name: "get_file_contents", arguments: { ...repo, path: "src", sha } },
+    { name: "list_commits", arguments: { ...repo, page: 2, perPage: 10 } },
+  ]);
+});
+
+test("rejects malformed snapshots, extra parameters and upstream contract drift", async () => {
+  const git = viewer("alice").github;
+  const repo = { owner: "org", repo: "project" };
+  for (const sha of ["main", "a".repeat(39), "x".repeat(40)]) {
+    await expect(git.getContents({ ...repo, path: "/", sha })).rejects.toThrow(
+      "invalid_input",
+    );
+    await expect(git.listCommits({ ...repo, sha, page: 1 })).rejects.toThrow(
+      "invalid_input",
+    );
+  }
+  for (const page of [0, 1.5, 101]) {
+    await expect(git.listBranches({ ...repo, page })).rejects.toThrow(
+      "invalid_input",
+    );
+    await expect(
+      git.searchRepositories({ query: "project", page }),
+    ).rejects.toThrow("invalid_input");
+    await expect(git.listPullRequests({ ...repo, page })).rejects.toThrow(
+      "invalid_input",
+    );
+  }
+  const extra = { ...repo, page: 1, perPage: 100 };
+  await expect(git.listBranches(extra)).rejects.toThrow("invalid_input");
+  expect(send).not.toHaveBeenCalled();
+  initialize();
+  send.mockResolvedValueOnce(
+    answer([{ name: "main", sha: "bad", protected: true }]),
+  );
+  await expect(git.listBranches({ ...repo, page: 1 })).rejects.toThrow(
+    "unavailable",
+  );
+  initialize();
+  send.mockResolvedValueOnce(
+    answer([{ sha: "a".repeat(40), message: "wrong shape" }]),
+  );
+  await expect(
+    git.listCommits({ ...repo, page: 1, sha: null }),
+  ).rejects.toThrow("unavailable");
 });

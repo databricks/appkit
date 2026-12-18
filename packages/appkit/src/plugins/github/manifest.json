@@ -25,7 +25,13 @@
           "description": "Browser operations to enable. Defaults to none.",
           "items": {
             "type": "string",
-            "enum": ["searchRepositories", "getContents", "listPullRequests"]
+            "enum": [
+              "searchRepositories",
+              "getContents",
+              "listPullRequests",
+              "listBranches",
+              "listCommits"
+            ]
           }
         }
       }

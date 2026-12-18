@@ -1,4 +1,8 @@
-import { connectorWire } from "shared";
+import {
+  connectorWire,
+  type ConnectorInput,
+  type ConnectorOutput,
+} from "shared";
 import { z } from "zod";
 
 import {
@@ -12,14 +16,15 @@ import {
   sanitized,
 } from "../../connectors/mcp/managed";
 
-const { repository, searchInput, browse, directory } = connectorWire;
+const { repository, inputs, directory, pathInput, sha } = connectorWire;
+
 // A literal path can be displayed even if the tool would interpret it as a glob.
 const directoryRows = z.array(
   directory.element.omit({ canOpen: true }).transform((entry) => ({
     ...entry,
     canOpen:
       (entry.type === "file" || entry.type === "dir") &&
-      browse.shape.path.safeParse(entry.path).success,
+      pathInput.safeParse(entry.path).success,
   })),
 );
 const repositories = z.object({
@@ -49,38 +54,34 @@ const embeddedFile = z.object({
     }),
   ]),
 });
-type RepositoryContent =
-  | { kind: "directory"; entries: z.output<typeof directory> }
-  | { kind: "file"; text: string };
-
 const pulls = z.array(
   z.object({ number: z.int().positive(), title: z.string() }),
 );
 
+// GitHub's list tools return JSON text. Keep the upstream shape private to
+// the adapter and expose only the first line of each commit message.
+const commits = z.array(
+  z.object({
+    sha,
+    commit: z.object({ message: z.string() }),
+  }),
+);
+
 export function githubReads(context: ViewerContext) {
-  const git = managedService(
-    context,
-    "github",
-    readTools["github.listPullRequests"],
-  );
-  const find = managedService(
-    context,
-    "github",
-    readTools["github.searchRepositories"],
-  );
-  const read = managedService(
-    context,
-    "github",
-    readTools["github.getContents"],
-  );
+  function tool(key: Extract<keyof typeof readTools, `github.${string}`>) {
+    return managedService(context, "github", readTools[key]);
+  }
+  const git = tool("github.listPullRequests");
   return {
     check: git.check,
-    searchRepositories: (query: string) =>
+    searchRepositories: (query: ConnectorInput["github.searchRepositories"]) =>
       sanitized(async () => {
-        const parsed = searchInput.safeParse(query);
+        const parsed = inputs["github.searchRepositories"].safeParse(query);
         if (!parsed.success) throw new ConnectorError("invalid_input");
-        const reply = await find.invoke({
-          query: parsed.data,
+        const reply = await tool("github.searchRepositories").invoke({
+          ...(typeof parsed.data === "string"
+            ? { query: parsed.data }
+            : parsed.data),
           perPage: limit,
           minimal_output: true,
         });
@@ -99,11 +100,11 @@ export function githubReads(context: ViewerContext) {
           };
         });
       }),
-    getContents: (input: z.input<typeof browse>) =>
-      sanitized(async (): Promise<RepositoryContent> => {
-        const parsed = browse.safeParse(input);
+    getContents: (input: ConnectorInput["github.getContents"]) =>
+      sanitized(async (): Promise<ConnectorOutput["github.getContents"]> => {
+        const parsed = inputs["github.getContents"].safeParse(input);
         if (!parsed.success) throw new ConnectorError("invalid_input");
-        const reply = await read.invoke(parsed.data);
+        const reply = await tool("github.getContents").invoke(parsed.data);
         const file = embeddedFile.safeParse(reply);
         if (file.success)
           return { kind: "file", text: file.data.content[1].resource.text };
@@ -127,16 +128,49 @@ export function githubReads(context: ViewerContext) {
           entries: directoryRows.parse(JSON.parse(block)),
         };
       }),
-    listPullRequests: (input: z.input<typeof repository>) =>
+    listBranches: (input: ConnectorInput["github.listBranches"]) =>
       sanitized(async () => {
-        const parsed = repository.safeParse(input);
+        const parsed = inputs["github.listBranches"].safeParse(input);
+        if (!parsed.success) throw new ConnectorError("invalid_input");
+        const reply = await tool("github.listBranches").invoke({
+          ...parsed.data,
+          perPage: limit,
+        });
+        return connectorWire.replies["github.listBranches"]
+          .parse(decodeText(reply))
+          .slice(0, limit);
+      }),
+    listCommits: (input: ConnectorInput["github.listCommits"]) =>
+      sanitized(async () => {
+        const parsed = inputs["github.listCommits"].safeParse(input);
+        if (!parsed.success) throw new ConnectorError("invalid_input");
+        const { owner, repo, page, sha } = parsed.data;
+        const reply = await tool("github.listCommits").invoke({
+          owner,
+          repo,
+          page,
+          perPage: limit,
+          ...(sha === null ? {} : { sha }),
+        });
+        return commits
+          .parse(decodeText(reply))
+          .slice(0, limit)
+          .map((row) => ({
+            sha: row.sha,
+            subject: row.commit.message.split(/\r?\n/, 1)[0],
+            link:
+              "https://github.com/" + owner + "/" + repo + "/commit/" + row.sha,
+          }));
+      }),
+    listPullRequests: (input: ConnectorInput["github.listPullRequests"]) =>
+      sanitized(async () => {
+        const parsed = inputs["github.listPullRequests"].safeParse(input);
         if (!parsed.success) throw new ConnectorError("invalid_input");
         const { owner, repo } = parsed.data;
         const rows = pulls.parse(
           decodeText(
             await git.invoke({
-              owner,
-              repo,
+              ...parsed.data,
               state: "open",
               perPage: limit,
             }),
