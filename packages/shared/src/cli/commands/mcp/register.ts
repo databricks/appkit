@@ -252,7 +252,7 @@ export const mcpRegisterCommand = new Command("register")
           profile: profile ?? auth.profile,
           workspaceId,
           hostType: workspaceId
-            ? await workspaceHostType(auth.host)
+            ? await workspaceHostType(auth.host, workspaceId)
             : undefined,
         });
       }

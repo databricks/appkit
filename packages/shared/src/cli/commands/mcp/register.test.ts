@@ -172,7 +172,7 @@ describe("appkit mcp", () => {
     await run("register", FQN, "--app", "my-app");
     expect(desktopEntry().command).toBe("ug");
     expect(log).toHaveBeenCalledWith(
-      "     uv tool install git+https://github.com/databricks/unity-gateway@v0.2.8",
+      "     uv tool install git+https://github.com/databricks/unity-gateway@73e0d197d0f454dae0b65e02f9b2d12665acae9b",
     );
     expect(log).toHaveBeenCalledWith(
       '  then set "command" below to the path `which ug` prints.\n',
@@ -228,30 +228,36 @@ describe("appkit mcp", () => {
     ]);
   });
 
-  it.each([
-    ["has no host_type", async () => Response.json({})],
-    ["not found", async () => new Response("", { status: 404 })],
-    ["not JSON", async () => new Response("<html>")],
-  ])(
-    "treats a host whose config is %s as a single workspace, as ug does",
-    async (_case, answer) => {
-      hostConfig.mockImplementation(answer);
-      await run("register", FQN, "--app", "my-app");
-      expect(log).toHaveBeenCalledWith(
-        `     ug mcp add --agents claude --workspace https://ws.example.com --names ${FQN}`,
-      );
-      expect(desktopEntry().args).not.toContain("--workspace-id");
-      expect(log.mock.calls.flat().join("\n")).not.toContain("Could not check");
-      expect(errLog).not.toHaveBeenCalled();
-      expect(process.exitCode).toBeUndefined();
-    },
-  );
+  it("treats a host as a single workspace only when its config names the registered workspace", async () => {
+    hostConfig.mockImplementation(async () =>
+      Response.json({ host_type: "workspace", workspace_id: 123 }),
+    );
+    await run("register", FQN, "--app", "my-app");
+    expect(log).toHaveBeenCalledWith(
+      `     ug mcp add --agents claude --workspace https://ws.example.com --names ${FQN}`,
+    );
+    expect(desktopEntry().args).not.toContain("--workspace-id");
+    expect(log.mock.calls.flat().join("\n")).not.toContain("Could not confirm");
+  });
 
   it.each([
-    ["unreachable", async () => Promise.reject(new TypeError("fetch failed"))],
-    ["a server error", async () => new Response("", { status: 503 })],
+    [
+      "is unreachable",
+      async () => Promise.reject(new TypeError("fetch failed")),
+    ],
+    ["answers 503", async () => new Response("", { status: 503 })],
+    ["answers 401", async () => new Response("", { status: 401 })],
+    ["answers 404", async () => new Response("", { status: 404 })],
+    ["answers 429", async () => new Response("", { status: 429 })],
+    ["answers with a body that isn't JSON", async () => new Response("<html>")],
+    ["answers without host_type", async () => Response.json({})],
+    [
+      "names another workspace",
+      async () =>
+        Response.json({ host_type: "workspace", workspace_id: "999" }),
+    ],
   ])(
-    "still selects the registered workspace, and says so, when the host is %s",
+    "still selects the registered workspace, and says so, when the host %s",
     async (_case, answer) => {
       hostConfig.mockImplementation(answer);
       await run("register", FQN, "--app", "my-app");
@@ -271,7 +277,7 @@ describe("appkit mcp", () => {
         "DEFAULT",
       ]);
       expect(log).toHaveBeenCalledWith(
-        "  Could not check whether https://ws.example.com serves several workspaces, so steps 3 and 4 select",
+        "  Could not confirm that https://ws.example.com serves only workspace 123, so steps 3 and 4",
       );
       expect(log).toHaveBeenCalledWith("  --workspace-id 123 from them.\n");
       expect(errLog).not.toHaveBeenCalled();

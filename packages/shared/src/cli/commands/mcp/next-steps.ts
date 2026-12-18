@@ -27,32 +27,33 @@ function sh(arg: string): string {
 }
 
 /**
- * Whether `host` serves several workspaces, read the way ug reads it: the `host_type` of its
- * unauthenticated `/.well-known/databricks-config`. Any answer without `unified` is a single
- * workspace, as in ug; no answer or a server error is undefined, which ug refuses to guess at too.
+ * What `host`'s unauthenticated `/.well-known/databricks-config` (where ug reads it too) says:
+ * `unified` when it serves several workspaces, `single` only when it names `workspaceId` as its
+ * one workspace, and undefined for any other answer or none, which proves neither.
  */
 export async function workspaceHostType(
   host: string,
+  workspaceId: string,
 ): Promise<"unified" | "single" | undefined> {
   try {
     const res = await fetch(`${host}/.well-known/databricks-config`, {
       headers: { Accept: "application/json" },
       signal: AbortSignal.timeout(5000),
     });
-    if (res.status >= 500) return undefined;
-    const body: any = res.ok
-      ? await res.json().catch(() => undefined)
+    const body: any = res.ok ? await res.json() : undefined;
+    const type = String(body?.host_type).toLowerCase();
+    if (type === "unified") return "unified";
+    return type === "workspace" && String(body?.workspace_id) === workspaceId
+      ? "single"
       : undefined;
-    return String(body?.host_type).toLowerCase() === "unified"
-      ? "unified"
-      : "single";
   } catch {
     return undefined;
   }
 }
 
-// Pinned to a release tag so the hint never installs an unreleased revision; bump it with ug releases.
-const UG_INSTALL = "git+https://github.com/databricks/unity-gateway@v0.2.8";
+// Pinned to the commit of the v0.2.8 release (a tag can be moved); bump it with ug releases.
+const UG_INSTALL =
+  "git+https://github.com/databricks/unity-gateway@73e0d197d0f454dae0b65e02f9b2d12665acae9b";
 
 export function printNextSteps({
   fqn,
@@ -65,17 +66,17 @@ export function printNextSteps({
   host: string;
   profile?: string;
   workspaceId?: string;
-  /** undefined: the host type could not be read. */
+  /** undefined: not proven either way. */
   hostType?: "unified" | "single";
 }): void {
   const ug = findOnPath("ug");
   const databricks = findOnPath("databricks");
   const gatewayUrl = `${host}/ai-gateway/mcp-services/${encodeFqn(fqn)}`;
   const loginUrl = `${host}/mcp-service-login?name=${encodeURIComponent(fqn)}${workspaceId ? `&o=${encodeURIComponent(workspaceId)}` : ""}`;
-  // A single-workspace host gets no selector (`?o=`, --workspace-id), as in ug: it rejects the
-  // selector headers, and ug keeps a `?o=` in its workspace key. When the host type is unknown,
-  // select the registered workspace anyway: a wrong guess then fails instead of letting ug fall
-  // back to another workspace it has saved for the host.
+  // Fail closed: drop ug's selector (`?o=`, --workspace-id) only for a host proven to serve just
+  // the registered workspace, which rejects the selector headers and which ug keys without `?o=`.
+  // Without it, ug falls back to any workspace it has saved for the host, so a wrong guess here
+  // must fail instead of reaching another workspace.
   const selector = hostType === "single" ? undefined : workspaceId;
   const ugWorkspace = selector
     ? `${host}?o=${encodeURIComponent(selector)}`
@@ -122,10 +123,10 @@ export function printNextSteps({
   }
   if (selector && !hostType) {
     console.log(
-      `  Could not check whether ${host} serves several workspaces, so steps 3 and 4 select`,
+      `  Could not confirm that ${host} serves only workspace ${selector}, so steps 3 and 4`,
     );
     console.log(
-      `  workspace ${selector}. If it serves a single workspace, remove ?o=${selector} and`,
+      `  select it. If the host serves a single workspace, remove ?o=${selector} and`,
     );
     console.log(`  --workspace-id ${selector} from them.\n`);
   }
