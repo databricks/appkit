@@ -17,11 +17,6 @@ export default defineConfig({
     }),
     react(),
   ],
-  server: {
-    hmr: {
-      port: 24679,
-    },
-  },
   optimizeDeps: {
     include: [
       "react",

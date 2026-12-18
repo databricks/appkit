@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import type { Server as HTTPServer } from "node:http";
+import { createServer, type Server as HTTPServer } from "node:http";
 import path from "node:path";
 
 import express from "express";
@@ -181,6 +181,8 @@ export class ServerPlugin extends Plugin {
     );
     this.serverApplication.use(this.remoteTunnelController.middleware);
 
+    const server = createServer(this.serverApplication);
+    this.server = server;
     await this.setupFrontend(endpoints, pluginConfigs);
 
     // Terminal error handler — registered after all routes, extensions, and
@@ -191,13 +193,11 @@ export class ServerPlugin extends Plugin {
 
     const listenPort = await this.resolveListenPort();
 
-    const server = this.serverApplication.listen(
+    server.listen(
       listenPort,
       this.config.host ?? ServerPlugin.DEFAULT_CONFIG.host,
       () => this.logStartupInfo(),
     );
-
-    this.server = server;
 
     // attach server to remote tunnel controller
     this.remoteTunnelController.setServer(server);
@@ -388,7 +388,7 @@ export class ServerPlugin extends Plugin {
         pluginConfigs,
         vitePlugins as PluginOption[],
       );
-      await this.viteDevServer.setup();
+      await this.viteDevServer.setup(this.getServer());
       return;
     }
 
