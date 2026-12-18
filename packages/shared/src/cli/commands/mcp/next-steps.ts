@@ -25,6 +25,23 @@ function sh(arg: string): string {
   return /^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, "'\\''")}'`;
 }
 
+/**
+ * Whether `host` serves several workspaces, read the way ug reads it: the `host_type` of its
+ * unauthenticated `/.well-known/databricks-config`. No answer counts as no, as it does in ug.
+ */
+export async function isUnifiedHost(host: string): Promise<boolean> {
+  try {
+    const res = await fetch(`${host}/.well-known/databricks-config`, {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(5000),
+    });
+    const body: any = res.ok ? await res.json() : undefined;
+    return String(body?.host_type).toLowerCase() === "unified";
+  } catch {
+    return false;
+  }
+}
+
 // Pinned to a release tag so the hint never installs an unreleased revision; bump it with ug releases.
 const UG_INSTALL = "git+https://github.com/databricks/unity-gateway@v0.2.8";
 
@@ -33,19 +50,23 @@ export function printNextSteps({
   host,
   profile,
   workspaceId,
+  unifiedHost,
 }: {
   fqn: string;
   host: string;
   profile?: string;
   workspaceId?: string;
+  unifiedHost: boolean;
 }): void {
   const ug = findOnPath("ug");
   const databricks = findOnPath("databricks");
   const gatewayUrl = `${host}/ai-gateway/mcp-services/${encodeFqn(fqn)}`;
   const loginUrl = `${host}/mcp-service-login?name=${encodeURIComponent(fqn)}${workspaceId ? `&o=${encodeURIComponent(workspaceId)}` : ""}`;
-  // A host can serve several workspaces; ug selects one with `?o=` and mcp-proxy with --workspace-id.
-  const ugWorkspace = workspaceId
-    ? `${host}?o=${encodeURIComponent(workspaceId)}`
+  // Only a host serving several workspaces gets ug's selector (`?o=`, --workspace-id): on any other
+  // host ug keeps the `?o=` in its workspace key, which then no longer matches an existing setup.
+  const selector = unifiedHost ? workspaceId : undefined;
+  const ugWorkspace = selector
+    ? `${host}?o=${encodeURIComponent(selector)}`
     : host;
   // Desktop starts with a minimal PATH; ug needs databricks for auth, but npx's short-lived shell PATH must not be copied.
   const PATH = [
@@ -67,7 +88,7 @@ export function printNextSteps({
           "--host",
           host,
           // The flag ug itself writes into the client configs it generates.
-          ...(workspaceId ? ["--workspace-id", workspaceId] : []),
+          ...(selector ? ["--workspace-id", selector] : []),
           ...(profile ? ["--profile", profile] : []),
         ],
         env: { PATH },

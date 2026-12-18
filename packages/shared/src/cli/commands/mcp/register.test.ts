@@ -55,6 +55,8 @@ describe("appkit mcp", () => {
   let log: ReturnType<typeof vi.spyOn>;
   let errLog: ReturnType<typeof vi.spyOn>;
   let binDir: string;
+  // The unauthenticated /.well-known/databricks-config read that tells a unified host apart.
+  let hostConfig: ReturnType<typeof vi.fn>;
   const desktopEntry = (fqn = FQN) => {
     const json = log.mock.calls.find(([msg]: string[]) =>
       msg.trim().startsWith("{"),
@@ -69,6 +71,8 @@ describe("appkit mcp", () => {
       fs.writeFileSync(path.join(binDir, cmd), "", { mode: 0o755 });
     }
     vi.stubEnv("PATH", binDir);
+    hostConfig = vi.fn(async () => Response.json({}));
+    vi.stubGlobal("fetch", hostConfig);
     calls.length = 0;
     rawCalls.length = 0;
     process.exitCode = undefined;
@@ -95,6 +99,7 @@ describe("appkit mcp", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
     fs.rmSync(binDir, { recursive: true, force: true });
     process.exitCode = undefined;
   });
@@ -122,12 +127,16 @@ describe("appkit mcp", () => {
       `     https://ws.example.com/ai-gateway/mcp-services/${FQN}\n`,
     );
     expect(log).toHaveBeenCalledWith("  3. Claude Code:");
-    // Quoted: `?` is a glob character in the shell.
-    expect(log).toHaveBeenCalledWith(
-      `     ug mcp add --agents claude --workspace 'https://ws.example.com?o=123' --names ${FQN}`,
+    // A single-workspace host: the bare host, the workspace key ug already has for it.
+    expect(hostConfig).toHaveBeenCalledWith(
+      "https://ws.example.com/.well-known/databricks-config",
+      expect.anything(),
     );
     expect(log).toHaveBeenCalledWith(
-      "     ug configure --workspace 'https://ws.example.com?o=123'\n",
+      `     ug mcp add --agents claude --workspace https://ws.example.com --names ${FQN}`,
+    );
+    expect(log).toHaveBeenCalledWith(
+      "     ug configure --workspace https://ws.example.com\n",
     );
     expect(log).toHaveBeenCalledWith(
       '  4. Claude Desktop: add to "mcpServers" in claude_desktop_config.json:',
@@ -140,8 +149,6 @@ describe("appkit mcp", () => {
         `https://ws.example.com/ai-gateway/mcp-services/${FQN}`,
         "--host",
         "https://ws.example.com",
-        "--workspace-id",
-        "123",
         "--profile",
         "DEFAULT",
       ],
@@ -190,10 +197,51 @@ describe("appkit mcp", () => {
       `https://ws.example.com/ai-gateway/mcp-services/${FQN}`,
       "--host",
       "https://ws.example.com",
-      "--workspace-id",
-      "123",
     ]);
   });
+
+  it("selects the workspace for ug on a host that serves several workspaces", async () => {
+    hostConfig.mockImplementation(async () =>
+      Response.json({ host_type: "UNIFIED" }),
+    );
+    await run("register", FQN, "--app", "my-app");
+    // Quoted: `?` is a glob character in the shell.
+    expect(log).toHaveBeenCalledWith(
+      `     ug mcp add --agents claude --workspace 'https://ws.example.com?o=123' --names ${FQN}`,
+    );
+    expect(log).toHaveBeenCalledWith(
+      "     ug configure --workspace 'https://ws.example.com?o=123'\n",
+    );
+    expect(desktopEntry().args).toEqual([
+      "mcp-proxy",
+      "--url",
+      `https://ws.example.com/ai-gateway/mcp-services/${FQN}`,
+      "--host",
+      "https://ws.example.com",
+      "--workspace-id",
+      "123",
+      "--profile",
+      "DEFAULT",
+    ]);
+  });
+
+  it.each([
+    ["unreachable", async () => Promise.reject(new TypeError("fetch failed"))],
+    ["a server error", async () => new Response("", { status: 503 })],
+    ["not JSON", async () => new Response("<html>")],
+  ])(
+    "treats a host whose config is %s as a single workspace",
+    async (_case, answer) => {
+      hostConfig.mockImplementation(answer);
+      await run("register", FQN, "--app", "my-app");
+      expect(log).toHaveBeenCalledWith(
+        `     ug mcp add --agents claude --workspace https://ws.example.com --names ${FQN}`,
+      );
+      expect(desktopEntry().args).not.toContain("--workspace-id");
+      expect(errLog).not.toHaveBeenCalled();
+      expect(process.exitCode).toBeUndefined();
+    },
+  );
 
   it("accepts a numeric workspace id from resolved auth", async () => {
     const base = respond;
@@ -260,6 +308,8 @@ describe("appkit mcp", () => {
         `     ug mcp add --agents claude --workspace https://ws.example.com --names ${FQN}`,
       );
       expect(desktopEntry().args).not.toContain("--workspace-id");
+      // Without a workspace id there is nothing to select, so the host isn't asked.
+      expect(hostConfig).not.toHaveBeenCalled();
       expect(errLog).not.toHaveBeenCalled();
       expect(process.exitCode).toBeUndefined();
     },
@@ -755,7 +805,7 @@ describe("appkit mcp", () => {
       "     https://ws.example.com/mcp-service-login?name=a.b.c%23x&o=123\n",
     );
     expect(log).toHaveBeenCalledWith(
-      "     ug mcp add --agents claude --workspace 'https://ws.example.com?o=123' --names 'a.b.c#x'",
+      "     ug mcp add --agents claude --workspace https://ws.example.com --names 'a.b.c#x'",
     );
     expect(desktopEntry("a.b.c#x").args[2]).toBe(
       "https://ws.example.com/ai-gateway/mcp-services/a.b.c%23x",
@@ -765,7 +815,7 @@ describe("appkit mcp", () => {
   it("escapes apostrophes in the Claude Code command", async () => {
     await run("register", "a.b.c'x", "--app", "my-app");
     expect(log).toHaveBeenCalledWith(
-      "     ug mcp add --agents claude --workspace 'https://ws.example.com?o=123' --names 'a.b.c'\\''x'",
+      "     ug mcp add --agents claude --workspace https://ws.example.com --names 'a.b.c'\\''x'",
     );
   });
 
