@@ -9,6 +9,13 @@ so the team can understand how the SDK is used and prioritize
 improvements. This page documents exactly what is sent, when, and how
 to turn it off.
 
+[Clickstream](./clickstream.md) is separate. It sends nothing until your app calls
+`clickstream.init()` in the browser. It sends page views and explicit actions to
+your app's relay, with optional paths and Web Vitals. The browser stores a random
+tab session ID and last activity time, not event history. Your app controls consent,
+access and retention in its telemetry table. The reporter opt-outs below do not
+stop Clickstream. Call `clickstream.shutdown()` and remove initialization to stop it.
+
 ## What we collect
 
 Every event is a single record with three top-level fields:

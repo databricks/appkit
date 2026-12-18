@@ -36,6 +36,23 @@ function preserveBetaDeprecations({ outDir }: { outDir: string }) {
 
 export default defineConfig([
   {
+    name: "clickstream",
+    entry: ["src/clickstream/index.ts"],
+    outDir: "dist/clickstream",
+    clean: false,
+    format: "esm",
+    platform: "browser",
+    target: "es2022",
+    tsconfig: "./tsconfig.clickstream.json",
+    minify: true,
+    sourcemap: false,
+    dts: { resolver: "oxc" },
+    deps: { alwaysBundle: ["web-vitals"], onlyBundle: ["web-vitals"] },
+    banner: {
+      js: "/*! Includes web-vitals 6.1.1, Copyright 2020 Google LLC. Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0 */",
+    },
+  },
+  {
     publint: true,
     attw: {
       profile: "esm-only",
