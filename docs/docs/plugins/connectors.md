@@ -24,7 +24,7 @@ The `reads` list controls which browser routes are published. With no reads, onl
 ## Build a view
 
 ```tsx
-import { useConnector, useConnectorQuery } from "@databricks/appkit-ui/react/beta";
+import { useConnector, useConnectorQuery } from "@databricks/appkit-ui/react/beta/connectors";
 
 function RecentFiles() {
   const drive = useConnector("googleDrive");

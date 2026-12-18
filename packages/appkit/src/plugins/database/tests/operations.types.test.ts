@@ -43,6 +43,7 @@ const schemaSource = `
 `;
 
 const positive = `
+import type { ConnectorName } from "shared";
 import type { DatabaseRegistry } from "@databricks/appkit";
 import {
   type DatabaseExports,
@@ -100,7 +101,7 @@ export const getPost = defineOperation({
     type _Plugins = Expect<
       Equal<
         Exclude<keyof typeof appkit, "database">,
-        "agents" | "aiSearch" | "analytics" | "design" | "files" | "genie" | "jobs" | "lakebase" | "mcp" | "server" | "serving"
+        ConnectorName | "agents" | "aiSearch" | "analytics" | "design" | "files" | "genie" | "jobs" | "lakebase" | "mcp" | "server" | "serving"
       >
     >;
     type _Optional = Expect<Equal<undefined extends typeof appkit.analytics ? true : false, true>>;

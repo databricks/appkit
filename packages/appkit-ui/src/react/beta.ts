@@ -50,6 +50,3 @@ export {
   DraftPlaceholder,
   type DraftPlaceholderKind,
 } from "./design-page";
-
-export { useConnector, useConnectorQuery } from "./hooks/use-connector";
-export { useConnectorSignIn } from "./hooks/use-connector-sign-in";

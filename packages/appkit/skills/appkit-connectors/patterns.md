@@ -5,7 +5,7 @@
 In the existing server entry, import `github` from `@databricks/appkit/beta` and include `github({ reads: ["searchRepositories", "getContents"] })` in the plugin list. Keep `server()`. Each plugin exposes a status check. Enabling a read makes its route accessible to all app viewers under their own identity.
 
 ```tsx
-import { useConnector, useConnectorQuery } from "@databricks/appkit-ui/react/beta";
+import { useConnector, useConnectorQuery } from "@databricks/appkit-ui/react/beta/connectors";
 
 function RepoSearch({ query }: { query: string }) {
   const git = useConnector("github");
