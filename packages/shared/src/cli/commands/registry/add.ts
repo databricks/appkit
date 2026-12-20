@@ -535,16 +535,43 @@ async function runAdd(refs: string[], opts: AddOptions): Promise<void> {
     console.log(pc.dim(`Plugins → ${path.relative(cwd, serverRoot)}/`));
   }
 
+  const pluginSummaries: PluginSummary[] = items.flatMap((item) => {
+    const manifest = item.files
+      ?.filter(
+        (file) => path.basename(file.target ?? file.path) === "manifest.json",
+      )
+      .pop();
+    if (!manifest) return [];
+    const target =
+      manifest.target ?? path.join("plugins", item.name, "manifest.json");
+    return [
+      {
+        importPath: `./${path.dirname(target)}`,
+        exportName: pluginExportName(item),
+      },
+    ];
+  });
+  if (opts.register !== false && pluginSummaries.some((s) => s.exportName)) {
+    // Check the full batch before --force can overwrite files or a package
+    // manager can install dependencies. Use the same parser as registration.
+    const { registerPluginsInServer } = await import("./server-register.js");
+    registerPluginsInServer(
+      serverRoot,
+      pluginSummaries.flatMap((s) =>
+        s.exportName ? [{ ...s, exportName: s.exportName }] : [],
+      ),
+      { dryRun: true },
+    );
+  }
+
   const deps = new Set<string>();
   let wroteUi = false;
-  const pluginSummaries: PluginSummary[] = [];
   const allRequirements: ResourceRequirementRow[] = [];
 
   for (const item of items) {
     for (const dep of item.dependencies ?? []) deps.add(dep);
 
     if (isPluginItem(item)) {
-      let pluginRel = path.join("plugins", item.name);
       for (const file of item.files ?? []) {
         const target =
           file.target ??
@@ -556,19 +583,12 @@ async function runAdd(refs: string[], opts: AddOptions): Promise<void> {
           Boolean(opts.force),
           cwd,
         );
-        if (path.basename(target) === "manifest.json") {
-          pluginRel = path.dirname(target);
-        }
       }
       const requirements = extractRequirements(item);
       if (requirements.length > 0) {
         console.log(`\n${renderRequirements(item, requirements)}`);
         allRequirements.push(...requirements);
       }
-      pluginSummaries.push({
-        importPath: `./${pluginRel}`,
-        exportName: pluginExportName(item),
-      });
     } else {
       for (const file of item.files ?? []) {
         writeItemFile(

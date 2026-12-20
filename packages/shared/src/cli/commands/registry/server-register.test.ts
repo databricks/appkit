@@ -81,6 +81,27 @@ describe("registerPluginsInServer", () => {
     expect(fs.readFileSync(file, "utf8")).toBe(wired);
   });
 
+  it("preflights the whole registration batch without editing the server", () => {
+    const dir = makeTempDir();
+    const file = writeServer(dir, "server.ts", "server()");
+    const before = fs.readFileSync(file, "utf8");
+    const entry = (exportName: string) => ({
+      importPath: "@databricks/appkit",
+      exportName,
+    });
+    expect(
+      registerPluginsInServer(dir, [entry("database")], { dryRun: true })[0]
+        .status,
+    ).toBe("wired");
+    expect(fs.readFileSync(file, "utf8")).toBe(before);
+    expect(() =>
+      registerPluginsInServer(dir, [entry("database"), entry("lakebase")], {
+        dryRun: true,
+      }),
+    ).toThrow(/Postgres plugin/);
+    expect(fs.readFileSync(file, "utf8")).toBe(before);
+  });
+
   it("registers several plugins with one write, and none on a rerun", () => {
     const dir = makeTempDir();
     const file = writeServer(dir, "server.ts", "server()");

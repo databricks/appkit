@@ -121,10 +121,11 @@ export function registerPluginInServer(
   ])[0];
 }
 
-/** Registers the entries in order with a single write, so a dev server restarts once. */
+/** Registers with one write, or preflights the same batch without changing the file. */
 export function registerPluginsInServer(
   serverRoot: string,
   entries: RegisterEntry[],
+  { dryRun = false }: { dryRun?: boolean } = {},
 ): RegisterResult[] {
   const serverFile = findServerFile(serverRoot);
   if (!serverFile) {
@@ -142,7 +143,7 @@ export function registerPluginsInServer(
     if (output !== undefined) content = output;
     return r.status === "skipped" ? r : { ...r, file };
   });
-  if (content !== original) fs.writeFileSync(serverFile, content);
+  if (!dryRun && content !== original) fs.writeFileSync(serverFile, content);
   return results;
 }
 
