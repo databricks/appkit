@@ -22,6 +22,7 @@
  *   --run              Install, build with prebuild, and check HTTP startup.
  *   --all-plugins      Register all compatible plugins (database instead of lakebase).
  *                      With --run, install, then typecheck and lint instead of building.
+ *   --postgres-plugin  With --all-plugins, select database (default) or lakebase.
  *   --local-sdk        Use locally packed SDKs for the pnpm all-plugins run.
  */
 
@@ -52,6 +53,7 @@ const { values } = parseArgs({
     "package-manager": { type: "string", default: "pnpm", short: "p" },
     run: { type: "boolean", default: false },
     "all-plugins": { type: "boolean", default: false },
+    "postgres-plugin": { type: "string" },
     "local-sdk": { type: "boolean", default: false },
   },
   strict: true,
@@ -76,6 +78,14 @@ if (
   throw new Error(
     "--local-sdk requires --run --all-plugins --package-manager pnpm",
   );
+}
+
+const postgresPlugin = values["postgres-plugin"] ?? "database";
+if (postgresPlugin !== "database" && postgresPlugin !== "lakebase") {
+  throw new Error("--postgres-plugin must be database or lakebase");
+}
+if (values["postgres-plugin"] && !values["all-plugins"]) {
+  throw new Error("--postgres-plugin requires --all-plugins");
 }
 
 // Clean up any prior run
@@ -113,8 +123,10 @@ const placeholders = {
 };
 
 const keepPluginBlocks = values["all-plugins"];
-// Both Postgres plugins claim the same resource. Exercise the recommended one.
-const includePlugin = (name: string) => keepPluginBlocks && name !== "lakebase";
+// Both Postgres plugins claim the same resource. Exercise each in a separate run.
+const includePlugin = (name: string) =>
+  keepPluginBlocks &&
+  ((name !== "database" && name !== "lakebase") || name === postgresPlugin);
 const GO_CONDITIONALS: Record<
   string,
   { pattern: RegExp; render: (block: string, ...groups: string[]) => string }
@@ -123,7 +135,11 @@ const GO_CONDITIONALS: Record<
     pattern:
       /{{-?\s*if\s+or((?:\s+\.(?:appEnv|plugins\.[a-zA-Z0-9_-]+))+)\s*-?\s*}}([\s\S]*?){{-?\s*end\s*-?\s*}}/g,
     render: (_block, terms, body) =>
-      keepPluginBlocks && terms.includes(".plugins.") ? body : "",
+      [...terms.matchAll(/\.plugins\.([a-zA-Z0-9_-]+)/g)].some(([, name]) =>
+        includePlugin(name),
+      )
+        ? body
+        : "",
   },
   ifAppEnv: {
     pattern: /{{-?\s*if\s+\.appEnv\s*}}[\s\S]*?{{-?\s*end\s*}}/g,

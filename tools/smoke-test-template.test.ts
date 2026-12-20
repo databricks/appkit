@@ -60,6 +60,37 @@ test(
 );
 
 test(
+  "the Lakebase variant retains its routes and page without Database",
+  { timeout: 60_000 },
+  () => {
+    const dir = scaffold("--all-plugins", "--postgres-plugin", "lakebase");
+    const server = readFileSync(join(dir, "server/server.ts"), "utf8");
+    const client = readFileSync(join(dir, "client/src/App.tsx"), "utf8");
+    expect(server).toContain("lakebase()");
+    expect(server).toContain("setupSampleLakebaseRoutes");
+    expect(server).not.toContain("database()");
+    expect(client).toContain("LakebasePage");
+    expect(existsSync(join(dir, "server/routes/lakebase/todo-routes.ts"))).toBe(
+      true,
+    );
+    expect(
+      existsSync(join(dir, "client/src/pages/lakebase/LakebasePage.tsx")),
+    ).toBe(true);
+    expect(existsSync(join(dir, "config/database/schema.ts"))).toBe(false);
+    const app = parse(readFileSync(join(dir, "app.yaml"), "utf8"));
+    expect(app.health_check).toEqual({ path: "/health" });
+    expect(app).not.toHaveProperty("env");
+  },
+);
+
+test.each([
+  ["--postgres-plugin", "lakebase"],
+  ["--all-plugins", "--postgres-plugin", "invalid"],
+])("rejects invalid Postgres selection %j", (...flags) => {
+  expect(() => scaffold(...flags)).toThrow();
+});
+
+test(
   "failed startup exits with an open HTTP listener",
   { timeout: 60_000 },
   () => {
