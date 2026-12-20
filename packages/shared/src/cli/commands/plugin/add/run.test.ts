@@ -25,6 +25,14 @@ const dirs: string[] = [];
 
 const BUNDLE =
   "bundle:\n  name: app\nresources:\n  apps:\n    app:\n      name: app\n";
+const DATABASE_FLAGS = Object.entries({
+  project: "projects/p",
+  branch: "projects/p/branches/b",
+  database: "projects/p/branches/b/databases/db",
+  host: "db.invalid",
+  databaseName: "appdb",
+  endpointPath: "projects/p/branches/b/endpoints/e",
+}).flatMap(([key, value]) => ["--set", `database.postgres.${key}=${value}`]);
 
 function makeApp({ bundle = true } = {}): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "plugin-add-run-"));
@@ -292,6 +300,80 @@ test("rejects both Postgres plugins before resolving resources or writing files"
     expect.stringContaining("database and lakebase"),
   );
   expect(fs.readFileSync(server, "utf8")).toBe(before);
+});
+
+test.each([false, true])(
+  "database supplies a loadable schema without overwriting an existing one (%s)",
+  async (existing) => {
+    const dir = makeApp();
+    const schemaFile = path.join(dir, "config/database/schema.ts");
+    const original =
+      '// Application-owned schema.\nimport { defineSchema } from "@databricks/appkit";\nexport const schema = defineSchema(() => ({}));\n';
+    if (existing) {
+      fs.mkdirSync(path.dirname(schemaFile), { recursive: true });
+      fs.writeFileSync(schemaFile, original);
+    }
+    // Load the generated module with the real builder and startup schema loader,
+    // without requiring a package build for this unit suite.
+    const sdk = path.join(dir, "node_modules/@databricks/appkit");
+    fs.mkdirSync(sdk, { recursive: true });
+    fs.writeFileSync(
+      path.join(sdk, "package.json"),
+      JSON.stringify({ type: "module", exports: "./index.ts" }),
+    );
+    fs.writeFileSync(
+      path.join(sdk, "index.ts"),
+      `export { defineSchema } from ${JSON.stringify(path.resolve(__dirname, "../../../../../../appkit/src/database/schema-builder/define-schema.ts"))};\n`,
+    );
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const run = () =>
+      createPluginAddCommand().parseAsync(
+        ["database", "--yes", "-C", dir, ...DATABASE_FLAGS],
+        { from: "user" },
+      );
+
+    await run();
+    const source = fs.readFileSync(schemaFile, "utf8");
+    if (existing) expect(source).toBe(original);
+    expect(
+      fs.readFileSync(path.join(dir, "server/server.ts"), "utf8"),
+    ).toContain("database()");
+    const { loadDefaultDatabaseSchema } = await import(
+      path.resolve(
+        __dirname,
+        "../../../../../../appkit/src/plugins/database/load-schema.ts",
+      )
+    );
+    await expect(loadDefaultDatabaseSchema(dir)).resolves.toMatchObject({
+      $tables: {},
+    });
+    const writes = vi.spyOn(fs, "writeFileSync");
+    await run();
+    expect(writes).not.toHaveBeenCalled();
+    expect(fs.readFileSync(schemaFile, "utf8")).toBe(source);
+  },
+);
+
+test("a conflicting database addition creates no schema or other files", async () => {
+  const dir = makeApp();
+  const server = path.join(dir, "server/server.ts");
+  const source = "createApp({ plugins: [server(), lakebase()] });\n";
+  fs.writeFileSync(server, source);
+  const before = fs.readdirSync(dir, { recursive: true }).sort();
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(process, "exit").mockImplementation(() => {
+    throw new Error("exit");
+  });
+  await expect(
+    createPluginAddCommand().parseAsync(
+      ["database", "--yes", "-C", dir, ...DATABASE_FLAGS],
+      { from: "user" },
+    ),
+  ).rejects.toThrow("exit");
+  expect(fs.readFileSync(server, "utf8")).toBe(source);
+  expect(fs.readdirSync(dir, { recursive: true }).sort()).toEqual(before);
 });
 
 test("--from-plan with prefixed set keys adds the plugin", async () => {
