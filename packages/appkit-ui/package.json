@@ -30,6 +30,10 @@
       "development": "./src/js/index.ts",
       "default": "./dist/js/index.js"
     },
+    "./js/beta": {
+      "development": "./src/js/beta.ts",
+      "default": "./dist/js/beta.js"
+    },
     "./react": {
       "development": "./src/react/index.ts",
       "default": "./dist/react/index.js"
@@ -123,6 +127,7 @@
   "publishConfig": {
     "exports": {
       "./js": "./dist/js/index.js",
+      "./js/beta": "./dist/js/beta.js",
       "./react": "./dist/react/index.js",
       "./react/beta": "./dist/react/beta.js",
       "./react/beta/mcp": "./dist/react/beta/mcp.js",

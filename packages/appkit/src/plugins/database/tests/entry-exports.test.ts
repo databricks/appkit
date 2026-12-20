@@ -14,10 +14,13 @@ test.each([
   "id",
   "text",
   "fk",
-] as const)("%s is exported only from the stable entry", (name) => {
-  expect(main[name]).toBeDefined();
-  expect(beta).not.toHaveProperty(name);
-});
+] as const)(
+  "%s has the same identity on the stable and beta entries",
+  (name) => {
+    expect(main[name]).toBeDefined();
+    expect(beta[name]).toBe(main[name]);
+  },
+);
 
 test("registering both Postgres plugins warns and does not reject startup", async () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -34,12 +37,14 @@ test("the deprecated pool plugin remains available to existing apps", () => {
   expect(LakebasePlugin.manifest).toMatchObject({ deprecated: true });
 });
 
-test("the CLI tooling ships only at the stable subpath", () => {
+test("the beta tooling path aliases the stable entry in development and published packages", () => {
   const { exports, publishConfig } = JSON.parse(
     readFileSync(new URL("../../../../package.json", import.meta.url), "utf-8"),
   );
   for (const entries of [exports, publishConfig.exports]) {
     expect(entries).toHaveProperty(["./database-tooling"]);
-    expect(entries).not.toHaveProperty(["./beta/database-tooling"]);
+    expect(entries["./beta/database-tooling"]).toEqual(
+      entries["./database-tooling"],
+    );
   }
 });

@@ -203,13 +203,20 @@ export async function Rejected() {
 `);
 });
 
-test("database APIs are not exported from beta entries", () => {
-  expectEachProbeRejected(`
-    // @ts-expect-error TS2305 Database hooks graduated to the stable entry
-    import { useDatabaseQuery } from "@databricks/appkit-ui/react/beta";
-    // @ts-expect-error TS2307 The database-only JS beta entry was removed
-    import { databaseApi } from "@databricks/appkit-ui/js/beta";
-  `);
+test("beta database imports retain the stable client and hook types", () => {
+  expect(
+    compileTypeProbe(`
+    ${IMPORTS}
+    ${GENERATED}
+    import * as hooks from "@databricks/appkit-ui/react/beta";
+    import * as client from "@databricks/appkit-ui/js/beta";
+    const query: typeof useDatabaseQuery = hooks.useDatabaseQuery;
+    const mutation: typeof useDatabaseMutation = hooks.useDatabaseMutation;
+    const skip: typeof skipToken = hooks.skipToken;
+    const api: typeof databaseApi = client.databaseApi;
+    const note: hooks.DatabaseOperationOutput<"notes.get"> = await api.execute("notes.get", { id: 1 });
+  `),
+  ).toEqual([]);
 });
 
 test("removed entity CRUD hooks, types, and serializer shapes are not exported", () => {

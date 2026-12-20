@@ -21,6 +21,11 @@ writes. Grant the service principal only the database permissions the app needs.
 
 ## Basic usage
 
+The Database exports in `@databricks/appkit/beta`, `@databricks/appkit-ui/js/beta`,
+and `@databricks/appkit-ui/react/beta` still work but are deprecated. Use the
+stable imports shown below. The CLI now loads `@databricks/appkit/database-tooling`;
+`@databricks/appkit/beta/database-tooling` remains a deprecated alias.
+
 Select `database` for new apps. Do not combine it with the deprecated `lakebase` plugin in `--features` or in your server. Both use the same `postgres` resource.
 
 Configure a Lakebase `postgres` resource and its connection environment variables
