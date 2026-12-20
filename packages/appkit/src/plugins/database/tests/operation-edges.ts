@@ -213,7 +213,7 @@ export function send(
   url: string,
   options: {
     method?: string;
-    headers?: Record<string, string>;
+    headers?: http.OutgoingHttpHeaders;
     body?: string;
     absoluteForm?: boolean;
   },
