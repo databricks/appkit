@@ -13,7 +13,6 @@ export interface Session {
   session_id: string;
   status?: { state?: string; message?: string };
   create_time?: string;
-  editor_url?: string;
 }
 
 const enc = encodeURIComponent;
@@ -72,7 +71,7 @@ export async function createSession(r: Remote, app: string): Promise<Session> {
   });
 }
 
-/** Deleting a session also deletes its `builder/<session-id>` branch in the source folder. */
+/** Deleting a session can also delete its `builder/<session-id>` branch in the source folder. */
 export async function stopSession(r: Remote, app: string, id: string) {
   await databricksApi("delete", `${sessionsPath(app)}/${enc(id)}`, r);
   await poll(`session ${id} to stop`, 300_000, async () => {

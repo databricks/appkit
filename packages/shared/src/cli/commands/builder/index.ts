@@ -5,6 +5,7 @@ import path from "node:path";
 
 import { Command } from "commander";
 
+import { workspaceHost } from "../mcp/databricks-cli";
 import {
   bothSidesMoved,
   type HandoffNote,
@@ -315,7 +316,7 @@ async function push(appArg: string | undefined, o: Options) {
       if (!o.force) {
         dropRemoteRefs(root);
         throw new Error(
-          `Both sides have commits since the last handoff${base ? ` (${base.slice(0, 8)})` : ""}. Pull first, or rerun with --force to replace App Builder's code with yours (its main is kept here as a backup branch).`,
+          `Both sides have commits since the last handoff${base ? ` (${base.slice(0, 8)})` : ""}. Pull first, or rerun with --force to replace App Builder's code with yours (a main it has and you don't is kept here as a backup branch).`,
         );
       }
       if (remoteMain && !contains(local, remoteMain)) {
@@ -414,10 +415,10 @@ async function push(appArg: string | undefined, o: Options) {
       profile: r.profile,
     });
     console.log(`\nPushed ${head.slice(0, 8)} to App Builder app ${app}.`);
-    if (session.editor_url) {
-      console.log(`Editor: ${session.editor_url}`);
-      openUrl(session.editor_url);
-    }
+    // The workspace's editor page; the session's own editor_url is the runtime that page embeds.
+    const editor = `${await workspaceHost(r.profile)}/apps-v2/editor/${encodeURIComponent(app)}/${encodeURIComponent(session.session_id)}`;
+    console.log(`Editor: ${editor}`);
+    openUrl(editor);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -469,7 +470,7 @@ async function pull(app: string, o: Options) {
     const lost = ahead.filter((a) => active.includes(a.session));
     if (lost.length && !o.includeSession) {
       throw new Error(
-        "Stopping the session deletes its branch and those commits with it: rerun with --include-session to take them.",
+        "Stopping the session can delete its branch and those commits with it: rerun with --include-session to take them.",
       );
     }
 
@@ -488,7 +489,7 @@ async function pull(app: string, o: Options) {
         : local && mergeBase(root, local, remoteMain);
     if (local && bothSidesMoved(base, local, incoming, contains) && !o.force) {
       throw new Error(
-        `Both sides have commits since the last handoff${base ? ` (${base.slice(0, 8)})` : ""}. Push first, or rerun with --force to take App Builder's code (yours is kept as a backup branch).`,
+        `Both sides have commits since the last handoff${base ? ` (${base.slice(0, 8)})` : ""}. Push first, or rerun with --force to take App Builder's code (if your main has to give way, it is kept as a backup branch).`,
       );
     }
 
@@ -519,7 +520,13 @@ async function pull(app: string, o: Options) {
     if (o.includeSession) {
       for (const a of ahead) {
         try {
-          git(root, ["merge", "-q", "--no-edit", a.tip]);
+          git(root, [
+            "merge",
+            "-q",
+            "-m",
+            `Merge App Builder session ${a.session.session_id}`,
+            a.tip,
+          ]);
         } catch (err) {
           gitOk(root, ["merge", "--abort"]);
           throw new Error(
