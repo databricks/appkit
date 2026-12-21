@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -455,7 +456,7 @@ test.each([true, false])(
     api.use((_req, res) => res.sendStatus(418));
     const server = api.listen(0, "127.0.0.1");
     try {
-      await new Promise((resolve) => server.once("listening", resolve));
+      await once(server, "listening");
       const address = server.address();
       if (!address || typeof address === "string")
         throw new Error("Missing port");
@@ -492,10 +493,13 @@ test.each([true, false])(
             cancel() { cancelled = true; },
           }), { headers: {"content-type":"text/event-stream"} });
         }
-        if (path.endsWith("/closed") && aborted && cancelled) return new Response('data: {"type":"result","data":[]}\\n\\n', {headers:{"content-type":"text/event-stream"}});
         if (path.endsWith("/broken")) throw new Error("failed");
         if (path.endsWith("/wrong")) return new Response("not SSE");
-        if (path === "/design/__fixtures/v1/orders") return new Response('data: {"type":"result","data":[]}\\n\\n', {headers:{"content-type":"text/event-stream; charset=utf-8"}});
+        if (path === "/design/__fixtures/v1/orders" || (path.endsWith("/closed") && aborted && cancelled)) {
+          return new Response('data: {"type":"result","data":[]}\\n\\n', {
+            headers: { "content-type": "text/event-stream; charset=utf-8" },
+          });
+        }
       }
     `,
       );

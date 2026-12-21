@@ -68,9 +68,9 @@ export default function DesignPage() {
 
 ## Preview a typed analytics view
 
-Use a binding to keep the query and title mounted while a draft changes. This is optional. Pages without a binding still receive no props, and `useAnalyticsQuery` without `designScope` still calls live analytics, even on a design page.
+An optional binding keeps the query and title mounted while you edit a draft. Pages without a binding receive no props. Without `designScope`, `useAnalyticsQuery` calls live analytics even on a design page.
 
-Use matching releases of `@databricks/appkit` and `@databricks/appkit-ui` that include design bindings and scoped queries. Enable `design()` for previews and `analytics()` for the live query. Use the updated template or add `msw@2.15.0` as a development dependency and update your lockfile. With pnpm 11, set `msw: false` under `allowBuilds` in `pnpm-workspace.yaml`. No browser worker is needed.
+Use matching releases of `@databricks/appkit` and `@databricks/appkit-ui` that support design bindings and scoped queries. Enable `design()` for previews and `analytics()` for live queries. If your template doesn't include `msw@2.15.0`, add it as a development dependency and update your lockfile. With pnpm 11, set `msw: false` under `allowBuilds` in `pnpm-workspace.yaml`. No browser worker is needed.
 
 For example, suppose `config/queries/deliveries.sql` is a read-only query with no parameters and one string column, `destination`. The view needs only its typed result:
 
@@ -114,7 +114,11 @@ export default function Binding({ source, children }: Props) {
 }
 ```
 
-The title owner renders the badge once, including during loading, empty results and errors. If your host already owns the title, put the badge there instead. To [lock in the draft](#tsx-drafts), move the view to `design/index.tsx`, move its binding to `design/bindings/index.tsx` and update the type import to `../index`. Keep the source unchanged. To connect live data, change only `source` to `{ kind: "live" }`. Vite may reload the page for that change. In an ordinary live app, pass `useAnalyticsQuery("deliveries")` to the same view without importing the binding.
+Show the badge once, wherever you render the title, even while loading or showing empty results or errors.
+
+To [lock in the draft](#tsx-drafts), move the view to `design/index.tsx` and its binding to `design/bindings/index.tsx`. Update the type import to `../index` without changing `source`.
+
+To connect live data, change only `source` to `{ kind: "live" }`. Vite may reload the page. Outside the preview, pass `useAnalyticsQuery("deliveries")` to the same view without importing the binding.
 
 ### Serve and test synthetic rows
 

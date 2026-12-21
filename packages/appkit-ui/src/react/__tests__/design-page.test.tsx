@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import * as react from "react";
 import {
   type ComponentType,
@@ -213,9 +213,8 @@ test("the final stream remount replaces the page, not its binding", async () => 
     }, []);
     return children({ text: source.revision });
   }
-  let handlers: ReturnType<typeof startHost> = {};
-  await act(async () => {
-    handlers = startHost(
+  const handlers = await act(async () =>
+    startHost(
       async () => ({
         default: ({ text }: { text?: string }) => <h1>{text}</h1>,
       }),
@@ -226,15 +225,12 @@ test("the final stream remount replaces the page, not its binding", async () => 
         }),
         "/src/design/bindings/other.tsx": other,
       },
-    );
-  });
+    ),
+  );
   const first = screen.getByText("sample");
-  await act(async () => {
-    handlers["appkit:stream"]({ name: "dash", done: true });
-    handlers["vite:afterUpdate"]({});
-    await new Promise((resolve) => setTimeout(resolve, 150));
-  });
-  expect(screen.getByText("sample")).not.toBe(first);
+  handlers["appkit:stream"]({ name: "dash", done: true });
+  handlers["vite:afterUpdate"]({});
+  await waitFor(() => expect(screen.getByText("sample")).not.toBe(first));
   expect(mounted).toHaveBeenCalledOnce();
   expect(other).not.toHaveBeenCalled();
 });
@@ -253,16 +249,15 @@ test("a binding failure keeps the whole preview and retries after a hot edit", a
       </>
     );
   }
-  let handlers: ReturnType<typeof startHost> = {};
   let row = "Lisbon";
-  await act(async () => {
-    handlers = startHost(async () => ({ default: () => <main>{row}</main> }), {
+  const handlers = await act(async () =>
+    startHost(async () => ({ default: () => <main>{row}</main> }), {
       "/src/design/bindings/dash.tsx": async () => ({
         default: Binding,
         source: { kind: "live" },
       }),
-    });
-  });
+    }),
+  );
   expect(screen.getByText("Lisbon")).toBeTruthy();
   act(() => binding.set("broken"));
   const previous = shell().querySelector("[data-design-last-good]");

@@ -599,8 +599,8 @@ async function serveFixture(
     });
     const response: unknown = await resolveFixture(request);
     if (response === undefined) return fail(404);
+    if (!(response instanceof Response)) return fail(502);
     if (
-      !(response instanceof Response) ||
       !response.ok ||
       response.redirected ||
       !response.body ||
@@ -610,7 +610,7 @@ async function serveFixture(
         .trim()
         .toLowerCase() !== "text/event-stream"
     ) {
-      if (response instanceof Response) void response.body?.cancel();
+      void response.body?.cancel();
       return fail(502);
     }
     res.setHeader("Content-Type", "text/event-stream");
