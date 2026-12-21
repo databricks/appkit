@@ -203,6 +203,13 @@ other settings keep normal shell-over-file precedence. A missing,
 malformed or non-development endpoint does not enable this exception, and
 production processes always keep the platform's values.
 
+In App Builder, `appkit db init --session` and `appkit db migrate` run as the
+developer. The preview server uses the same working branch but connects as the
+app's service principal, which needs access to that branch. Leave the developer's
+`PGUSER` in `.env`. The preview does not run startup migrations, and `database()`
+refuses to start on the attached deploy branch instead of a working branch.
+Deployment still applies committed migrations on the attached branch when enabled.
+
 :::caution[A new branch copies the branch the app deploys to]
 A new branch forks the branch the default `databricks.yml` target binds, or the
 project's default branch when `init` cannot resolve that target, so it starts

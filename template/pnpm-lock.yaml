@@ -18,11 +18,11 @@ importers:
   .:
     dependencies:
       '@databricks/appkit':
-        specifier: 0.115.2
-        version: 0.115.2(@modelcontextprotocol/client@2.5.0)(@modelcontextprotocol/core@2.5.0)(@types/node@22.20.5)(@types/pg@8.15.6)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(tsx@4.20.6)(vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.20.5)(msw@2.15.0(@types/node@22.20.5)(typescript@7.0.2))(vite@8.4.1(@types/node@22.20.5)(jiti@2.6.1)(tsx@4.20.6)(yaml@2.9.1)))
+        specifier: 0.115.3
+        version: 0.115.3(@modelcontextprotocol/client@2.5.0)(@modelcontextprotocol/core@2.5.0)(@types/node@22.20.5)(@types/pg@8.15.6)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(tsx@4.20.6)(vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.20.5)(msw@2.15.0(@types/node@22.20.5)(typescript@7.0.2))(vite@8.4.1(@types/node@22.20.5)(jiti@2.6.1)(tsx@4.20.6)(yaml@2.9.1)))
       '@databricks/appkit-ui':
-        specifier: 0.115.2
-        version: 0.115.2(@modelcontextprotocol/client@2.5.0)(@modelcontextprotocol/core@2.5.0)(@modelcontextprotocol/server@2.4.0)(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
+        specifier: 0.115.3
+        version: 0.115.3(@modelcontextprotocol/client@2.5.0)(@modelcontextprotocol/core@2.5.0)(@modelcontextprotocol/server@2.4.0)(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       clsx:
         specifier: 2.1.1
         version: 2.1.1
@@ -272,8 +272,8 @@ packages:
   '@clack/prompts@1.0.1':
     resolution: {integrity: sha512-/42G73JkuYdyWZ6m8d/CJtBrGl1Hegyc7Fy78m5Ob+jF85TOUmLR5XLce/U3LxYAw0kJ8CT5aI99RIvPHcGp/Q==}
 
-  '@databricks/appkit-ui@0.115.2':
-    resolution: {integrity: sha512-0jkxTpkjSi1NYCYOlSVgsdkoN/QkGWUeFuWdz6sEwYAQPI0vBPUgJJdFGumCKUsdd/7YGe/lsmCkYQ+56D7Caw==}
+  '@databricks/appkit-ui@0.115.3':
+    resolution: {integrity: sha512-VT+6EIhxBKSBiqM+yX8ZtnIbD22lxjdOWsIqwfkv9EO/fxqA161wSoermNjzB6oLUYmiJEtLJGLjqkOuN6mqcQ==}
     hasBin: true
     peerDependencies:
       react: ^18.0.0 || ^19.0.0
@@ -283,8 +283,8 @@ packages:
       - '@databricks/sdk-statementexecution'
       - '@databricks/sdk-vectorsearch'
 
-  '@databricks/appkit@0.115.2':
-    resolution: {integrity: sha512-6oEKhdn7t25JPRL7YvMhm0cEtUkHq7jc9eFsj218Cbi+LnU4vBqH5EEeEQO3OWGcqxn2NsOuRPkdFu8URYrYbg==}
+  '@databricks/appkit@0.115.3':
+    resolution: {integrity: sha512-usmtrvXVnIRhI/ir2VGJtPa2mvTzY8z2a/sXq1FXeklc7to9v0eyh2+spvph2UL5KSg57oXIZHH1CC9IvsCKMg==}
     hasBin: true
     peerDependencies:
       '@mlflow/core': 0.4.0
@@ -4468,6 +4468,7 @@ packages:
 
   tw-animate-css@1.4.0:
     resolution: {integrity: sha512-7bziOlRqH0hJx80h/3mbicLW7o8qLsH5+RaLR2t+OHM3D0JlWGODQKQ4cxbK7WlvmUxpcj6Kgu6EKqjrGFe3QQ==}
+    deprecated: Versions prior to 1.5.0 are no longer maintained. Please update to version 1.5.0+
 
   type-check@0.4.0:
     resolution: {integrity: sha512-XleUoc9uwGXqjWwXaUTZAmzMcFZ5858QA2vvx1Ur5xIcixXIP+8LnFDgRplU30us6teqdlskFfu+ae4K79Ooew==}
@@ -4908,7 +4909,7 @@ snapshots:
       picocolors: 1.1.1
       sisteransi: 1.0.5
 
-  '@databricks/appkit-ui@0.115.2(@modelcontextprotocol/client@2.5.0)(@modelcontextprotocol/core@2.5.0)(@modelcontextprotocol/server@2.4.0)(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)':
+  '@databricks/appkit-ui@0.115.3(@modelcontextprotocol/client@2.5.0)(@modelcontextprotocol/core@2.5.0)(@modelcontextprotocol/server@2.4.0)(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)':
     dependencies:
       '@ast-grep/napi': 0.37.0
       '@clack/prompts': 1.0.1
@@ -4994,7 +4995,7 @@ snapshots:
       - '@types/react'
       - '@types/react-dom'
 
-  '@databricks/appkit@0.115.2(@modelcontextprotocol/client@2.5.0)(@modelcontextprotocol/core@2.5.0)(@types/node@22.20.5)(@types/pg@8.15.6)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(tsx@4.20.6)(vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.20.5)(msw@2.15.0(@types/node@22.20.5)(typescript@7.0.2))(vite@8.4.1(@types/node@22.20.5)(jiti@2.6.1)(tsx@4.20.6)(yaml@2.9.1)))':
+  '@databricks/appkit@0.115.3(@modelcontextprotocol/client@2.5.0)(@modelcontextprotocol/core@2.5.0)(@types/node@22.20.5)(@types/pg@8.15.6)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(tsx@4.20.6)(vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.20.5)(msw@2.15.0(@types/node@22.20.5)(typescript@7.0.2))(vite@8.4.1(@types/node@22.20.5)(jiti@2.6.1)(tsx@4.20.6)(yaml@2.9.1)))':
     dependencies:
       '@ast-grep/napi': 0.37.0
       '@clack/prompts': 1.0.1

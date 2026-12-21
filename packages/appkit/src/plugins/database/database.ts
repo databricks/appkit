@@ -7,6 +7,7 @@ import {
   DatabasePluginError,
   databaseSetupFailed,
 } from "../../database/errors";
+import { requirePreviewTarget } from "../../database/local-env";
 import type { Schema } from "../../database/schema-builder";
 import { assertFinalizedSchema } from "../../database/schema-builder/define-schema";
 import { createLogger } from "../../logging/logger";
@@ -366,6 +367,8 @@ export function database<TSchema extends Schema = DefaultDatabaseSchema>(
   config: IDatabaseConfig<TSchema> = {},
 ): DatabaseRegistration<TSchema> {
   assertDatabaseConfig(config);
+  // Check before createApp initializes its Lakebase-backed cache.
+  requirePreviewTarget(process.env);
   return {
     plugin: DatabasePlugin as unknown as PluginConstructor<
       BasePluginConfig,
