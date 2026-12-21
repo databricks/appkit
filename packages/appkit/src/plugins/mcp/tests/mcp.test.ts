@@ -721,16 +721,14 @@ describe("MCP through AppKit", () => {
         runAs: "app",
         execute: ({ id }) => ({ id }),
       });
-      intersection.parameters = {
+      const objectSchema = {
         type: "object",
         properties: { id: { type: "string" } },
-        allOf: [{ required: ["id"] }],
+        allOf: [{ required: ["id"] }, { $ref: "#/$defs/limit" }, true],
+        $defs: { limit: { maxProperties: 1 } },
       };
-      intersection.outputSchema = {
-        type: "object",
-        properties: { id: { type: "string" } },
-        allOf: [{ required: ["id"] }],
-      };
+      intersection.parameters = objectSchema;
+      intersection.outputSchema = objectSchema;
       const recursive = tool({
         description: "recursive",
         schema: z.object({}),
@@ -773,10 +771,10 @@ describe("MCP through AppKit", () => {
         }>;
         expect(
           list.find((entry) => entry.name === "intersection")?.outputSchema,
-        ).toMatchObject({ type: "object", allOf: [{ required: ["id"] }] });
+        ).toMatchObject(objectSchema);
         expect(
           list.find((entry) => entry.name === "intersection")?.inputSchema,
-        ).toMatchObject({ type: "object", allOf: [{ required: ["id"] }] });
+        ).toMatchObject(objectSchema);
         expect(
           list.find((entry) => entry.name === "recursive")?.outputSchema,
         ).toMatchObject({

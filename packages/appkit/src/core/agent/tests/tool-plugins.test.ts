@@ -572,8 +572,10 @@ describe("ctx.plugins edge cases", () => {
       annotations: { effect: "read" },
       execute: () => "unused",
     });
-    const name = ["th", "en"].join("");
-    const registry = Object.fromEntries([[name, thenTool]]);
+    const registry = {
+      // oxlint-disable-next-line unicorn/no-thenable -- this reserved toolkit name is the case under test.
+      then: thenTool,
+    };
     context.registerToolProvider("reserved", {
       getAgentTools: () => toolsFromRegistry(registry),
       executeAgentTool: () => "unused",

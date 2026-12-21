@@ -683,10 +683,15 @@ describe("agents on-behalf-of-user mode", () => {
         obo: { userId: "alice" },
       });
       expect(response.status).toBe(200);
-      await response.text();
-      expect(outcomes[0]).toBe("ran");
-      expect(outcomes[1]).toContain("Tool-call budget exhausted");
-      expect(outcomes[2]).toContain("Tool-call budget exhausted");
+      const stream = await response.text();
+      expect(stream).toContain("event: response.completed");
+      // Aborting suppresses the model's subsequent message_delta, not the final SSE event.
+      expect(stream).not.toContain("event: response.output_text.delta");
+      expect(outcomes).toEqual([
+        "ran",
+        "Tool-call budget exhausted",
+        "Tool-call budget exhausted",
+      ]);
       expect(runAborted).toBe(true);
       expect(executeAgentTool).toHaveBeenCalledTimes(1);
     } finally {

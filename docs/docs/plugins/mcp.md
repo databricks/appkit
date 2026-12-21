@@ -106,8 +106,8 @@ export default tool({
 the tool runs as: the caller by default, the App with `runAs: "app"`. Use it
 for Databricks calls instead of `getCallerContext()`.
 
-`ctx.plugins` calls other registered plugins' tools: every tool in a plugin's
-toolkit, keyed by its local name, whether or not this server serves it:
+`ctx.plugins` exposes toolkit tools, not the full `appkit.<plugin>` API. Use the
+tool's local name, even if this server doesn't list it in `tools/list`:
 
 ```ts
 // server/mcp/tools/top-customers.ts

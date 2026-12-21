@@ -210,6 +210,7 @@ export function isObjectSchema(
   seen = new Set<string>(),
   allowUnconstrained = false,
 ): boolean {
+  if (schema === true) return allowUnconstrained;
   if (!schema || typeof schema !== "object" || Array.isArray(schema))
     return false;
   const node = schema as JsonSchema;
@@ -225,29 +226,28 @@ export function isObjectSchema(
       const target = resolveLocalRef(root, node.$ref);
       if (
         !target ||
-        !isObjectSchema(target, root, new Set([...seen, node.$ref]))
+        !isObjectSchema(
+          target,
+          root,
+          new Set([...seen, node.$ref]),
+          allowUnconstrained || node.type === "object",
+        )
       )
         return false;
       refObject = true;
     }
   }
   const anchored =
+    allowUnconstrained ||
     node.type === "object" ||
     node.properties !== undefined ||
     refObject ||
-    all.some((branch) => isObjectSchema(branch, root, new Set(seen)));
+    all.some((branch) => isObjectSchema(branch, root, seen));
   const object = anchored || unions.length > 0;
   return (
-    (object || allowUnconstrained) &&
-    unions.every((branch) =>
-      isObjectSchema(
-        branch,
-        root,
-        new Set(seen),
-        anchored || allowUnconstrained,
-      ),
-    ) &&
-    all.every((branch) => isObjectSchema(branch, root, new Set(seen), true))
+    object &&
+    unions.every((branch) => isObjectSchema(branch, root, seen, anchored)) &&
+    all.every((branch) => isObjectSchema(branch, root, seen, true))
   );
 }
 
