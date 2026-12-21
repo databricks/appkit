@@ -8,6 +8,7 @@ import { parseResourceName, resourceId } from "./resource-name";
 function isBuilderPreview(env: NodeJS.ProcessEnv): boolean {
   return (
     env.NODE_ENV === "development" &&
+    !!env.DATABRICKS_APP_NAME &&
     env.DATABRICKS_APPS_AGENTIC_MODE === "true"
   );
 }
@@ -24,6 +25,7 @@ function workingTarget(endpoint: string | undefined) {
   return undefined;
 }
 
+// Reads the env as loaded by plugins/server, so import that module before calling database().
 export function requirePreviewTarget(env: NodeJS.ProcessEnv): void {
   if (isBuilderPreview(env) && !workingTarget(env.LAKEBASE_ENDPOINT)) {
     throw new Error(
@@ -78,10 +80,9 @@ export function loadDatabaseEnv(
     // db init records the developer for the CLI. Only the preview server uses the app's credentials.
     if (!appUser?.trim())
       throw new Error("App Builder preview needs the app service principal.");
-    if (
-      attachedHost &&
-      parentDomain(attachedHost) !== parentDomain(file.PGHOST)
-    ) {
+    if (!attachedHost?.trim())
+      throw new Error("App Builder preview needs the attached database host.");
+    if (parentDomain(attachedHost) !== parentDomain(file.PGHOST)) {
       throw new Error(
         "Preview PGHOST must be in the attached database's domain.",
       );

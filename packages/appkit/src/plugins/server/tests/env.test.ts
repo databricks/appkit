@@ -8,6 +8,8 @@ import { promisify } from "node:util";
 
 import { afterEach, expect, test } from "vitest";
 
+import { loadDatabaseEnv } from "../../../database/local-env";
+
 const roots: string[] = [];
 const server = fileURLToPath(new URL("../index.ts", import.meta.url));
 const tsx = createRequire(import.meta.url).resolve("tsx");
@@ -58,6 +60,7 @@ async function loadTarget(
     host = localTarget.PGHOST,
     builder = false,
     database = false,
+    omit = [] as string[],
   } = {},
 ) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "appkit-server-env-"));
@@ -96,7 +99,7 @@ async function loadTarget(
     process.execPath,
     [
       "--conditions=development",
-      ...(builder && !cli ? ["--env-file-if-exists=.env"] : []),
+      ...(builder && !cli && !omit.length ? ["--env-file-if-exists=.env"] : []),
       "--import",
       tsx,
       "--input-type=module",
@@ -118,6 +121,7 @@ async function loadTarget(
           DATABRICKS_CONFIG_PROFILE: cli ? "user" : undefined,
           APPKIT_DB_MIGRATE_ON_START: "true",
         }),
+        ...Object.fromEntries(omit.map((key) => [key, undefined])),
       },
       encoding: "utf-8",
     },
@@ -173,6 +177,47 @@ test("Builder preview rejects a working host outside the attached domain", async
     }),
   ).rejects.toMatchObject({
     stderr: expect.stringContaining("attached database's domain"),
+  });
+});
+
+// In-process: importing the server also runs dotenv.config(), which would fill a missing
+// PGHOST or DATABRICKS_CLIENT_ID from .env before loadDatabaseEnv could see the gap.
+test.each([
+  ["PGHOST", "attached database host"],
+  ["DATABRICKS_CLIENT_ID", "app service principal"],
+])("Builder preview without %s is rejected", (key, message) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "appkit-server-env-"));
+  roots.push(root);
+  fs.writeFileSync(
+    path.join(root, ".env"),
+    Object.entries({
+      ...localTarget,
+      LAKEBASE_ENDPOINT: sessionEndpoint,
+      PGSSLMODE: "require",
+    })
+      .map(([name, value]) => `${name}=${value}`)
+      .join("\n"),
+  );
+  const env: NodeJS.ProcessEnv = {
+    NODE_ENV: "development",
+    DATABRICKS_APP_NAME: "todo",
+    DATABRICKS_APPS_AGENTIC_MODE: "true",
+    DATABRICKS_CLIENT_ID: "app-sp",
+    PGHOST: "attached.example.com",
+  };
+  delete env[key];
+  expect(() => loadDatabaseEnv(root, env, true, "server")).toThrow(message);
+});
+
+test("Local development with only the agentic flag keeps the developer login", async () => {
+  expect(
+    await loadTarget("development", sessionEndpoint, {
+      builder: true,
+      omit: ["DATABRICKS_APP_NAME"],
+    }),
+  ).toMatchObject({
+    PGUSER: localTarget.PGUSER,
+    APPKIT_DB_MIGRATE_ON_START: "true",
   });
 });
 
