@@ -194,7 +194,6 @@ function pending() {
   };
 }
 
-// Run the generated direct entry with the same binding and view as the template smoke app.
 test.each(["pages/deliveries.tsx", "index.tsx"])(
   "%s keeps a single query across edits and clears the fixture on connection",
   async (file) => {
