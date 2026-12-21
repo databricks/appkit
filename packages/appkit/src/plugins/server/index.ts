@@ -30,6 +30,7 @@ loadDatabaseEnv(
   process.cwd(),
   process.env,
   process.env.NODE_ENV === "development",
+  "server",
 );
 
 const logger = createLogger("server");
