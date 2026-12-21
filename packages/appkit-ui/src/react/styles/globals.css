@@ -364,17 +364,19 @@
 
 /* Inline, so rounded-* utilities emit calc(var(--radius) * k) and follow a
    --radius set on any element (a scoped theme), not only on :root.
+   The 0.625rem fallback covers a shadow root with no --radius on its host,
+   where Tailwind's `:host { --radius: var(--radius) }` is a cycle.
    At the default --radius (0.625rem) each step equals Tailwind's built-in value;
    --radius: 0 makes every rounded-xs … rounded-4xl square. */
 @theme inline {
-  --radius-xs: calc(var(--radius) * 0.2);
-  --radius-sm: calc(var(--radius) * 0.4);
-  --radius-md: calc(var(--radius) * 0.6);
-  --radius-lg: calc(var(--radius) * 0.8);
-  --radius-xl: calc(var(--radius) * 1.2);
-  --radius-2xl: calc(var(--radius) * 1.6);
-  --radius-3xl: calc(var(--radius) * 2.4);
-  --radius-4xl: calc(var(--radius) * 3.2);
+  --radius-xs: calc(var(--radius, 0.625rem) * 0.2);
+  --radius-sm: calc(var(--radius, 0.625rem) * 0.4);
+  --radius-md: calc(var(--radius, 0.625rem) * 0.6);
+  --radius-lg: calc(var(--radius, 0.625rem) * 0.8);
+  --radius-xl: calc(var(--radius, 0.625rem) * 1.2);
+  --radius-2xl: calc(var(--radius, 0.625rem) * 1.6);
+  --radius-3xl: calc(var(--radius, 0.625rem) * 2.4);
+  --radius-4xl: calc(var(--radius, 0.625rem) * 3.2);
 }
 
 @layer base {
@@ -479,7 +481,7 @@
 
   /* Optional: set all rounded utility to use CSS var */
   .rounded {
-    border-radius: var(--radius);
+    border-radius: var(--radius, 0.625rem);
   }
 }
 
