@@ -282,6 +282,13 @@ All notable changes to this project will be documented in this file.
 
 # Changelog
 
+# Changelog
+
+## [0.115.3](https://github.com/databricks/appkit/compare/v0.115.2...v0.115.3) (2026-12-21)
+
+* use the app identity on the App Builder preview database branch ([#809](https://github.com/databricks/appkit/issues/809)) ([d9a5bfa](https://github.com/databricks/appkit/commit/d9a5bfae1a2e8302aca84ed302f54887a43fbb42))
+
+
 ## [0.115.2](https://github.com/databricks/appkit/compare/v0.115.1...v0.115.2) (2026-12-18)
 
 ### appkit
