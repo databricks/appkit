@@ -336,12 +336,18 @@ export function importsMock(program: unknown): boolean {
 
 /** Keep the binding mounted across draft remounts. */
 export const BINDING_MODULE = `
-import { lazy, Suspense } from "react";
+import { lazy } from "react";
+const boundaries = new Set();
+function retryFailed() {
+  for (const boundary of boundaries) {
+    if (boundary.failed) boundary.retry();
+  }
+}
 const bindings = import.meta.glob("/src/design/bindings/*.tsx");
 function withBinding(name, render, report) {
   const load = bindings["/src/design/bindings/" + name + ".tsx"];
   if (!load) return (props) => render(props);
-  const Bound = lazy(async () => {
+  const loadBinding = async () => {
     const { default: Binding, source } = await load();
     const live = source?.kind === "live" && source.revision === undefined;
     const fixture = source?.kind === "fixture" && typeof source.revision === "string" && source.revision;
@@ -349,17 +355,25 @@ function withBinding(name, render, report) {
       throw new Error("Invalid design source for " + name);
     }
     return { default: (props) => createElement(Binding, { source }, (pageProps) => render(props, pageProps)) };
-  });
+  };
   return class DesignBinding extends Component {
-    state = { error: null };
-    static getDerivedStateFromError(error) { return { error: error?.message ?? String(error) }; }
-    componentDidCatch(error) { report?.(error); }
+    state = { Bound: lazy(loadBinding) };
+    failed = false;
+    onError = (error) => {
+      this.failed = true;
+      report?.(error);
+    };
+    componentDidMount() { boundaries.add(this); }
+    componentWillUnmount() { boundaries.delete(this); }
+    retry() {
+      this.failed = false;
+      // React.lazy caches rejected imports, so a failed binding needs a fresh loader too.
+      this.setState({ Bound: lazy(loadBinding) });
+    }
     render() {
-      if (this.state.error !== null) {
-        return createElement("div", { "data-design-page": "" },
-          createElement("pre", { "data-design-error": "" }, "Design binding failed: " + this.state.error));
-      }
-      return createElement(Suspense, { fallback: null }, createElement(Bound, this.props));
+      return createElement(DesignPage,
+        { bindingShell: true, onError: this.onError, resetKey: this.state.Bound },
+        createElement(this.state.Bound, this.props));
     }
   };
 }
@@ -430,7 +444,7 @@ const remount = (ms) => {
 import.meta.hot?.on("vite:afterUpdate", () => {
   if (final) remount(100);
   // Fast Refresh applies the update a moment later; then retry.
-  setTimeout(() => host?.retry(), 50);
+  setTimeout(() => { retryFailed(); host?.retry(); }, 50);
 });
 
 // Whether a version exists: before one, a failed import is still pending.
@@ -477,6 +491,7 @@ async function mount() {
 import.meta.hot?.on("appkit:stream", (data) => {
   if (data?.name !== NAME) return;
   published = true;
+  retryFailed();
   if (data.done) {
     final = true;
     remount(1000);

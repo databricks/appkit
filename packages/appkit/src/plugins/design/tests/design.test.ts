@@ -525,6 +525,19 @@ test.each([true, false])(
       expect((await post(`${base}/api/analytics/query/orders`)).status).toBe(
         418,
       );
+      const file = path.join(app, "server/design/fixtures.ts");
+      fs.writeFileSync(
+        file,
+        `
+        export function resolveFixture() {
+          return new Response('data: {"type":"result","data":[{"city":"Paris"}]}\\n\\n',
+            {headers:{"content-type":"text/event-stream"}});
+        }
+      `,
+      );
+      await expect
+        .poll(async () => (await post(url.replace("v1/", "v2/"))).text())
+        .toContain("Paris");
     } finally {
       server.close();
       await vite.close();

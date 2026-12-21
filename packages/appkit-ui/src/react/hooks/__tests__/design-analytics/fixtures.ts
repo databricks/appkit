@@ -21,7 +21,7 @@ export const handlers = [
     stream('data: {"type":"result","data":[]}\n\n'),
   ),
   http.post("*/design/__fixtures/error/deliveries", () =>
-    stream('data: {"type":"error","error":"Fixture unavailable"}\n\n'),
+    stream('data: {"error":"Fixture unavailable","code":"INTERNAL_ERROR"}\n\n'),
   ),
 ];
 

@@ -2,7 +2,6 @@ import fs from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { Writable } from "node:stream";
-import { pathToFileURL } from "node:url";
 
 import type { Plugin, ViteDevServer } from "vite";
 import { z } from "zod";
@@ -333,8 +332,6 @@ function Pending() {
 }
 
 // Ready only after a successful render (DesignPage keeps the last good frame).
-// Mounted pages, so a hot update can retry the ones that hit an error.
-const boundaries = new Set();
 function withReady(mod, name) {
   const placeholder = mod.designPlaceholder === true;
   class DesignReady extends Component {
@@ -385,9 +382,7 @@ import.meta.hot?.on("vite:afterUpdate", () => {
   sendStatus({ page: current?.name ?? initialPage, reset: true });
   // Fast Refresh applies the edit a moment later; then retry errored boundaries.
   setTimeout(() => {
-    for (const boundary of boundaries) {
-      if (boundary.failed) boundary.retry();
-    }
+    retryFailed();
     schedule();
   }, 50);
 });
@@ -552,6 +547,7 @@ const fixtureBody = z.strictObject({
 });
 
 async function serveFixture(
+  server: ViteDevServer,
   projectRoot: string,
   req: IncomingMessage & { body?: unknown },
   res: ServerResponse,
@@ -592,7 +588,7 @@ async function serveFixture(
   const controller = new AbortController();
   res.once("close", () => controller.abort());
   try {
-    const { resolveFixture } = await import(pathToFileURL(file).href);
+    const { resolveFixture } = await server.ssrLoadModule(file);
     const request = new Request(new URL(url, "http://localhost"), {
       method: "POST",
       headers: {
@@ -1067,7 +1063,7 @@ export function designVitePlugin({
           pathname === "/design/__fixtures" ||
           pathname.startsWith("/design/__fixtures/")
         ) {
-          return serveFixture(projectRoot, req, res);
+          return serveFixture(server, projectRoot, req, res);
         }
 
         // Deleted a moment ago: drop Vite's cached transform.

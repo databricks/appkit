@@ -1,9 +1,11 @@
 import {
   Component,
+  createContext,
   type ReactNode,
   type RefObject,
   Suspense,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -14,8 +16,9 @@ import { useDesignReady } from "./hooks/use-design-ready";
 import { Skeleton } from "./ui/skeleton";
 
 /** `?theme=dark|light`, else the system setting, applied before the first paint. */
-function useDesignTheme() {
+function useDesignTheme(enabled: boolean) {
   useLayoutEffect(() => {
+    if (!enabled) return;
     const param = new URLSearchParams(location.search).get("theme");
     const media = window.matchMedia?.("(prefers-color-scheme: dark)");
     const apply = () =>
@@ -27,7 +30,7 @@ function useDesignTheme() {
     if (param || !media) return;
     media.addEventListener("change", apply);
     return () => media.removeEventListener("change", apply);
-  }, []);
+  }, [enabled]);
 }
 
 /** The last good frame: the page's DOM, with chart canvases as pixels. */
@@ -129,7 +132,7 @@ const asError = (error: unknown) =>
 interface LastGoodFrameProps {
   children: ReactNode;
   frame: { current: Frame | null };
-  shell: RefObject<HTMLElement | null>;
+  shell?: RefObject<HTMLElement | null>;
   shown: { current: boolean };
   /** Copies the page into `frame`, if it's on screen. */
   keep: () => void;
@@ -176,7 +179,9 @@ class LastGoodFrame extends Component<LastGoodFrameProps, LastGoodFrameState> {
       return (
         <Suspense fallback={this.props.pendingFallback}>
           {this.props.children}
-          <MarkRendered shell={this.props.shell} shown={this.props.shown} />
+          {this.props.shell && (
+            <MarkRendered shell={this.props.shell} shown={this.props.shown} />
+          )}
         </Suspense>
       );
     }
@@ -206,7 +211,15 @@ const defaultErrorFallback = (error: Error) => (
   </pre>
 );
 
+// The binding owns the themed shell. Only the inner draft can mark it rendered.
+const BindingShell = createContext<Pick<
+  LastGoodFrameProps,
+  "shell" | "shown"
+> | null>(null);
+
 export interface DesignPageProps {
+  /** @internal Wrap a stable binding around a draft with its own error boundary. */
+  bindingShell?: boolean;
   children: ReactNode;
   /** Called with each render error the page hits. */
   onError?: (error: Error) => void;
@@ -241,20 +254,23 @@ export interface DesignPageProps {
  * `last-good` or `error`.
  */
 export function DesignPage({
+  bindingShell,
   children,
   onError,
   resetKey,
   errorFallback = defaultErrorFallback,
   pendingFallback = null,
 }: DesignPageProps) {
-  useDesignTheme();
+  const parent = useContext(BindingShell);
+  useDesignTheme(!parent);
   const root = useRef<HTMLDivElement>(null);
   const frame = useRef<Frame | null>(null);
   // The page itself is on screen: not an error, a copy, or a Suspense fallback.
-  const shown = useRef(false);
+  const ownShown = useRef(false);
+  const shown = parent?.shown ?? ownShown;
   const keep = useCallback(() => {
     if (shown.current && root.current) frame.current = capture(root.current);
-  }, []);
+  }, [shown]);
   // Hot updates re-render the page without this component: copy every frame,
   // after each change (not on an animation frame: a hidden frame gets none).
   useLayoutEffect(() => {
@@ -274,12 +290,15 @@ export function DesignPage({
   return (
     <div
       ref={root}
-      data-design-page=""
-      className="bg-background text-foreground min-h-screen"
+      data-design-page={parent ? undefined : ""}
+      className={
+        parent ? undefined : "bg-background text-foreground min-h-screen"
+      }
+      style={parent ? { display: "contents" } : undefined}
     >
       <LastGoodFrame
         frame={frame}
-        shell={root}
+        shell={bindingShell ? undefined : (parent?.shell ?? root)}
         shown={shown}
         keep={keep}
         resetKey={resetKey}
@@ -287,7 +306,13 @@ export function DesignPage({
         errorFallback={errorFallback}
         pendingFallback={pendingFallback}
       >
-        {children}
+        {bindingShell ? (
+          <BindingShell.Provider value={{ shell: root, shown }}>
+            {children}
+          </BindingShell.Provider>
+        ) : (
+          children
+        )}
       </LastGoodFrame>
     </div>
   );

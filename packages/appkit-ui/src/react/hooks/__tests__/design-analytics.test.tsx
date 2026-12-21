@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import { http } from "msw";
 import { setupServer } from "msw/node";
+import * as react from "react";
 import {
   afterAll,
   afterEach,
@@ -18,6 +19,8 @@ import {
   vi,
 } from "vitest";
 
+import { entryModule } from "../../../../../appkit/src/plugins/design/vite-plugin";
+import { DesignPage } from "../../design-page";
 import { resetAnalyticsRequestStore } from "../analytics-request-store";
 import { useAnalyticsQuery } from "../use-analytics-query";
 import * as hmr from "../use-query-hmr";
@@ -190,6 +193,88 @@ function pending() {
     close: () => writer.close(),
   };
 }
+
+// Run the generated direct entry with the same binding and view as the template smoke app.
+test.each(["pages/deliveries.tsx", "index.tsx"])(
+  "%s keeps a single query across edits and clears the fixture on connection",
+  async (file) => {
+    const { write, close } = pending();
+    const initial = { default: Deliveries };
+    const name = file === "index.tsx" ? "index" : "deliveries";
+    const code = entryModule(file, [], false)
+      .replace(
+        /^import \{([^}]*)\} from "([^"]+)";$/gm,
+        (_, names, from) =>
+          `const {${names}} = modules[${JSON.stringify(from)}];`,
+      )
+      .replace(/^import \* as initial .*$/m, "const initial = modules.initial;")
+      .replace(/^import\.meta\.glob\(.*$/m, "")
+      .replace(/import\.meta\.glob\(\[.*\]\)/, "{}")
+      .replace(
+        'import.meta.glob("/src/design/bindings/*.tsx")',
+        "modules.bindings",
+      )
+      .replaceAll("import.meta.hot", "undefined");
+    const mount = new Function("modules", "window", "addEventListener", code);
+    const container = document.body.appendChild(document.createElement("div"));
+    container.id = "root";
+    function open(selected: react.ComponentProps<typeof Binding>["source"]) {
+      let page: react.ReactElement | undefined;
+      mount(
+        {
+          react,
+          initial,
+          "react-dom/client": {
+            createRoot: () => ({
+              render: (element: react.ReactElement) => {
+                page = element;
+              },
+            }),
+          },
+          "@databricks/appkit-ui/react/beta": { DesignPage },
+          bindings: {
+            [`/src/design/bindings/${name}.tsx`]: async () => ({
+              default: Binding,
+              source: selected,
+            }),
+          },
+        },
+        { fetch: async () => new Response() },
+        () => {},
+      );
+      if (!page) throw new Error("Design host did not mount");
+      return page;
+    }
+    const preview = open({ kind: "fixture", revision: "slow" });
+    const { rerender } = render(preview, { container });
+    await screen.findByText("Loading");
+    expect(
+      container
+        .querySelector("[data-design-page]")
+        ?.contains(screen.getByText("Sample data")),
+    ).toBe(true);
+    const edit = () => {
+      initial.default = (props) => <Deliveries {...props} />;
+      rerender(react.cloneElement(preview));
+    };
+    edit();
+    await act(async () => {
+      await write(
+        'data: {"type":"result","data":[{"destination":"Lisbon"}]}\n\n',
+      );
+      await close();
+    });
+    await screen.findByText("Lisbon");
+    edit();
+    expect(screen.getByText("Lisbon")).toBeTruthy();
+    expect(requests).toEqual([`${fixtures}/slow/deliveries`]);
+    rerender(open({ kind: "live" }));
+    expect(screen.queryByText("Sample data")).toBeNull();
+    expect(screen.queryByText("Lisbon")).toBeNull();
+    await screen.findByText("Live Tokyo");
+    expect(requests).toEqual([`${fixtures}/slow/deliveries`, live]);
+  },
+);
 
 test("partial edits and one subscriber leaving preserve the split result and the completed request", async () => {
   const { write, close, signal } = pending();

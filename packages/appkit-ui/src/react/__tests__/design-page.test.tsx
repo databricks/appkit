@@ -239,6 +239,48 @@ test("the final stream remount replaces the page, not its binding", async () => 
   expect(other).not.toHaveBeenCalled();
 });
 
+test("a binding failure keeps the whole preview and retries after a hot edit", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  document.body.innerHTML = '<div id="root"></div>';
+  let broken = false;
+  let update = () => {};
+  function Binding({ children }: { children: () => ReactNode }) {
+    const [, refresh] = useState(0);
+    update = () => refresh((value) => value + 1);
+    if (broken) throw new Error("Temporary binding failure");
+    return (
+      <>
+        <header>Deliveries</header>
+        {children()}
+      </>
+    );
+  }
+  let handlers: ReturnType<typeof startHost> = {};
+  let row = "Lisbon";
+  await act(async () => {
+    handlers = startHost(async () => ({ default: () => <main>{row}</main> }), {
+      "/src/design/bindings/dash.tsx": async () => ({
+        default: Binding,
+        source: { kind: "live" },
+      }),
+    });
+  });
+  expect(screen.getByText("Lisbon")).toBeTruthy();
+  broken = true;
+  act(() => update());
+  const previous = shell().querySelector("[data-design-last-good]");
+  expect(previous?.textContent).toContain("Lisbon");
+  expect(previous?.textContent).toContain("Deliveries");
+  expect(shell().hasAttribute("data-design-rendered")).toBe(false);
+  broken = false;
+  row = "Paris";
+  handlers["vite:afterUpdate"]({});
+  await screen.findByText("Paris");
+  expect(document.querySelectorAll("[data-design-page]")).toHaveLength(1);
+  expect(shell().contains(screen.getByText("Deliveries"))).toBe(true);
+  expect(shell().hasAttribute("data-design-rendered")).toBe(true);
+});
+
 test("a binding without a source fails before the view can start a live query", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   document.body.innerHTML = '<div id="root"></div>';
