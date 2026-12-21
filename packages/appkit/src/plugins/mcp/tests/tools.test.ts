@@ -506,6 +506,139 @@ describe("MCP tools", () => {
     expect(plain).toEqual({ content: [{ type: "text", text: '{"count":1}' }] });
   });
 
+  it("normalizes only schema positions identically for function and plugin output", async () => {
+    const fake = createTestPluginContext({ sample: { read: { items: {} } } });
+    const [definition] = fake.providers.get("sample")?.tools ?? [];
+    definition.annotations = { effect: "read" };
+    const schema = {
+      type: "object",
+      properties: { data: { type: "array", items: {} } },
+      additionalProperties: {},
+      default: { items: {} },
+      enum: [{ items: {} }],
+      const: { items: {} },
+      examples: [{ items: {} }],
+    };
+    definition.outputSchema = schema as never;
+    const local = tool({
+      description: "local",
+      schema: z.object({}),
+      runAs: "app",
+      execute: () => ({ items: {} }),
+    });
+    local.outputSchema = schema;
+    const entries = resolveTools(fake.ctx, (plugins) => ({
+      ...plugins.sample.toolkit({ runAs: "app" }),
+      local,
+    }));
+    for (const entry of entries) {
+      const json = entry.outputSchema?.["~standard"].jsonSchema.output({
+        target: "draft-2020-12",
+      });
+      expect(json).toMatchObject({
+        properties: { data: { items: true } },
+        additionalProperties: true,
+        default: { items: {} },
+        enum: [{ items: {} }],
+        const: { items: {} },
+        examples: [{ items: {} }],
+      });
+      const result = await entry.run(
+        createMockRequest(),
+        {},
+        new AbortController().signal,
+      );
+      expect(result.structuredContent).toEqual({ items: {} });
+    }
+  });
+
+  it("materializes user-run function output before leaving the caller scope", async () => {
+    const services = mockServiceContext({
+      serviceDatabricksClient: createMockWorkspaceClient(),
+      userDatabricksClient: createMockWorkspaceClient(),
+    });
+    try {
+      const fake = createTestPluginContext({});
+      const [entry] = resolveTools(fake.ctx, () => ({
+        lazy: tool({
+          description: "caller",
+          schema: z.object({}),
+          output: z.object({ user: z.string() }),
+          execute: () => ({
+            get user() {
+              return getCallerContext()?.principal.userId ?? "app";
+            },
+          }),
+        }),
+      }));
+      const result = await entry.run(
+        createMockRequest({ obo: { userId: "alice" } }),
+        {},
+        new AbortController().signal,
+      );
+      expect(result.structuredContent).toEqual({ user: "alice" });
+      expect(
+        Object.getOwnPropertyDescriptor(result.structuredContent, "user")?.get,
+      ).toBeUndefined();
+    } finally {
+      services.restore();
+    }
+  });
+
+  it("validates the single JSON snapshot shared by text and structured output", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const fake = createTestPluginContext({});
+    let reads = 0;
+    let serializations = 0;
+    const [getter, toJSON, invalid] = resolveTools(fake.ctx, () => ({
+      getter: tool({
+        description: "getter",
+        schema: z.object({}),
+        runAs: "app",
+        output: z.object({ value: z.number() }),
+        execute: () => ({
+          get value() {
+            return ++reads;
+          },
+        }),
+      }),
+      toJSON: tool({
+        description: "json",
+        schema: z.object({}),
+        runAs: "app",
+        output: z.object({ value: z.number() }),
+        execute: () =>
+          ({
+            toJSON() {
+              serializations++;
+              return { value: serializations };
+            },
+          }) as unknown as { value: number },
+      }),
+      invalid: tool({
+        description: "invalid",
+        schema: z.object({}),
+        runAs: "app",
+        output: z.object({ value: z.number() }),
+        execute: () => ({ value: NaN }),
+      }),
+    }));
+    const run = (entry: typeof getter) =>
+      entry.run(createMockRequest(), {}, new AbortController().signal);
+    expect(await run(getter)).toEqual({
+      content: [{ type: "text", text: '{"value":1}' }],
+      structuredContent: { value: 1 },
+    });
+    expect(reads).toBe(1);
+    expect(await run(toJSON)).toEqual({
+      content: [{ type: "text", text: '{"value":1}' }],
+      structuredContent: { value: 1 },
+    });
+    expect(serializations).toBe(1);
+    expect((await run(invalid)).isError).toBe(true);
+    expect(error).toHaveBeenCalled();
+  });
+
   it("lets a legacy not-read-only flag win over effect", () => {
     // Never advertised read-only, whatever effect says.
     expect(mapAnnotations({ effect: "read", destructive: true })).toEqual({

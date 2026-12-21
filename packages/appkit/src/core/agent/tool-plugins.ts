@@ -13,9 +13,13 @@ import {
 } from "shared";
 import type { z } from "zod";
 
-import { runOutsideCallerScope } from "../../context/execution-context";
+import {
+  normalizeIdentityError,
+  runOutsideCallerScope,
+} from "../../context/execution-context";
 import { getPluginResourceTypes } from "../../context/resource-capabilities";
 import { AuthenticationError } from "../../errors";
+import { IdentityExpiredError } from "../../errors/identity-expired";
 import { createLogger } from "../../logging/logger";
 import { requiresApproval } from "../../plugins/agents/approval";
 import type { analyticsQueryToolSchema } from "../../plugins/analytics/analytics";
@@ -25,6 +29,10 @@ import { keepEveryToolkitTool } from "./build-toolkit";
 import { createPluginsProxy } from "./plugins-map";
 import { getRequiredScopes } from "./scope-error";
 import { resolveToolkitFromProvider } from "./toolkit-resolver";
+import {
+  normalizeOutputJSONSchema,
+  rebaseOutputJSONSchema,
+} from "./tools/json-schema";
 import {
   captureToolInputError,
   toolInputError,
@@ -195,42 +203,58 @@ function resolveLocalRef(
   return node && typeof node === "object" ? (node as JsonSchema) : undefined;
 }
 
-/**
- * MCP requires an object input: the schema, every anyOf/oneOf/allOf branch and every local $ref
- * must resolve to an object. No type counts as an object only with properties or branches.
- */
+/** MCP input schemas must describe objects, including through local refs and unions. */
 export function isObjectSchema(
   schema: unknown,
   root = schema as JsonSchema,
   seen = new Set<string>(),
+  allowUnconstrained = false,
 ): boolean {
-  if (!schema || typeof schema !== "object") return false;
+  if (!schema || typeof schema !== "object" || Array.isArray(schema))
+    return false;
   const node = schema as JsonSchema;
-  const branches = ["anyOf", "oneOf", "allOf"].flatMap(
-    (key) => (node[key] ?? []) as unknown[],
+  if (node.type !== undefined && node.type !== "object") return false;
+  const unions = ["anyOf", "oneOf"].flatMap((key) =>
+    Array.isArray(node[key]) ? (node[key] as unknown[]) : [],
   );
-  let object: boolean;
+  const all = Array.isArray(node.allOf) ? node.allOf : [];
+  let refObject = false;
   if (typeof node.$ref === "string") {
-    // A ref already being checked counts as an object, so recursive schemas terminate.
-    if (!seen.has(node.$ref)) {
-      seen.add(node.$ref);
+    if (seen.has(node.$ref)) refObject = true;
+    else {
       const target = resolveLocalRef(root, node.$ref);
-      if (!target || !isObjectSchema(target, root, seen)) return false;
+      if (
+        !target ||
+        !isObjectSchema(target, root, new Set([...seen, node.$ref]))
+      )
+        return false;
+      refObject = true;
     }
-    object = node.type === undefined || node.type === "object";
-  } else
-    object =
-      node.type === undefined
-        ? branches.length > 0 || node.properties !== undefined
-        : node.type === "object";
+  }
+  const anchored =
+    node.type === "object" ||
+    node.properties !== undefined ||
+    refObject ||
+    all.some((branch) => isObjectSchema(branch, root, new Set(seen)));
+  const object = anchored || unions.length > 0;
   return (
-    object && branches.every((branch) => isObjectSchema(branch, root, seen))
+    (object || allowUnconstrained) &&
+    unions.every((branch) =>
+      isObjectSchema(
+        branch,
+        root,
+        new Set(seen),
+        anchored || allowUnconstrained,
+      ),
+    ) &&
+    all.every((branch) => isObjectSchema(branch, root, new Set(seen), true))
   );
 }
 
 /** A tool's result schema as MCP serves it, which may wrap the result. */
 export interface ServedOutput {
   schema: StandardSchemaWithJSON;
+  validator: StandardSchemaWithJSON;
   /** MCP structured content must be an object, so any other result is served as `{ result }`. */
   wrapped: boolean;
 }
@@ -239,23 +263,19 @@ export function servedOutput(
   json: Record<string, unknown> | undefined,
 ): ServedOutput | undefined {
   if (!json) return undefined;
-  const wrapped = !isObjectSchema(json);
-  // Local $ref targets stay at the root, where the wrapped schema's refs point.
-  const { $defs, definitions, ...value } = json;
-  return {
-    schema: fromJsonSchema(
-      wrapped
-        ? {
-            type: "object",
-            properties: { result: value },
-            required: ["result"],
-            ...($defs === undefined ? {} : { $defs }),
-            ...(definitions === undefined ? {} : { definitions }),
-          }
-        : json,
-    ),
-    wrapped,
+  const normalized = normalizeOutputJSONSchema(json);
+  const wrapped = !isObjectSchema(normalized);
+  const validator = fromJsonSchema(normalized);
+  if (!wrapped) return { schema: validator, validator, wrapped };
+  const { $defs, definitions, ...value } = rebaseOutputJSONSchema(normalized);
+  const wire: Record<string, unknown> = {
+    type: "object",
+    properties: { result: value },
+    required: ["result"],
+    ...($defs === undefined ? {} : { $defs }),
+    ...(definitions === undefined ? {} : { definitions }),
   };
+  return { schema: fromJsonSchema(wire), validator, wrapped };
 }
 
 /** Run a toolkit tool as the given identity, as `mcp()` serves it. */
@@ -291,6 +311,7 @@ export async function toCallToolResult(
     text?: (result: unknown) => string;
     req: Request;
     logger: Logger;
+    rethrowIdentityExpired?: boolean;
   },
 ): Promise<CallToolResult> {
   const { name, scopes, output, text, req, logger } = options;
@@ -304,20 +325,19 @@ export async function toCallToolResult(
         content: [{ type: "text", text: inputError }],
       };
     // No result (e.g. a statement without a result payload) is an empty object, as text it stays empty.
-    const structured = output?.wrapped
-      ? { result }
-      : result === undefined && output
-        ? {}
-        : result;
+    const structured = output
+      ? (JSON.parse(
+          JSON.stringify(
+            output.wrapped ? { result } : result === undefined ? {} : result,
+          ),
+        ) as Record<string, unknown>)
+      : undefined;
+    const value = output?.wrapped ? structured?.result : structured;
     if (output) {
-      // A string cannot be the structured output, so it is the tool's own error message.
-      if (typeof result === "string")
-        return {
-          isError: true,
-          content: [{ type: "text", text: result }],
-        };
-      const checked = await output.schema["~standard"].validate(structured);
+      const checked = await output.validator["~standard"].validate(value);
       if (checked.issues) {
+        if (typeof result === "string")
+          return { isError: true, content: [{ type: "text", text: result }] };
         logger.error(
           'Tool "%s" returned output that does not match its output schema: %O',
           name,
@@ -342,14 +362,17 @@ export async function toCallToolResult(
             ? text(result)
             : typeof result === "string"
               ? result
-              : (JSON.stringify(result) ?? ""),
+              : result === undefined
+                ? ""
+                : (JSON.stringify(output ? value : result) ?? ""),
         },
       ],
-      ...(output
-        ? { structuredContent: structured as Record<string, unknown> }
-        : {}),
+      ...(output ? { structuredContent: structured } : {}),
     };
-  } catch (error) {
+  } catch (caught) {
+    const error = normalizeIdentityError(caught);
+    if (options.rethrowIdentityExpired && error instanceof IdentityExpiredError)
+      throw error;
     logger.error('Tool "%s" failed: %O', name, error);
     const missing = missingScopes(error, scopes);
     const message =
@@ -377,9 +400,13 @@ export function createToolPlugins(
   req: Request,
   signal: AbortSignal,
   caller: ToolPluginsCaller,
-  options: { timeoutMs?: number; beforeCall?: () => void } = {},
+  options: {
+    timeoutMs?: number;
+    beforeCall?: () => void;
+    rethrowIdentityExpired?: boolean;
+  } = {},
 ): ToolPlugins {
-  const { timeoutMs = 300_000, beforeCall } = options;
+  const { timeoutMs = 300_000, beforeCall, rethrowIdentityExpired } = options;
   const label = `Tool "${caller.label}": ctx.plugins`;
   const providers = new Map(
     context.getToolProviders().map(({ name, provider }) => [name, provider]),
@@ -431,6 +458,10 @@ export function createToolPlugins(
     const methods: Record<string, ToolMethod> = Object.create(null);
     const owners = new Map<string, string>();
     for (const entry of entries) {
+      if (entry.localName === "then")
+        throw new Error(
+          `${label}.${pluginName}: tool name "then" is reserved and cannot be called through ctx.plugins.`,
+        );
       // A toolkit may include another plugin's entry; on a shared local name the plugin's own tool wins.
       if (
         owners.get(entry.localName) === pluginName &&
@@ -511,6 +542,7 @@ export function createToolPlugins(
       ),
       req,
       logger: toolsLogger,
+      rethrowIdentityExpired,
     };
     return caller.run(async () => {
       if (parameters) {

@@ -254,8 +254,16 @@ export function resolveTools(
       view: fn?.view,
       visibility: fn?.visibility,
       run(req, args, signal) {
-        return toCallToolResult(
-          async (): Promise<unknown> => {
+        const options = {
+          name,
+          scopes,
+          output,
+          text: fn?.text?.bind(fn),
+          req,
+          logger,
+        };
+        const execute = () =>
+          toCallToolResult(async (): Promise<unknown> => {
             if (toolkit)
               return runToolkitTool(
                 context,
@@ -271,12 +279,19 @@ export function resolveTools(
               plugins: (caller: ToolPluginsCaller) =>
                 createToolPlugins(context, req, signal, caller),
             };
-            return runAs === "user"
-              ? createRequestScope(req).run(() => entry.execute(args, host))
-              : runOutsideCallerScope(() => entry.execute(args, host));
-          },
-          { name, scopes, output, text: fn?.text, req, logger },
-        );
+            return entry.execute(args, host);
+          }, options);
+        try {
+          return runAs === "app"
+            ? runOutsideCallerScope(execute)
+            : toolkit
+              ? context.runToolInScope(req, entry.pluginName, execute)
+              : createRequestScope(req).run(execute);
+        } catch (error) {
+          return toCallToolResult(async () => {
+            throw error;
+          }, options);
+        }
       },
     });
   }

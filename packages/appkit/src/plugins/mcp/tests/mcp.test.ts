@@ -713,6 +713,99 @@ describe("MCP through AppKit", () => {
       return createTestApp({ plugins: [mcp({ name, tools: () => tools })] });
     }
 
+    it("preserves allOf, recursive refs, string outputs and method formatters over MCP", async () => {
+      const intersection = tool({
+        name: "intersection",
+        description: "returns an object",
+        schema: z.object({ id: z.string() }),
+        runAs: "app",
+        execute: ({ id }) => ({ id }),
+      });
+      intersection.parameters = {
+        type: "object",
+        properties: { id: { type: "string" } },
+        allOf: [{ required: ["id"] }],
+      };
+      intersection.outputSchema = {
+        type: "object",
+        properties: { id: { type: "string" } },
+        allOf: [{ required: ["id"] }],
+      };
+      const recursive = tool({
+        description: "recursive",
+        schema: z.object({}),
+        runAs: "app",
+        execute: () => ["a", ["b"]],
+      });
+      recursive.outputSchema = {
+        type: "array",
+        items: { anyOf: [{ type: "string" }, { $ref: "#" }] },
+      };
+      const text = tool({
+        name: "text",
+        description: "string output",
+        schema: z.object({}),
+        runAs: "app",
+        execute: () => "hello",
+      });
+      text.outputSchema = { type: "string" };
+      const formatter = tool({
+        name: "formatter",
+        description: "method formatter",
+        schema: z.object({}),
+        runAs: "app",
+        execute: () => ({ id: "42" }),
+      });
+      formatter.outputSchema = {
+        type: "object",
+        properties: { id: { type: "string" } },
+        required: ["id"],
+      };
+      formatter.text = function (result) {
+        return `${this.name}:${(result as { id: string }).id}`;
+      };
+      const app = await appWith({ intersection, recursive, text, formatter });
+      try {
+        const list = (await rpc(app, "tools/list")).result.tools as Array<{
+          name: string;
+          inputSchema: object;
+          outputSchema: object;
+        }>;
+        expect(
+          list.find((entry) => entry.name === "intersection")?.outputSchema,
+        ).toMatchObject({ type: "object", allOf: [{ required: ["id"] }] });
+        expect(
+          list.find((entry) => entry.name === "intersection")?.inputSchema,
+        ).toMatchObject({ type: "object", allOf: [{ required: ["id"] }] });
+        expect(
+          list.find((entry) => entry.name === "recursive")?.outputSchema,
+        ).toMatchObject({
+          properties: {
+            result: {
+              items: {
+                anyOf: [{ type: "string" }, { $ref: "#/properties/result" }],
+              },
+            },
+          },
+        });
+        const call = async (name: string, args: object = {}) =>
+          (await rpc(app, "tools/call", { name, arguments: args })).result;
+        expect(await call("intersection", { id: "a" })).toMatchObject({
+          structuredContent: { id: "a" },
+        });
+        expect((await call("recursive")).structuredContent).toEqual({
+          result: ["a", ["b"]],
+        });
+        expect(await call("text")).toMatchObject({
+          content: [{ text: "hello" }],
+          structuredContent: { result: "hello" },
+        });
+        expect((await call("formatter")).content[0].text).toBe("formatter:42");
+      } finally {
+        await app.close();
+      }
+    });
+
     it("publishes outputSchema and _meta.ui, lists each view once and checks results", async () => {
       chdirWithMcp(views);
       const error = vi.spyOn(console, "error").mockImplementation(() => {});

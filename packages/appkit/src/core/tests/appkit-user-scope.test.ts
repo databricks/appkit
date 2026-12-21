@@ -639,15 +639,16 @@ describe("agents on-behalf-of-user mode", () => {
       "executeAgentTool",
     );
     try {
+      const outcomes: string[] = [];
+      let runAborted = false;
       const greedy = tool({
         description: "Calls the identity plugin's tool three times",
         schema: z.object({}),
         execute: async (_args, ctx) => {
-          const outcomes: string[] = [];
           for (let i = 0; i < 3; i++) {
             try {
-              await ctx.plugins.identity.read({});
-              outcomes.push("ran");
+              const result = await ctx.plugins.identity.read({});
+              outcomes.push(result.isError ? "failed" : "ran");
             } catch (error) {
               outcomes.push((error as Error).message.split(" (")[0]);
             }
@@ -657,9 +658,11 @@ describe("agents on-behalf-of-user mode", () => {
       });
       const model: AgentAdapter = {
         async *run(_input, ctx) {
+          const result = await ctx.executeTool("greedy", {});
+          runAborted = ctx.signal?.aborted === true;
           yield {
             type: "message_delta",
-            content: (await ctx.executeTool("greedy", {})) as string,
+            content: result as string,
           };
           yield { type: "status", status: "complete" };
         },
@@ -675,11 +678,16 @@ describe("agents on-behalf-of-user mode", () => {
           }),
         ],
       });
-      await app.post("/api/agents/chat", {
+      const response = await app.post("/api/agents/chat", {
         body: { message: "hello" },
         obo: { userId: "alice" },
       });
-      // The outer call takes one of the two calls; only one nested call fits.
+      expect(response.status).toBe(200);
+      await response.text();
+      expect(outcomes[0]).toBe("ran");
+      expect(outcomes[1]).toContain("Tool-call budget exhausted");
+      expect(outcomes[2]).toContain("Tool-call budget exhausted");
+      expect(runAborted).toBe(true);
       expect(executeAgentTool).toHaveBeenCalledTimes(1);
     } finally {
       executeAgentTool.mockRestore();
@@ -688,10 +696,12 @@ describe("agents on-behalf-of-user mode", () => {
 
   test("a function tool's ctx.plugins calls keep the agent's tool timeout", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    let providerSignal: AbortSignal | undefined;
     const executeAgentTool = vi
       .spyOn(IdentityPlugin.prototype, "executeAgentTool")
       .mockImplementation((...args: unknown[]) => {
         const signal = args[2] as AbortSignal | undefined;
+        providerSignal = signal;
         return new Promise<string>((_resolve, reject) =>
           signal?.addEventListener("abort", () => reject(signal.reason)),
         );
@@ -729,6 +739,9 @@ describe("agents on-behalf-of-user mode", () => {
       });
       expect(response.status).toBe(200);
       expect(await response.text()).toContain("timedOut=true");
+      expect(executeAgentTool).toHaveBeenCalledTimes(1);
+      expect(providerSignal?.aborted).toBe(true);
+      expect(providerSignal?.reason).toMatchObject({ name: "TimeoutError" });
     } finally {
       executeAgentTool.mockRestore();
       error.mockRestore();
@@ -852,6 +865,45 @@ describe("agents on-behalf-of-user mode", () => {
       }
     },
   );
+
+  test("a nested plugin 401 reaches hosted invoke as identity expired", async () => {
+    const execute = vi
+      .spyOn(IdentityPlugin.prototype, "executeAgentTool")
+      .mockRejectedValue(Object.assign(new Error("upstream"), { status: 401 }));
+    try {
+      const nested = tool({
+        description: "call plugin",
+        schema: z.object({}),
+        execute: async (_args, ctx) => ctx.plugins.identity.read({}),
+      });
+      const model: AgentAdapter = {
+        async *run(_input, ctx) {
+          await ctx.executeTool("nested", {});
+          yield { type: "status", status: "complete" };
+        },
+      };
+      await using app = await createTestApp({
+        plugins: [
+          identity(),
+          agents({
+            auth: "on-behalf-of-user",
+            agents: {
+              probe: { instructions: "call", model, tools: { nested } },
+            },
+          }),
+        ],
+      });
+      const response = await app.post("/invocations", {
+        body: { input: "hello", stream: false },
+        obo: { userId: "alice" },
+      });
+      expect(response.status).toBe(401);
+      expect(await response.json()).toMatchObject({ code: "IDENTITY_EXPIRED" });
+      expect(execute).toHaveBeenCalledTimes(1);
+    } finally {
+      execute.mockRestore();
+    }
+  });
 
   test("a model 401 mid-run ends the stream with IDENTITY_EXPIRED and is not retried as the app", async () => {
     const principals: string[] = [];

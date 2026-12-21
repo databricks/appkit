@@ -170,13 +170,6 @@ function setup() {
       annotations: { effect: "read" },
       execute: () => "unused",
     }),
-    // oxlint-disable-next-line unicorn/no-thenable -- a tool named then is the case under test
-    then: defineTool({
-      description: "A tool literally named then.",
-      schema: z.object({}),
-      annotations: { effect: "read" },
-      execute: () => "unused",
-    }),
   };
   register("loose", {
     getAgentTools: () => toolsFromRegistry(loose),
@@ -272,6 +265,88 @@ describe("ctx.plugins (createToolPlugins)", () => {
     expect(await plugins().demo["items.read"]({ id: "1" })).toEqual({
       content: [{ type: "text", text: "item 1" }],
     });
+  });
+
+  test("materializes structured content in the tool caller scope", async () => {
+    const alice = snapshotCallerContext({
+      client: {} as WorkspaceClient,
+      principal: { type: "user", userId: "alice" },
+      workspaceId: Promise.resolve("ws"),
+    });
+    const bob = snapshotCallerContext({
+      client: {} as WorkspaceClient,
+      principal: { type: "user", userId: "bob" },
+      workspaceId: Promise.resolve("ws"),
+    });
+    const seen: string[] = [];
+    const context = setup();
+    context.registerToolProvider("lazy", {
+      getAgentTools: () => [
+        {
+          name: "get",
+          parameters: { type: "object" },
+          outputSchema: {
+            type: "object",
+            properties: { who: { type: "string" } },
+            required: ["who"],
+          },
+          annotations: { effect: "read" },
+        },
+      ],
+      executeAgentTool: () => ({
+        get who() {
+          const caller = identity();
+          seen.push(caller);
+          return caller;
+        },
+      }),
+    } as never);
+    const methods = createToolPlugins(
+      context,
+      createMockRequest({ obo: true }),
+      new AbortController().signal,
+      { ...app, runAs: "user", run: (fn) => runInCallerContext(alice, fn) },
+    );
+    const result = await runInCallerContext(bob, () => methods.lazy.get({}));
+    expect(result.structuredContent).toEqual({ who: "alice" });
+    expect(
+      Object.getOwnPropertyDescriptor(result.structuredContent, "who")?.get,
+    ).toBeUndefined();
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((caller) => caller === "alice")).toBe(true);
+  });
+
+  test("a string output schema accepts text and retains explicit input errors", async () => {
+    const context = setup();
+    const definition = {
+      name: "greet",
+      parameters: {
+        type: "object",
+        properties: { id: { type: "string" } },
+        required: ["id"],
+      },
+      outputSchema: { type: "string" },
+      annotations: { effect: "read" },
+    };
+    const execute = vi.fn(() => "hello");
+    context.registerToolProvider("strings", {
+      getAgentTools: () => [definition],
+      executeAgentTool: execute,
+    } as never);
+    const methods = createToolPlugins(
+      context,
+      createMockRequest(),
+      new AbortController().signal,
+      app,
+    );
+    expect(await methods.strings.greet({ id: "1" })).toEqual({
+      content: [{ type: "text", text: "hello" }],
+      structuredContent: { result: "hello" },
+    });
+    const bad = await methods.strings.greet({});
+    expect(bad.isError).toBe(true);
+    expect(bad.content[0].text).toContain("Invalid arguments for greet");
+    expect(execute).toHaveBeenCalledTimes(1);
   });
 
   test("an output schema adds structuredContent; a non-object result is wrapped as { result }", async () => {
@@ -489,8 +564,29 @@ describe("ctx.plugins edge cases", () => {
     }
   });
 
-  test("a tool named then doesn't make the plugin's methods a thenable", async () => {
-    const loose = plugins().loose;
+  test("a reserved tool named then is rejected during plugin tool discovery", async () => {
+    const context = setup();
+    const thenTool = defineTool({
+      description: "reserved",
+      schema: z.object({}),
+      annotations: { effect: "read" },
+      execute: () => "unused",
+    });
+    const name = ["th", "en"].join("");
+    const registry = Object.fromEntries([[name, thenTool]]);
+    context.registerToolProvider("reserved", {
+      getAgentTools: () => toolsFromRegistry(registry),
+      executeAgentTool: () => "unused",
+      toolkit: () => buildToolkitEntries("reserved", registry),
+    } as never);
+    const methods = createToolPlugins(
+      context,
+      createMockRequest(),
+      new AbortController().signal,
+      app,
+    );
+    expect(() => methods.reserved).toThrow('tool name "then" is reserved');
+    const loose = methods.loose;
     expect(loose.then).toBeUndefined();
     await expect(Promise.resolve(loose)).resolves.toBe(loose);
   });
@@ -563,6 +659,39 @@ describe("ctx.plugins edge cases", () => {
     const twins = plugins().twins;
     expect((await twins.a({})).content[0].text).toBe("a");
     expect((await twins.b({})).content[0].text).toBe("b");
+  });
+
+  test("rebases recursive root refs without rewriting schema literals", async () => {
+    const schema = {
+      type: "array",
+      items: { anyOf: [{ type: "string" }, { $ref: "#" }] },
+      default: { items: {} },
+      examples: [{ $ref: "#", items: {} }],
+    };
+    const output = servedOutput(schema);
+    if (!output) throw new Error("missing output");
+    const wire = output.schema["~standard"].jsonSchema.output({
+      target: "draft-2020-12",
+    });
+    expect(wire).toMatchObject({
+      properties: {
+        result: {
+          items: { anyOf: [{}, { $ref: "#/properties/result" }] },
+          default: { items: {} },
+          examples: [{ $ref: "#", items: {} }],
+        },
+      },
+    });
+    expect(
+      (await output.validator["~standard"].validate(["a", ["b"]])).issues,
+    ).toBeUndefined();
+    expect(
+      (await output.schema["~standard"].validate({ result: ["a", ["b"]] }))
+        .issues,
+    ).toBeUndefined();
+    expect(
+      (await output.validator["~standard"].validate(["a", [1]])).issues,
+    ).toBeDefined();
   });
 
   test("an object schema behind a root $ref is not wrapped; a wrapped schema keeps its $defs", async () => {

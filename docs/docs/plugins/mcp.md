@@ -133,18 +133,19 @@ export default tool({
 
 Each call returns the `CallToolResult` an MCP client gets from `tools/call` for
 that tool: `content`, `structuredContent` when the tool has an output schema,
-and `isError: true` for bad arguments or a failure. A failed call doesn't
-throw, so check `isError` and throw (or return an error) to fail the calling
-tool. It runs as the calling
-tool's identity, like `ctx.client`. A plugin that picks its own identity keeps
-it: analytics runs a `.sql` named query as the App even from a user-run tool,
-and only an `.obo.sql` one as the caller. Calling an unknown plugin or tool
-throws.
-So does calling a write tool (`effect: "write"`, `"update"` or `"destructive"`,
+and `isError: true` for bad arguments or an ordinary failure. A failed call doesn't
+throw, so check `isError` and throw to fail the calling tool. In a hosted agent,
+rejected caller credentials instead end the run so the client can reauthenticate.
+The call uses the calling tool's identity, like `ctx.client`. A plugin that picks
+its own identity keeps it: analytics runs a `.sql` named query as the App even
+from a user-run tool, and only an `.obo.sql` one as the caller.
+
+Calling an unknown plugin or tool throws, as does calling a write tool (`effect: "write"`, `"update"` or `"destructive"`,
 or the legacy `readOnly: false` or `destructive: true`) from a tool whose own
 `effect` isn't one of those mutating values, and calling a tool not marked
 `effect: "read"` from a tool marked `effect: "read"`. Mark the calling tool
-`effect: "write"` to allow either. Arguments are typed for analytics
+`effect: "write"` to allow either. The local tool name `then` is reserved and
+rejected when plugin tools are discovered. Arguments are typed for analytics
 (named queries from the generated query types) and lakebase. Files and Genie
 tools are keyed by volume and space, so their arguments are untyped.
 

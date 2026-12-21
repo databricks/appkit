@@ -258,6 +258,7 @@ async function runToolEntry(
                 caller,
                 {
                   timeoutMs: runState.limits.toolCallTimeoutMs,
+                  rethrowIdentityExpired: true,
                   // A function tool's plugin calls count against the run's tool-call budget too.
                   beforeCall: () => consumeToolCall(runState),
                 },
