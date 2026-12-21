@@ -128,8 +128,7 @@ async function poll<T>(
   for (;;) {
     const v = await check();
     if (v !== undefined) return v;
-    if (Date.now() > end)
-      throw new Error(`Timed out waiting for ${what}.`);
+    if (Date.now() > end) throw new Error(`Timed out waiting for ${what}.`);
     await sleep(5_000);
   }
 }
@@ -146,9 +145,7 @@ function cli(r: Remote, args: string[]): Promise<void> {
       (err, stdout, stderr) =>
         err
           ? reject(
-              new DatabricksApiError(
-                (stderr || stdout || err.message).trim(),
-              ),
+              new DatabricksApiError((stderr || stdout || err.message).trim()),
             )
           : resolve(),
     );

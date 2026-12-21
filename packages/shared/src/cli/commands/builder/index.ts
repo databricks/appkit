@@ -98,14 +98,19 @@ function assertClean(root: string) {
       `Commit or stash your changes first:\n${dirty
         .slice(0, 10)
         .map((p) => `  ${p}`)
-        .join("\n")}${dirty.length > 10 ? `\n  … and ${dirty.length - 10} more` : ""}`,
+        .join(
+          "\n",
+        )}${dirty.length > 10 ? `\n  … and ${dirty.length - 10} more` : ""}`,
     );
   }
 }
 
 /** Keeps the handoff state out of Git without touching the project's `.gitignore`. */
 function excludeState(root: string) {
-  const file = path.join(root, git(root, ["rev-parse", "--git-path", "info/exclude"]));
+  const file = path.join(
+    root,
+    git(root, ["rev-parse", "--git-path", "info/exclude"]),
+  );
   const current = fs.existsSync(file) ? fs.readFileSync(file, "utf-8") : "";
   if (!current.split("\n").includes(`/${STATE_FILE}`)) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -321,7 +326,11 @@ async function push(appArg: string | undefined, o: Options) {
     }
     // Session branches ride along, so a push never drops work done in App Builder.
     carried.push(
-      ...git(root, ["for-each-ref", "--format=%(refname)", `${REMOTE_NS}/session/`])
+      ...git(root, [
+        "for-each-ref",
+        "--format=%(refname)",
+        `${REMOTE_NS}/session/`,
+      ])
         .split("\n")
         .filter(Boolean),
     );
@@ -330,7 +339,14 @@ async function push(appArg: string | undefined, o: Options) {
   note(root, base, local, { direction: "push", app, note: o.note });
   git(root, ["add", "-f", NOTE_FILE]);
   if (!gitOk(root, ["diff", "--cached", "--quiet", "--", NOTE_FILE])) {
-    git(root, ["commit", "-q", "-m", "chore: appkit builder handoff", "--", NOTE_FILE]);
+    git(root, [
+      "commit",
+      "-q",
+      "-m",
+      "chore: appkit builder handoff",
+      "--",
+      NOTE_FILE,
+    ]);
   }
   const head = git(root, ["rev-parse", "HEAD"]);
 
@@ -338,7 +354,15 @@ async function push(appArg: string | undefined, o: Options) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "appkit-builder-"));
   try {
     const staging = path.join(tmp, "src");
-    git(tmp, ["clone", "-q", "--no-local", "--no-hardlinks", "--template=", root, staging]);
+    git(tmp, [
+      "clone",
+      "-q",
+      "--no-local",
+      "--no-hardlinks",
+      "--template=",
+      root,
+      staging,
+    ]);
     git(staging, ["branch", "-M", "main"]);
     git(staging, ["remote", "remove", "origin"]);
     if (carried.length) {
@@ -347,11 +371,17 @@ async function push(appArg: string | undefined, o: Options) {
         "-q",
         "--no-tags",
         root,
-        ...carried.map((ref) => `+${ref}:refs/heads/builder/${ref.slice(`${REMOTE_NS}/session/`.length)}`),
+        ...carried.map(
+          (ref) =>
+            `+${ref}:refs/heads/builder/${ref.slice(`${REMOTE_NS}/session/`.length)}`,
+        ),
       ]);
     }
     for (const f of ["logs", "FETCH_HEAD", "ORIG_HEAD"])
-      fs.rmSync(path.join(staging, ".git", f), { recursive: true, force: true });
+      fs.rmSync(path.join(staging, ".git", f), {
+        recursive: true,
+        force: true,
+      });
     dropRemoteRefs(root);
 
     let sourcePath = existing?.default_source_code_path;
@@ -399,11 +429,15 @@ async function pull(app: string, o: Options) {
     cwdState?.app === app ? process.cwd() : path.resolve(process.cwd(), app);
   const fresh = !fs.existsSync(path.join(root, ".git"));
   if (fresh && fs.existsSync(root) && fs.readdirSync(root).length) {
-    throw new Error(`${root} exists and isn't this app's project; move it away or pull from inside the project.`);
+    throw new Error(
+      `${root} exists and isn't this app's project; move it away or pull from inside the project.`,
+    );
   }
   const state = fresh ? undefined : readState(root);
   if (!fresh && state?.app !== app) {
-    throw new Error(`${root} is a Git repo that was not handed off with ${app}; pull from inside the project.`);
+    throw new Error(
+      `${root} is a Git repo that was not handed off with ${app}; pull from inside the project.`,
+    );
   }
   const r: Remote = { profile: o.profile ?? state?.profile };
 
@@ -444,7 +478,10 @@ async function pull(app: string, o: Options) {
       ? undefined
       : (rev(root, "refs/heads/main") ?? git(root, ["rev-parse", "HEAD"]));
     const contains = containsIn(root);
-    const incoming = [remoteMain, ...(o.includeSession ? ahead.map((a) => a.tip) : [])];
+    const incoming = [
+      remoteMain,
+      ...(o.includeSession ? ahead.map((a) => a.tip) : []),
+    ];
     const base =
       state && rev(root, state.commit)
         ? state.commit
@@ -463,12 +500,19 @@ async function pull(app: string, o: Options) {
     if (!local) {
       git(root, ["checkout", "-q", "-B", "main", remoteMain]);
     } else {
-      git(root, rev(root, "refs/heads/main") ? ["checkout", "-q", "main"] : ["checkout", "-q", "-b", "main"]);
+      git(
+        root,
+        rev(root, "refs/heads/main")
+          ? ["checkout", "-q", "main"]
+          : ["checkout", "-q", "-b", "main"],
+      );
       const mine = git(root, ["rev-parse", "HEAD"]);
       if (contains(remoteMain, mine)) {
         git(root, ["merge", "-q", "--ff-only", remoteMain]);
       } else if (!contains(mine, remoteMain)) {
-        console.log(`Kept your main as branch ${backupBranch(root, "local-main", mine)}.`);
+        console.log(
+          `Kept your main as branch ${backupBranch(root, "local-main", mine)}.`,
+        );
         git(root, ["reset", "-q", "--hard", remoteMain]);
       }
     }
@@ -489,11 +533,16 @@ async function pull(app: string, o: Options) {
   }
 
   const head = git(root, ["rev-parse", "HEAD"]);
-  note(root, state?.commit && rev(root, state.commit) ? state.commit : undefined, head, {
-    direction: "pull",
-    app,
-    note: o.note,
-  });
+  note(
+    root,
+    state?.commit && rev(root, state.commit) ? state.commit : undefined,
+    head,
+    {
+      direction: "pull",
+      app,
+      note: o.note,
+    },
+  );
   writeState(root, {
     app,
     commit: head,
@@ -501,33 +550,56 @@ async function pull(app: string, o: Options) {
     at: new Date().toISOString(),
     profile: r.profile,
   });
-  console.log(`\nPulled App Builder app ${app} into ${root} (main at ${head.slice(0, 8)}).`);
+  console.log(
+    `\nPulled App Builder app ${app} into ${root} (main at ${head.slice(0, 8)}).`,
+  );
   console.log(`Next: ask your coding agent to read ${NOTE_FILE}`);
 }
 
 const shared = (c: Command) =>
   c
-    .option("--profile <profile>", "Databricks CLI profile (default: the one of the last handoff)")
+    .option(
+      "--profile <profile>",
+      "Databricks CLI profile (default: the one of the last handoff)",
+    )
     .option("--note <text>", `Text to add to ${NOTE_FILE}`)
     .option("--stop-session", "Stop an active App Builder session first")
-    .option("--force", "Proceed when both sides have commits since the last handoff");
+    .option(
+      "--force",
+      "Proceed when both sides have commits since the last handoff",
+    );
 
 const pushCommand = shared(
   new Command("push")
-    .description("Continue this project in App Builder: upload it with its Git history and open the editor")
-    .argument("[app]", "App name (default: the app of the last handoff, else the folder name)")
-    .option("--space <space>", "App space for a new app (default: the workspace's default space)"),
+    .description(
+      "Continue this project in App Builder: upload it with its Git history and open the editor",
+    )
+    .argument(
+      "[app]",
+      "App name (default: the app of the last handoff, else the folder name)",
+    )
+    .option(
+      "--space <space>",
+      "App space for a new app (default: the workspace's default space)",
+    ),
 ).action((app: string | undefined, o: Options) => push(app, o));
 
 const pullCommand = shared(
   new Command("pull")
-    .description("Continue an App Builder app here: download it with its Git history and check out main")
+    .description(
+      "Continue an App Builder app here: download it with its Git history and check out main",
+    )
     .argument("<app>", "App name")
-    .option("--include-session", "Also take the session branch's commits that aren't on main"),
+    .option(
+      "--include-session",
+      "Also take the session branch's commits that aren't on main",
+    ),
 ).action((app: string, o: Options) => pull(app, o));
 
 /** Proof of concept: hand an app back and forth between this machine and App Builder. */
 export const builderCommand = new Command("builder")
-  .description("Move an app between this machine and App Builder (proof of concept)")
+  .description(
+    "Move an app between this machine and App Builder (proof of concept)",
+  )
   .addCommand(pushCommand)
   .addCommand(pullCommand);
