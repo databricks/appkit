@@ -1,9 +1,18 @@
 import fs from "node:fs";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
+import { Writable } from "node:stream";
+import { pathToFileURL } from "node:url";
 
 import type { Plugin, ViteDevServer } from "vite";
+import { z } from "zod";
 
-import { importsMock, renderablePartial, streamHostModule } from "./stream";
+import {
+  BINDING_MODULE,
+  importsMock,
+  renderablePartial,
+  streamHostModule,
+} from "./stream";
 
 /** Virtual page entry; `.mjs` so plugin-react doesn't inject Fast Refresh into it. */
 const ENTRY_PREFIX = "virtual:appkit-design-page:";
@@ -272,6 +281,7 @@ const pages = Object.keys(import.meta.glob(${JSON.stringify(PAGE_GLOBS)}))
   .map((file) => ({ name: pageName(file), path: pageName(file) === "index" ? "/design" : "/design/" + pageName(file) }))
   .sort((a, b) => (a.name === "index" ? -1 : b.name === "index" ? 1 : a.name.localeCompare(b.name)));
 
+${BINDING_MODULE}
 ${SETTLE_SNIPPET}
 function postStatus(name, ok, error) {
   sendStatus(error ? { page: name, ok, error } : { page: name, ok });
@@ -327,7 +337,7 @@ function Pending() {
 const boundaries = new Set();
 function withReady(mod, name) {
   const placeholder = mod.designPlaceholder === true;
-  return class DesignReady extends Component {
+  class DesignReady extends Component {
     state = { reset: 0 };
     // Set by DesignPage (it commits before this component's own lifecycle).
     failed = false;
@@ -359,10 +369,15 @@ function withReady(mod, name) {
       return createElement(
         DesignPage,
         { onError: this.onError, resetKey: this.state.reset, pendingFallback: createElement(Pending) },
-        createElement(mod.default),
+        createElement(mod.default, this.props.pageProps),
       );
     }
-  };
+  }
+  return withBinding(name, (_, pageProps) => createElement(DesignReady, { pageProps }),
+    (error) => {
+      current = { name, ok: false };
+      postStatus(name, false, error?.message ?? String(error));
+    });
 }
 
 // After a hot edit: drop earlier errors, settle and report again.
@@ -530,6 +545,89 @@ const pageHtml = (
   </body>
 </html>
 `;
+
+const fixtureBody = z.strictObject({
+  format: z.literal("JSON_ARRAY"),
+  parameters: z.strictObject({}).nullish(),
+});
+
+async function serveFixture(
+  projectRoot: string,
+  req: IncomingMessage & { body?: unknown },
+  res: ServerResponse,
+) {
+  const fail = (status: number) => {
+    res.statusCode = status;
+    res.end();
+  };
+  if (req.method !== "POST") return fail(405);
+  const url = req.url ?? "";
+  if (
+    !/^\/design\/__fixtures\/[A-Za-z0-9_~-][A-Za-z0-9_.~-]*\/[^/?#]+$/.test(
+      url,
+    ) ||
+    req.headers["content-type"]?.split(";")[0].trim().toLowerCase() !==
+      "application/json"
+  )
+    return fail(400);
+  let body = req.body;
+  try {
+    const query = decodeURIComponent(path.basename(url));
+    if (!query.trim() || query === "." || query === ".." || /[\\/]/.test(query))
+      return fail(400);
+    if (body === undefined) {
+      let raw = "";
+      for await (const chunk of req) {
+        raw += chunk;
+        if (raw.length > 4096) return fail(413);
+      }
+      body = JSON.parse(raw);
+    }
+  } catch {
+    return fail(400);
+  }
+  if (!fixtureBody.safeParse(body).success) return fail(400);
+  const file = path.join(projectRoot, "server/design/fixtures.ts");
+  if (!fs.existsSync(file)) return fail(404);
+  const controller = new AbortController();
+  res.once("close", () => controller.abort());
+  try {
+    const { resolveFixture } = await import(pathToFileURL(file).href);
+    const request = new Request(new URL(url, "http://localhost"), {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "text/event-stream",
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    const response: unknown = await resolveFixture(request);
+    if (response === undefined) return fail(404);
+    if (
+      !(response instanceof Response) ||
+      !response.ok ||
+      response.redirected ||
+      !response.body ||
+      response.headers
+        .get("content-type")
+        ?.split(";")[0]
+        .trim()
+        .toLowerCase() !== "text/event-stream"
+    ) {
+      if (response instanceof Response) void response.body?.cancel();
+      return fail(502);
+    }
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-store");
+    await response.body.pipeTo(Writable.toWeb(res), {
+      signal: controller.signal,
+    });
+  } catch {
+    if (!res.headersSent && !res.destroyed) fail(500);
+    else res.destroy();
+  }
+}
 
 /** @internal `/design`, `/design/<name>`, `/design/__stream/<name>` and `/design/__status`. */
 export function designVitePlugin({
@@ -964,6 +1062,13 @@ export function designVitePlugin({
       });
       server.middlewares.use(async (req, res, next) => {
         const pathname = req.url?.split("?")[0] ?? "";
+
+        if (
+          pathname === "/design/__fixtures" ||
+          pathname.startsWith("/design/__fixtures/")
+        ) {
+          return serveFixture(projectRoot, req, res);
+        }
 
         // Deleted a moment ago: drop Vite's cached transform.
         const deleted = /^\/src\/design\/pages\/([A-Za-z0-9_-]+)\.tsx$/.exec(

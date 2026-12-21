@@ -43,6 +43,11 @@ export {
 } from "./hooks/use-database-query";
 
 // For pages of the dev-only `design` plugin ('@databricks/appkit/beta').
+export interface DesignBindingProps<P> {
+  source: { kind: "fixture"; revision: string } | { kind: "live" };
+  children: (props: P) => import("react").ReactNode;
+}
+
 export { useDesignReady } from "./hooks/use-design-ready";
 export {
   DesignPage,

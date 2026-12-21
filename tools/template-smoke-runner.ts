@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import {
+  cpSync,
   existsSync,
   globSync,
   mkdirSync,
@@ -94,7 +95,7 @@ async function withInstalledApp(
   appDir: string,
   pm: PackageManager,
   use: (app: InstalledApp) => Promise<void>,
-  frozenLockfile = true,
+  localSdk = false,
 ): Promise<void> {
   const guardDir = mkdtempSync(join(tmpdir(), "appkit-smoke-pm-"));
   const unexpectedRequests: string[] = [];
@@ -109,6 +110,51 @@ async function withInstalledApp(
           id: "smoke-test",
           userName: "smoke@example.invalid",
           active: true,
+        }),
+      );
+    } else if (
+      request.method === "GET" &&
+      localSdk &&
+      request.url?.startsWith("/api/2.0/sql/warehouses?")
+    ) {
+      response
+        .writeHead(200, { "Content-Type": "application/json" })
+        .end(
+          JSON.stringify({ warehouses: [{ id: "smoke", state: "RUNNING" }] }),
+        );
+    } else if (
+      request.method === "GET" &&
+      localSdk &&
+      request.url === "/api/2.0/sql/warehouses/smoke"
+    ) {
+      response
+        .writeHead(200, { "Content-Type": "application/json" })
+        .end(JSON.stringify({ id: "smoke", state: "RUNNING" }));
+    } else if (
+      request.method === "POST" &&
+      localSdk &&
+      request.url === "/api/2.0/sql/statements"
+    ) {
+      response.writeHead(200, { "Content-Type": "application/json" }).end(
+        JSON.stringify({
+          statement_id: "smoke-query",
+          status: { state: "SUCCEEDED" },
+          manifest: {
+            schema: {
+              column_count: 1,
+              columns: [
+                { name: "destination", type_name: "STRING", position: 0 },
+              ],
+            },
+            total_row_count: 1,
+            total_chunk_count: 1,
+          },
+          result: {
+            chunk_index: 0,
+            row_offset: 0,
+            row_count: 1,
+            data_array: [["Tokyo"]],
+          },
         }),
       );
     } else {
@@ -164,7 +210,7 @@ async function withInstalledApp(
       // Fresh store: pnpm 11 drops bundledDependencies (appkit's patched SDKs) on store reuse.
       run("pnpm", [
         "install",
-        frozenLockfile ? "--frozen-lockfile" : "--no-frozen-lockfile",
+        localSdk ? "--no-frozen-lockfile" : "--frozen-lockfile",
         "--store-dir",
         join(guardDir, "pnpm-store"),
       ]);
@@ -340,18 +386,21 @@ const TEMPLATE_QUERY_COLUMNS: Record<string, [name: string, type: string][]> = {
 };
 
 /** Writes the query types typegen generates for the app's SQL files once a warehouse describes them. */
-function writeQueryTypes(appDir: string): void {
+function writeQueryTypes(
+  appDir: string,
+  columns = TEMPLATE_QUERY_COLUMNS,
+): void {
   const queriesDir = join(appDir, "config/queries");
   const files = readdirSync(queriesDir).filter((file) => file.endsWith(".sql"));
   const names = files.map((file) => file.replace(/\.sql$/, ""));
   assert.deepEqual(
     [...names].sort(),
-    Object.keys(TEMPLATE_QUERY_COLUMNS).sort(),
+    Object.keys(columns).sort(),
     "List the result columns of every template query in TEMPLATE_QUERY_COLUMNS",
   );
   const schemas = names.map((name, i) => {
     const describe = {
-      result: { dataArray: TEMPLATE_QUERY_COLUMNS[name] },
+      result: { dataArray: columns[name] },
     } as DatabricksStatementExecutionResponse;
     const sql = readFileSync(join(queriesDir, files[i]), "utf-8");
     return { name, type: convertToQueryType(describe, sql, name).type };
@@ -362,6 +411,126 @@ function writeQueryTypes(appDir: string): void {
     join(typesDir, "analytics.d.ts"),
     generateQueryTypeDeclarations(schemas),
   );
+}
+
+/** Exercise the packed SDK in the scaffold, not a source alias or a mocked Vite plugin. */
+async function checkDesignFixtures(appDir: string, { env, run }: InstalledApp) {
+  const example = join(
+    import.meta.dirname,
+    "../packages/appkit-ui/src/react/hooks/__tests__/design-analytics",
+  );
+  for (const dir of ["bindings", "pages"])
+    cpSync(join(example, dir), join(appDir, "client/src/design", dir), {
+      recursive: true,
+    });
+  mkdirSync(join(appDir, "server/design"), { recursive: true });
+  cpSync(
+    join(example, "fixtures.ts"),
+    join(appDir, "server/design/fixtures.ts"),
+  );
+  writeFileSync(
+    join(appDir, "server/server.ts"),
+    `
+    import { createApp, server, analytics } from "@databricks/appkit";
+    import { design } from "@databricks/appkit/beta";
+    await createApp({plugins:[server(),analytics(),design()]});
+  `,
+  );
+  writeFileSync(
+    join(appDir, "config/queries/deliveries.sql"),
+    "SELECT 'Tokyo' AS destination",
+  );
+  writeQueryTypes(appDir, {
+    ...TEMPLATE_QUERY_COLUMNS,
+    deliveries: [["destination", "STRING"]],
+  });
+  const fixture = "/design/__fixtures/sample/deliveries";
+  for (const mode of ["development", "production"]) {
+    const development = mode === "development";
+    if (!development) {
+      run("pnpm", ["run", "build:client"]);
+      run("pnpm", ["run", "build:server"]);
+      const files = globSync(["client/dist/**/*", "dist/**/*"], {
+        cwd: appDir,
+        withFileTypes: true,
+      }).filter((file) => file.isFile());
+      assert(existsSync(join(appDir, "client/dist/index.html")));
+      assert(existsSync(join(appDir, "dist/server.js")));
+      for (const file of files) {
+        const output = join(file.parentPath, file.name);
+        assert.doesNotMatch(
+          readFileSync(output, "utf8"),
+          /__fixtures|resolveFixture|Sample Lisbon|["']msw(?:\/|["'])/,
+          output,
+        );
+      }
+      console.log(
+        `Scanned ${files.length} emitted files: no fixture routes, handlers, data or MSW imports`,
+      );
+    }
+    const port = await freePort();
+    const child = spawn(
+      process.execPath,
+      development
+        ? ["--import", "tsx", "server/server.ts"]
+        : ["dist/server.js"],
+      {
+        cwd: appDir,
+        stdio: "inherit",
+        env: {
+          ...env,
+          APPKIT_DEV_OBO: "false",
+          NODE_ENV: mode,
+          DATABRICKS_APP_PORT: String(port),
+          DATABRICKS_WAREHOUSE_ID: development ? "" : "smoke",
+        },
+      },
+    );
+    try {
+      const origin = `http://127.0.0.1:${port}`;
+      const deadline = Date.now() + 30000;
+      while (
+        !(
+          await fetch(origin + "/health", {
+            signal: AbortSignal.timeout(1000),
+          }).catch(() => null)
+        )?.ok
+      ) {
+        assert(
+          child.exitCode === null &&
+            child.signalCode === null &&
+            Date.now() < deadline,
+          `${mode} server did not start`,
+        );
+        await delay(200);
+      }
+      const post = (url: string) =>
+        fetch(origin + url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ format: "JSON_ARRAY" }),
+          redirect: "error",
+          signal: AbortSignal.timeout(15000),
+        });
+      const response = await post(fixture);
+      console.log(`${mode} fixture POST: ${response.status}`);
+      assert.equal(response.status, development ? 200 : 404);
+      if (development) assert.match(await response.text(), /Sample Lisbon/);
+      else {
+        const live = await post("/api/analytics/query/deliveries");
+        assert.equal(live.status, 200);
+        assert.match(await live.text(), /"destination":"Tokyo"/);
+        console.log(
+          `production live analytics POST: ${live.status}, expected row`,
+        );
+      }
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) {
+        child.kill();
+        await new Promise((resolve) => child.once("exit", resolve));
+      }
+    }
+  }
 }
 
 // AI Search results have no ID and are replaced on every search, so they are keyed by rank.
@@ -378,7 +547,8 @@ export function checkAllPluginsTemplate(
   return withInstalledApp(
     appDir,
     pm,
-    async ({ env, run }) => {
+    async (app) => {
+      const { env, run } = app;
       writeQueryTypes(appDir);
       run(pm, ["run", "typecheck"]);
       ownGitRoot(appDir, env);
@@ -394,7 +564,8 @@ export function checkAllPluginsTemplate(
       // PR's SDK — the only CI place that exercises them this way.
       run(pm, ["run", "test"]);
       console.log(`${pm}: every plugin's code typechecks, lints, and tests`);
+      if (localSdk) await checkDesignFixtures(appDir, app);
     },
-    !localSdk,
+    localSdk,
   );
 }

@@ -2,6 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import express from "express";
+import { createServer } from "vite";
 import { afterEach, describe, expect, test } from "vitest";
 
 import { createTestApp, type TestApp } from "../../../testing";
@@ -39,6 +41,7 @@ describe("resolveDesignPage", () => {
     "src/design/index.tsx",
     "src/design/pages/orders.tsx",
     "src/design/pages/legacy.jsx",
+    "src/design/bindings/orders.tsx",
   ]);
 
   test("/design is the index page", () => {
@@ -64,6 +67,7 @@ describe("resolveDesignPage", () => {
     for (const p of [
       "/design/missing",
       "/design/a/b",
+      "/design/bindings/orders",
       "/design/../secret",
       "/design/orders.tsx",
     ]) {
@@ -428,6 +432,106 @@ describe("page entry", () => {
     expect(await load("index.tsx")).not.toContain("react-router");
   });
 });
+
+test.each([true, false])(
+  "explicit fixture POSTs only (parsed JSON: %s)",
+  async (parsed) => {
+    const app = tmp();
+    const cwd = process.cwd();
+    process.chdir(app);
+    const plugin = designVitePlugin();
+    process.chdir(cwd);
+    const vite = await createServer({
+      appType: "custom",
+      root: path.join(app, "client"),
+      configFile: false,
+      plugins: [plugin],
+      server: { middlewareMode: true, hmr: false, ws: false },
+      optimizeDeps: { noDiscovery: true },
+    });
+    const api = express();
+    if (parsed) api.use(express.json());
+    api.use(vite.middlewares);
+    api.use((_req, res) => res.sendStatus(418));
+    const server = api.listen(0, "127.0.0.1");
+    try {
+      await new Promise((resolve) => server.once("listening", resolve));
+      const address = server.address();
+      if (!address || typeof address === "string")
+        throw new Error("Missing port");
+      const base = `http://127.0.0.1:${address.port}`;
+      const url = `${base}/design/__fixtures/v1/orders`;
+      const post = (target = url, body: unknown = { format: "JSON_ARRAY" }) =>
+        fetch(target, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            cookie: "private",
+            referer: base + "/design/orders",
+          },
+          body: JSON.stringify(body),
+          redirect: "error",
+        });
+      expect((await post()).status).toBe(404);
+      fs.mkdirSync(path.join(app, "server/design"), { recursive: true });
+      fs.writeFileSync(
+        path.join(app, "server/design/fixtures.ts"),
+        `
+      let aborted = false;
+      let cancelled = false;
+      export async function resolveFixture(request) {
+        if (request.headers.has("cookie") || request.headers.has("referer")) throw new Error("forwarded credentials");
+        if ((await request.json()).format !== "JSON_ARRAY") throw new Error("wrong body");
+        const path = new URL(request.url).pathname;
+        if (path.endsWith("/redirect")) return Response.redirect("http://localhost/api/analytics/query/orders");
+        if (path.endsWith("/pending")) {
+          request.signal.addEventListener("abort", () => { aborted = true; });
+          return new Response(new ReadableStream({
+            start(controller) { controller.enqueue(new TextEncoder().encode(": waiting\\n\\n")); },
+            cancel() { cancelled = true; },
+          }), { headers: {"content-type":"text/event-stream"} });
+        }
+        if (path.endsWith("/closed") && aborted && cancelled) return new Response('data: {"type":"result","data":[]}\\n\\n', {headers:{"content-type":"text/event-stream"}});
+        if (path.endsWith("/broken")) throw new Error("failed");
+        if (path.endsWith("/wrong")) return new Response("not SSE");
+        if (path === "/design/__fixtures/v1/orders") return new Response('data: {"type":"result","data":[]}\\n\\n', {headers:{"content-type":"text/event-stream; charset=utf-8"}});
+      }
+    `,
+      );
+      const response = await post();
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toBe("text/event-stream");
+      expect(await response.text()).toBe(
+        'data: {"type":"result","data":[]}\n\n',
+      );
+      const pending = await post(url.replace("orders", "pending"));
+      const reader = pending.body?.getReader();
+      expect((await reader?.read())?.done).toBe(false);
+      await reader?.cancel();
+      await expect
+        .poll(async () => (await post(url.replace("orders", "closed"))).status)
+        .toBe(200);
+      expect((await fetch(url)).status).toBe(405);
+      expect((await post(url, { format: "ARROW_STREAM" })).status).toBe(400);
+      expect(
+        (await post(url, { format: "JSON_ARRAY", parameters: { id: 1 } }))
+          .status,
+      ).toBe(400);
+      expect((await post(url + "?revision=other")).status).toBe(400);
+      expect((await post(url.replace("v1/", "v2/"))).status).toBe(404);
+      expect((await post(url.replace("orders", "redirect"))).status).toBe(502);
+      expect((await post(url.replace("orders", "wrong"))).status).toBe(502);
+      expect((await post(url.replace("orders", "broken"))).status).toBe(500);
+      expect((await post(`${base}/api/analytics/query/orders`)).status).toBe(
+        418,
+      );
+    } finally {
+      server.close();
+      await vite.close();
+      fs.rmSync(app, { recursive: true, force: true });
+    }
+  },
+);
 
 describe("design plugin outside development", () => {
   let app: TestApp<never> | undefined;

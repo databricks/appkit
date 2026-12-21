@@ -5,6 +5,7 @@ import {
   GENERIC_LOAD_ERROR,
   handleAnalyticsSseError,
   handleAnalyticsSseMessage,
+  parseAnalyticsSseMessage,
   userFacingFetchError,
 } from "./analytics-sse";
 import {
@@ -34,6 +35,7 @@ interface AnalyticsRequestOptions {
   payload: string;
   /** Response format; selects the transport. */
   format: string;
+  fixture?: boolean;
 }
 
 /** Immutable per-key request state; mirrors the hook's public result shape. */
@@ -157,6 +159,48 @@ async function fetchArrowDirect(
   }
 }
 
+async function runFixture(
+  controls: Controls,
+  { url, payload }: AnalyticsRequestOptions,
+) {
+  const { signal, abort, patch } = controls;
+  // A terminal event closes the run. Neither a second event nor EOF can replace it.
+  function finish(result: Partial<AnalyticsRequestSnapshot>) {
+    if (signal.aborted) return;
+    abort();
+    patch({ ...result, loading: false, warehouseStatus: null });
+  }
+  await connectSSE({
+    url,
+    payload,
+    signal,
+    maxRetries: 0,
+    strictTransport: true,
+    async onMessage({ data }) {
+      if (signal.aborted) return;
+      try {
+        const message = parseAnalyticsSseMessage(data, "Design fixture failed");
+        if (message.kind === "warehouse-status") {
+          patch({ warehouseStatus: message.status });
+        } else if (
+          message.kind === "result" &&
+          Array.isArray(message.payload.data)
+        ) {
+          finish({ data: message.data });
+        } else if (message.kind === "error") {
+          finish({ error: message.message, errorCode: message.errorCode });
+        } else {
+          finish({ error: "Invalid design fixture event" });
+        }
+      } catch {
+        finish({ error: "Invalid design fixture event" });
+      }
+    },
+    onError: () => finish({ error: "Unable to load design fixture" }),
+  });
+  finish({ error: "Design fixture ended without a result" });
+}
+
 /**
  * Build the runner for a request: reset to loading, then run the
  * format-appropriate transport, reporting state through `controls.patch`.
@@ -166,6 +210,8 @@ function runAnalyticsRequest(
 ): RequestRunner<AnalyticsRequestSnapshot> {
   return (controls) => {
     controls.patch(LOADING_SNAPSHOT);
+    if (options.fixture && import.meta.env.DEV)
+      return runFixture(controls, options);
 
     // ARROW_STREAM: the server streams raw Arrow IPC bytes back on the query
     // response body (no SSE). Fetch and decode directly.

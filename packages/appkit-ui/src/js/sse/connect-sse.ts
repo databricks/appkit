@@ -71,12 +71,25 @@ export async function connectSSE<Payload = unknown>(
       method,
       body,
       signal: combinedSignal,
+      ...(options.strictTransport && { redirect: "error" }),
     });
 
     clearTimeout(timeoutId);
 
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}`);
+    }
+
+    if (
+      options.strictTransport &&
+      response.headers
+        .get("content-type")
+        ?.split(";")[0]
+        .trim()
+        .toLowerCase() !== "text/event-stream"
+    ) {
+      void response.body?.cancel();
+      throw new Error("Expected text/event-stream");
     }
 
     if (!response.body) {

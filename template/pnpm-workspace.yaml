@@ -15,4 +15,5 @@ allowBuilds:
   esbuild: true
   '@databricks/appkit': true
   '@databricks/appkit-ui': true
+  msw: false
   protobufjs: true

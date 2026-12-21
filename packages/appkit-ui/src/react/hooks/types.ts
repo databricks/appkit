@@ -51,6 +51,9 @@ export interface UseAnalyticsQueryOptions<
   /** Response format - "JSON_ARRAY" (default) returns typed arrays, "ARROW_STREAM" uses Arrow (inline or external links) */
   format?: F;
 
+  /** Development only. Select an immutable fixture revision for a parameterless JSON_ARRAY query. */
+  designScope?: { revision: string };
+
   /** Maximum size of serialized parameters in bytes */
   maxParametersSize?: number;
 

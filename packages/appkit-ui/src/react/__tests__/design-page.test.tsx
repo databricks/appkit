@@ -160,9 +160,13 @@ afterEach(() => {
  * serves it, with its imports and Vite's HMR client stubbed. Returns its HMR
  * event handlers.
  */
-function startHost(load: Load) {
+function startHost(
+  load: Load,
+  bindings: Record<string, () => Promise<unknown>> = {},
+) {
   const handlers: Record<string, (data: object) => void> = {};
   const modules: Record<string, unknown> = {
+    bindings,
     react,
     "react-dom/client": {
       createRoot: (el: HTMLElement) => {
@@ -180,6 +184,10 @@ function startHost(load: Load) {
         `const {${names}} = modules[${JSON.stringify(from)}];`,
     )
     .replace(/^import\.meta\.glob\(.*$/m, "")
+    .replace(
+      'import.meta.glob("/src/design/bindings/*.tsx")',
+      "modules.bindings",
+    )
     .replaceAll("import.meta.hot", "hot")
     .replace("import(/* @vite-ignore */", "load(");
   const hot = {
@@ -188,6 +196,63 @@ function startHost(load: Load) {
   new Function("modules", "hot", "load", code)(modules, hot, load);
   return handlers;
 }
+
+test("the final stream remount replaces the page, not its binding", async () => {
+  document.body.innerHTML = '<div id="root"></div>';
+  const mounted = vi.fn();
+  const other = vi.fn();
+  function Binding({
+    children,
+    source,
+  }: {
+    children: (props: { text: string }) => ReactNode;
+    source: { revision: string };
+  }) {
+    useEffect(() => {
+      mounted();
+    }, []);
+    return children({ text: source.revision });
+  }
+  let handlers: ReturnType<typeof startHost> = {};
+  await act(async () => {
+    handlers = startHost(
+      async () => ({
+        default: ({ text }: { text?: string }) => <h1>{text}</h1>,
+      }),
+      {
+        "/src/design/bindings/dash.tsx": async () => ({
+          source: { kind: "fixture", revision: "sample" },
+          default: Binding,
+        }),
+        "/src/design/bindings/other.tsx": other,
+      },
+    );
+  });
+  const first = screen.getByText("sample");
+  await act(async () => {
+    handlers["appkit:stream"]({ name: "dash", done: true });
+    handlers["vite:afterUpdate"]({});
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  });
+  expect(screen.getByText("sample")).not.toBe(first);
+  expect(mounted).toHaveBeenCalledOnce();
+  expect(other).not.toHaveBeenCalled();
+});
+
+test("a binding without a source fails before the view can start a live query", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  document.body.innerHTML = '<div id="root"></div>';
+  const binding = vi.fn(() => null);
+  await act(async () => {
+    startHost(async () => ({ default: () => null }), {
+      "/src/design/bindings/dash.tsx": async () => ({ default: binding }),
+    });
+  });
+  expect(shell().querySelector("[data-design-error]")?.textContent).toContain(
+    "Invalid design source",
+  );
+  expect(binding).not.toHaveBeenCalled();
+});
 
 /**
  * Every transition between the states a builder reads from the DOM (pending,

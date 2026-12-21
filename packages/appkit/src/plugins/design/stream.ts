@@ -334,6 +334,38 @@ export function importsMock(program: unknown): boolean {
   return walk(program);
 }
 
+/** Shared browser code. Only the selected binding loads, outside the keyed page. */
+export const BINDING_MODULE = `
+import { lazy, Suspense } from "react";
+const bindings = import.meta.glob("/src/design/bindings/*.tsx");
+function withBinding(name, render, report) {
+  const load = bindings["/src/design/bindings/" + name + ".tsx"];
+  if (!load) return (props) => render(props);
+  const Bound = lazy(async () => {
+    const { default: Binding, source } = await load();
+    const live = source?.kind === "live" && source.revision === undefined;
+    const fixture = source?.kind === "fixture" && typeof source.revision === "string" && source.revision;
+    if (!live && !fixture) {
+      throw new Error("Invalid design source for " + name);
+    }
+    const key = live ? "live" : "fixture:" + source.revision;
+    return { default: (props) => createElement(Binding, { source, key }, (pageProps) => render(props, pageProps)) };
+  });
+  return class DesignBinding extends Component {
+    state = { error: null };
+    static getDerivedStateFromError(error) { return { error: error?.message ?? String(error) }; }
+    componentDidCatch(error) { report?.(error); }
+    render() {
+      if (this.state.error !== null) {
+        return createElement("div", { "data-design-page": "" },
+          createElement("pre", { "data-design-error": "" }, "Design binding failed: " + this.state.error));
+      }
+      return createElement(Suspense, { fallback: null }, createElement(Bound, this.props));
+    }
+  };
+}
+`;
+
 /**
  * Browser entry of `/design/__stream/<name>`: renders each published version
  * through DesignPage.
@@ -347,6 +379,7 @@ import { createRoot } from "react-dom/client";
 import { DesignPage } from "@databricks/appkit-ui/react/beta";
 import.meta.glob("/src/index.css", { eager: true });
 
+${BINDING_MODULE}
 const NAME = ${JSON.stringify(name)};
 const rootEl = document.getElementById("root");
 
@@ -374,10 +407,13 @@ class Host extends Component {
     return createElement(
       DesignPage,
       { onError: this.onError, resetKey: this.state.reset },
-      createElement(this.props.page, { key: this.state.generation }),
+      createElement(this.props.page, { ...this.props.pageProps, key: this.state.generation }),
     );
   }
 }
+
+const Preview = withBinding(NAME, ({ page, load }, pageProps) =>
+  createElement(Host, { key: load, page, pageProps }));
 
 // Removes Vite's error overlay: a version that doesn't build stays unpublished.
 new MutationObserver(() => document.querySelector("vite-error-overlay")?.remove()).observe(document.body, { childList: true });
@@ -437,7 +473,7 @@ async function mount() {
   mounted = ok;
   root ??= createRoot(rootEl);
   // A new Host after a failed version: a fresh DesignPage, without the error.
-  root.render(createElement(Host, { key: ++loads, page }));
+  root.render(createElement(Preview, { load: ++loads, page }));
 }
 import.meta.hot?.on("appkit:stream", (data) => {
   if (data?.name !== NAME) return;
