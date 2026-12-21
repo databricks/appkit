@@ -28,6 +28,10 @@ You can customize the theme by overriding CSS variables. See the [CSS variables]
 If you change any variable, you must change it for **both light and dark mode** to ensure consistent appearance across color schemes.
 :::
 
+The library defaults use zero-specificity selectors, so your overrides win whatever selector you use (`:root`, `.dark`, or `:root` inside `@media (prefers-color-scheme: dark)`). Dark mode, for both the variables and `dark:` utilities, applies under a `.dark` ancestor, or when the OS prefers dark and the root element doesn't have `.light`.
+
+`--radius` drives every `rounded-xs` … `rounded-4xl` step and can be set on any element, not just `:root`: `--radius: 0` gives square components inside that element.
+
 ## Color system
 
 AppKit UI uses the OKLCH color space for better perceptual uniformity. The format is:
