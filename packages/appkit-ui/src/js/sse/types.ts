@@ -22,7 +22,7 @@ export interface ConnectSSEOptions<Payload = unknown> {
   retryDelay?: number;
   /** Maximum number of retry attempts */
   maxRetries?: number;
-  /** Reject redirects and non-event-stream responses before reading any bytes. */
+  /** Reject redirects and non-SSE responses before reading the body. */
   strictTransport?: boolean;
   /** Request timeout in ms */
   timeout?: number;

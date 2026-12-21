@@ -334,7 +334,7 @@ export function importsMock(program: unknown): boolean {
   return walk(program);
 }
 
-/** Shared browser code. Only the selected binding loads, outside the keyed page. */
+/** Keep the binding mounted across draft remounts. */
 export const BINDING_MODULE = `
 import { lazy, Suspense } from "react";
 const bindings = import.meta.glob("/src/design/bindings/*.tsx");
@@ -348,8 +348,7 @@ function withBinding(name, render, report) {
     if (!live && !fixture) {
       throw new Error("Invalid design source for " + name);
     }
-    const key = live ? "live" : "fixture:" + source.revision;
-    return { default: (props) => createElement(Binding, { source, key }, (pageProps) => render(props, pageProps)) };
+    return { default: (props) => createElement(Binding, { source }, (pageProps) => render(props, pageProps)) };
   });
   return class DesignBinding extends Component {
     state = { error: null };

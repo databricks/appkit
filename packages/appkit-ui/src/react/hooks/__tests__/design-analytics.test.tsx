@@ -99,7 +99,6 @@ test("two revisions and a live control share only within their own source", asyn
       <Preview revision="sample" />
     </>,
   );
-  await screen.findByText("Live Tokyo");
   await waitFor(() =>
     expect(screen.getAllByRole("main").map((el) => el.textContent)).toEqual([
       "Sample Lisbon",

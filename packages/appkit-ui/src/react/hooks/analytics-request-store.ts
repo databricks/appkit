@@ -164,7 +164,7 @@ async function runFixture(
   { url, payload }: AnalyticsRequestOptions,
 ) {
   const { signal, abort, patch } = controls;
-  // A terminal event closes the run. Neither a second event nor EOF can replace it.
+  // The first terminal event wins, even within a single SSE chunk.
   function finish(result: Partial<AnalyticsRequestSnapshot>) {
     if (signal.aborted) return;
     abort();

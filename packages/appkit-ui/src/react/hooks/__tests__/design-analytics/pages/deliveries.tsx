@@ -7,14 +7,8 @@ export default function Deliveries({
 }: {
   query: UseAnalyticsQueryResult<Delivery[]>;
 }) {
-  return (
-    <main>
-      {query.error ??
-        (query.data === null
-          ? "Loading"
-          : query.data.length === 0
-            ? "No deliveries"
-            : query.data.map((row) => row.destination).join(", "))}
-    </main>
-  );
+  if (query.error !== null) return <main>{query.error}</main>;
+  if (query.data === null) return <main>Loading</main>;
+  if (!query.data.length) return <main>No deliveries</main>;
+  return <main>{query.data.map((row) => row.destination).join(", ")}</main>;
 }

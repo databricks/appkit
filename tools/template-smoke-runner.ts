@@ -413,7 +413,6 @@ function writeQueryTypes(
   );
 }
 
-/** Exercise the packed SDK in the scaffold, not a source alias or a mocked Vite plugin. */
 async function checkDesignFixtures(appDir: string, { env, run }: InstalledApp) {
   const example = join(
     import.meta.dirname,
