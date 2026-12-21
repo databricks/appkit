@@ -81,11 +81,13 @@ function originOf(url: unknown): string | undefined {
   }
 }
 
-/** A workspace id as the CLI or an API gives it (a string or a number); undefined if absent. */
+/**
+ * A workspace id as the CLI or an API gives it (a string or a number); undefined if absent or not
+ * an id, so nothing else from a response reaches a printed line or URL.
+ */
 function idString(v: unknown): string | undefined {
-  return typeof v === "number" || (typeof v === "string" && v)
-    ? String(v)
-    : undefined;
+  const id = typeof v === "number" || typeof v === "string" ? String(v) : "";
+  return /^[\w-]+$/.test(id) ? id : undefined;
 }
 
 /**
@@ -96,6 +98,7 @@ function idString(v: unknown): string | undefined {
 export async function workspaceAuth(profile?: string): Promise<{
   host: string;
   profile?: string;
+  profileWorkspaceId?: string;
   usePat?: boolean;
   configFile?: string;
   workspaceId?: string;
@@ -146,6 +149,7 @@ export async function workspaceAuth(profile?: string): Promise<{
   return {
     host: host.replace(/\/+$/, ""),
     profile: match ? reported : undefined,
+    profileWorkspaceId: idString(match?.workspace_id),
     usePat: match ? authType === "pat" : undefined,
     // The file the profile was found in, absolute, so another client reads the same one.
     configFile: file

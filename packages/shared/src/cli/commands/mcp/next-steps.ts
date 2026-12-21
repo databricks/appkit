@@ -110,6 +110,7 @@ export function printNextSteps({
   fqn,
   host,
   profile,
+  profileWorkspaceId,
   usePat,
   configFile,
   workspaceId,
@@ -117,7 +118,10 @@ export function printNextSteps({
 }: {
   fqn: string;
   host: string;
+  /** A profile checked to reach this workspace, which the clients sign in with. */
   profile?: string;
+  /** The workspace id the profile itself names, if any. */
+  profileWorkspaceId?: string;
   /** The profile authenticates with a personal access token. */
   usePat?: boolean;
   /** The Databricks config file the profile was checked in, when not the default one. */
@@ -136,15 +140,26 @@ export function printNextSteps({
 
   // Fail closed: drop ug's selector (`?o=`, --workspace-id) only for a host proven to serve just
   // the registered workspace, which rejects the selector headers and which ug keys without `?o=`.
-  // Without it, ug falls back to any workspace it has saved for the host, so the client setup is
-  // printed only when it can't reach another workspace, and only where credentials stay encrypted.
+  // Without a selector or a profile, ug falls back to the workspace and profile it has saved, so
+  // the client setup is printed only when it reaches this workspace as a profile checked for it,
+  // and only where credentials stay encrypted.
   const selector = hostType === "single" ? undefined : workspaceId;
+  const login = shellLine([
+    "databricks",
+    "auth",
+    "login",
+    "--host",
+    host,
+    ...(selector ? ["--workspace-id", selector] : []),
+  ]);
   const withheld = !safeForCredentials(host)
     ? `${host} isn't served over https, so it would get your credentials unencrypted.`
     : !selector && hostType !== "single"
       ? `the workspace id could not be read and ${host} may serve several workspaces, so the setup could reach another one. Set DATABRICKS_WORKSPACE_ID, or workspace_id in your profile, and run the command again.`
-      : undefined;
-  if (withheld) {
+      : !profile
+        ? `no Databricks CLI profile for this workspace was found, and both clients sign in with one. Create it with \`${login ?? "databricks auth login"}\`${configFile ? ` with DATABRICKS_CONFIG_FILE set to ${configFile}` : ""}, then run this command again with --profile <its name>.`
+        : undefined;
+  if (withheld || !profile) {
     console.log(
       `  3-4. The Claude Code and Claude Desktop setup is not printed: ${withheld}`,
     );
@@ -177,8 +192,9 @@ export function printNextSteps({
           host,
           // The flag ug itself writes into the client configs it generates.
           ...(selector ? ["--workspace-id", selector] : []),
-          ...(profile ? ["--profile", profile] : []),
-          ...(profile && usePat ? ["--use-pat"] : []),
+          "--profile",
+          profile,
+          ...(usePat ? ["--use-pat"] : []),
         ],
         // Desktop gets none of this run's environment: name the config file the profile was checked in.
         env: {
@@ -206,19 +222,38 @@ export function printNextSteps({
     console.log(`  --workspace-id ${selector} from them.\n`);
   }
   console.log("  3. Claude Code:");
+  // `ug mcp add --profile` saves that profile for the workspace (and signs in with OAuth); with
+  // --workspace alone it would keep whichever profile ug has saved there. It reads the profile
+  // from the config file of the shell it runs in, and keys the workspace by the profile's id.
+  const notForClaudeCode = usePat
+    ? `\`ug mcp add\` signs in with OAuth, and profile ${profile} uses a personal access token.`
+    : configFile
+      ? `\`ug mcp add\` reads the config file of the shell it runs in, and profile ${profile} is in ${configFile}.`
+      : hostType !== "single" && profileWorkspaceId !== workspaceId
+        ? `profile ${profile} names no workspace id, so ug couldn't select workspace ${workspaceId} with it. Add workspace_id = ${workspaceId} to the profile and run this command again.`
+        : undefined;
   const add = shellLine([
     "ug",
     "mcp",
     "add",
     "--agents",
     "claude",
-    "--workspace",
-    ugWorkspace,
+    "--profile",
+    profile,
     "--names",
     fqn,
   ]);
-  const configure = shellLine(["ug", "configure", "--workspace", ugWorkspace]);
-  if (add && configure) {
+  const configure = shellLine([
+    "ug",
+    "configure",
+    "--workspace",
+    ugWorkspace,
+    "--profile",
+    profile,
+  ]);
+  if (notForClaudeCode) {
+    console.log(`     Not printed: ${notForClaudeCode}\n`);
+  } else if (add && configure) {
     console.log(`     ${add}`);
     // ug mcp add refuses a workspace other than the one ug is set up for.
     console.log(
@@ -227,10 +262,10 @@ export function printNextSteps({
     console.log(`     ${configure}\n`);
   } else {
     console.log(
-      "     Not printed: the workspace URL or service name holds characters no quoting keeps literal in every shell. Run",
+      "     Not printed: the profile or service name holds characters no quoting keeps literal in every shell. Run",
     );
     console.log(
-      "     `ug mcp add --agents claude --workspace <workspace URL> --names <service name>` with both quoted for your shell.\n",
+      "     `ug mcp add --agents claude --profile <profile> --names <service name>` with both quoted for your shell.\n",
     );
   }
   console.log(
@@ -242,19 +277,4 @@ export function printNextSteps({
       .map((line) => `     ${line}`)
       .join("\n"),
   );
-  if (!profile) {
-    // Desktop doesn't get this run's environment credentials, so it needs a profile to sign in with.
-    const login = shellLine([
-      "databricks",
-      "auth",
-      "login",
-      "--host",
-      host,
-      ...(selector ? ["--workspace-id", selector] : []),
-    ]);
-    console.log(
-      `     Found no Databricks CLI profile for this workspace. Create one with \`${login ?? "databricks auth login"}\``,
-    );
-    console.log('     and add "--profile", "<its name>" to "args".');
-  }
 }

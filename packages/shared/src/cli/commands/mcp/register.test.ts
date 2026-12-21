@@ -69,6 +69,15 @@ describe("appkit mcp", () => {
     )?.[0];
     return JSON.parse(json).mcpServers[fqn];
   };
+  // Without a profile checked for this workspace, both clients would sign in as whatever ug has saved.
+  const expectNoProfile = () => {
+    const out = log.mock.calls.flat().join("\n");
+    expect(out).not.toContain("mcpServers");
+    expect(out).not.toContain("ug mcp add");
+    expect(out).toContain(
+      "  3-4. The Claude Code and Claude Desktop setup is not printed: no Databricks CLI profile for this workspace was found",
+    );
+  };
   beforeEach(() => {
     binDir = fs.mkdtempSync(
       path.join(process.env.TMPDIR ?? os.tmpdir(), "mcp-bin-"),
@@ -143,16 +152,17 @@ describe("appkit mcp", () => {
       `     https://ws.example.com/ai-gateway/mcp-services/${FQN}\n`,
     );
     expect(log).toHaveBeenCalledWith("  3. Claude Code:");
-    // A single-workspace host: the bare host, the workspace key ug already has for it.
+    // A single-workspace host: the bare host, the workspace key ug already has for it. The profile
+    // that registered the service is the one ug saves for it, not one ug had saved before.
     expect(hostConfig).toHaveBeenCalledWith(
       "https://ws.example.com/.well-known/databricks-config",
       expect.objectContaining({ redirect: "error" }),
     );
     expect(log).toHaveBeenCalledWith(
-      `     ug mcp add --agents claude --workspace https://ws.example.com --names ${FQN}`,
+      `     ug mcp add --agents claude --profile DEFAULT --names ${FQN}`,
     );
     expect(log).toHaveBeenCalledWith(
-      "     ug configure --workspace https://ws.example.com\n",
+      "     ug configure --workspace https://ws.example.com --profile DEFAULT\n",
     );
     expect(log).toHaveBeenCalledWith(
       '  4. Claude Desktop: add to "mcpServers" in claude_desktop_config.json:',
@@ -201,7 +211,7 @@ describe("appkit mcp", () => {
     expect(desktopEntry().env.PATH.split(path.delimiter)[0]).toBe(binDir);
   });
 
-  it("omits --profile from Desktop args when neither the flag nor resolved auth has one", async () => {
+  it("prints no client setup without a profile for this workspace, and how to create one", async () => {
     const base = respond;
     respond = (args) =>
       args[1] === "describe"
@@ -210,15 +220,9 @@ describe("appkit mcp", () => {
           )
         : base(args);
     await run("register", FQN, "--app", "my-app");
-    expect(desktopEntry().args).toEqual([
-      "mcp-proxy",
-      "--url",
-      `https://ws.example.com/ai-gateway/mcp-services/${FQN}`,
-      "--host",
-      "https://ws.example.com",
-    ]);
+    expectNoProfile();
     expect(log).toHaveBeenCalledWith(
-      "     Found no Databricks CLI profile for this workspace. Create one with `databricks auth login --host https://ws.example.com`",
+      "  3-4. The Claude Code and Claude Desktop setup is not printed: no Databricks CLI profile for this workspace was found, and both clients sign in with one. Create it with `databricks auth login --host https://ws.example.com`, then run this command again with --profile <its name>.",
     );
 
     // On a host that may serve several workspaces, the profile to create names this one.
@@ -227,8 +231,16 @@ describe("appkit mcp", () => {
     );
     log.mockClear();
     await run("register", FQN, "--app", "my-app");
-    expect(log).toHaveBeenCalledWith(
-      "     Found no Databricks CLI profile for this workspace. Create one with `databricks auth login --host https://ws.example.com --workspace-id 123`",
+    expect(log.mock.calls.flat().join("\n")).toContain(
+      "Create it with `databricks auth login --host https://ws.example.com --workspace-id 123`, then",
+    );
+
+    // With a custom config file, the profile must be created there, where the clients will look.
+    vi.stubEnv("DATABRICKS_CONFIG_FILE", "~/alt.databrickscfg");
+    log.mockClear();
+    await run("register", FQN, "--app", "my-app");
+    expect(log.mock.calls.flat().join("\n")).toContain(
+      `--workspace-id 123\` with DATABRICKS_CONFIG_FILE set to ${path.join(os.homedir(), "alt.databrickscfg")}, then run this command again`,
     );
   });
 
@@ -253,10 +265,7 @@ describe("appkit mcp", () => {
     const base = respond;
     respond = (args) => (args[1] === "describe" ? ok(envOnly) : base(args));
     await run("register", FQN, "--app", "my-app");
-    expect(desktopEntry().args).not.toContain("--profile");
-    expect(log).toHaveBeenCalledWith(
-      '     and add "--profile", "<its name>" to "args".',
-    );
+    expectNoProfile();
 
     // DATABRICKS_CONFIG_PROFILE=dev with the host from DATABRICKS_HOST: a real profile, so it's kept.
     const envProfile = JSON.stringify({
@@ -297,7 +306,7 @@ describe("appkit mcp", () => {
           : base(args);
     log.mockClear();
     await run("register", FQN, "--app", "my-app");
-    expect(desktopEntry().args).not.toContain("--profile");
+    expectNoProfile();
 
     // A listed profile of the same name that points elsewhere would give Desktop another
     // workspace's credentials: environment variables overrode its host, or it names another id.
@@ -313,7 +322,7 @@ describe("appkit mcp", () => {
             : base(args);
       log.mockClear();
       await run("register", FQN, "--app", "my-app");
-      expect(desktopEntry().args).not.toContain("--profile");
+      expectNoProfile();
     }
     // The same hostname over http is another origin.
     respond = (args) =>
@@ -324,7 +333,7 @@ describe("appkit mcp", () => {
           : base(args);
     log.mockClear();
     await run("register", FQN, "--app", "my-app");
-    expect(desktopEntry().args).not.toContain("--profile");
+    expectNoProfile();
 
     // The same host written without its scheme or with a trailing slash is still this host.
     respond = (args) =>
@@ -362,7 +371,8 @@ describe("appkit mcp", () => {
               : base(args);
       log.mockClear();
       await run("register", FQN, "--app", "my-app");
-      expect(desktopEntry().args.includes("--profile")).toBe(kept);
+      if (kept) expect(desktopEntry().args).toContain("--profile");
+      else expectNoProfile();
     }
 
     // An explicit --profile that holds this host is kept, and no hint is printed.
@@ -383,7 +393,7 @@ describe("appkit mcp", () => {
         : base(args);
     log.mockClear();
     await run("register", FQN, "--app", "my-app", "--profile", "dev");
-    expect(desktopEntry().args).not.toContain("--profile");
+    expectNoProfile();
     expect(log.mock.calls.flat().join("\n")).toContain(
       "no Databricks CLI profile",
     );
@@ -459,9 +469,11 @@ describe("appkit mcp", () => {
         ? '"https://ws.example.com?o=123"'
         : "https://ws.example.com";
       expect(log).toHaveBeenCalledWith(
-        `     ug mcp add --agents claude --workspace ${ws} --names ${FQN}`,
+        `     ug mcp add --agents claude --profile DEFAULT --names ${FQN}`,
       );
-      expect(log).toHaveBeenCalledWith(`     ug configure --workspace ${ws}\n`);
+      expect(log).toHaveBeenCalledWith(
+        `     ug configure --workspace ${ws} --profile DEFAULT\n`,
+      );
       expect(desktopEntry().args).toEqual([
         "mcp-proxy",
         "--url",
@@ -531,18 +543,22 @@ describe("appkit mcp", () => {
     async (fallback) => {
       const base = respond;
       respond = (args) =>
-        args[1] === "describe"
-          ? ok('{"details":{"host":"https://ws.example.com"}}')
-          : args[2] === "/api/2.1/unity-catalog/current-metastore-assignment"
-            ? fallback
-            : base(args);
+        args[1] === "profiles"
+          ? ok(listed({ name: "DEFAULT", host: "https://ws.example.com" }))
+          : args[1] === "describe"
+            ? ok(
+                '{"details":{"host":"https://ws.example.com","configuration":{"profile":{"value":"DEFAULT"}}}}',
+              )
+            : args[2] === "/api/2.1/unity-catalog/current-metastore-assignment"
+              ? fallback
+              : base(args);
       await run("register", FQN, "--app", "my-app");
       expect(log).toHaveBeenCalledWith(
         `     https://ws.example.com/mcp-service-login?name=${FQN}\n`,
       );
       expect(log.mock.calls.flat().join("\n")).not.toContain("&o=");
       expect(log).toHaveBeenCalledWith(
-        `     ug mcp add --agents claude --workspace https://ws.example.com --names ${FQN}`,
+        `     ug mcp add --agents claude --profile DEFAULT --names ${FQN}`,
       );
       expect(desktopEntry().args).not.toContain("--workspace-id");
       // A single-workspace host (the default fake) needs no selector, so nothing is said.
@@ -575,16 +591,21 @@ describe("appkit mcp", () => {
   it("prints no client setup for a host without TLS, except this machine", async () => {
     const base = respond;
     const at = (host: string) => (args: string[]) =>
-      args[1] === "describe"
-        ? ok(
-            JSON.stringify({
-              details: {
-                host,
-                configuration: { workspace_id: { value: "123" } },
-              },
-            }),
-          )
-        : base(args);
+      args[1] === "profiles"
+        ? ok(listed({ name: "DEFAULT", host, workspace_id: "123" }))
+        : args[1] === "describe"
+          ? ok(
+              JSON.stringify({
+                details: {
+                  host,
+                  configuration: {
+                    profile: { value: "DEFAULT" },
+                    workspace_id: { value: "123" },
+                  },
+                },
+              }),
+            )
+          : base(args);
     respond = at("http://ws.example.com");
     await run("register", FQN, "--app", "my-app");
     // Unauthenticated over plain HTTP, so its host config isn't trusted either.
@@ -607,7 +628,7 @@ describe("appkit mcp", () => {
     respond = (args) =>
       args[1] === "describe"
         ? ok(
-            '{"details":{"host":"HTTPS://ws.example.com","configuration":{"workspace_id":{"value":"123"}}}}',
+            '{"details":{"host":"HTTPS://ws.example.com","configuration":{"profile":{"value":"DEFAULT"},"workspace_id":{"value":"123"}}}}',
           )
         : base(args);
     await run("register", FQN, "--app", "my-app");
@@ -653,6 +674,10 @@ describe("appkit mcp", () => {
         "DEFAULT",
         "--use-pat",
       ]);
+      // `ug mcp add --profile` resets the profile to OAuth, so Claude Code isn't set up with it.
+      expect(log).toHaveBeenCalledWith(
+        "     Not printed: `ug mcp add` signs in with OAuth, and profile DEFAULT uses a personal access token.\n",
+      );
     }
     // An OAuth profile gets no --use-pat (the default fake).
     respond = base;
@@ -667,6 +692,13 @@ describe("appkit mcp", () => {
     expect(desktopEntry().env.DATABRICKS_CONFIG_FILE).toBe(
       path.join(os.homedir(), "alt.databrickscfg"),
     );
+    // The shell that runs `ug mcp add` may read another config file, so it isn't printed.
+    expect(log.mock.calls.flat().join("\n")).not.toContain(
+      "ug mcp add --agents",
+    );
+    expect(log).toHaveBeenCalledWith(
+      `     Not printed: \`ug mcp add\` reads the config file of the shell it runs in, and profile DEFAULT is in ${path.join(os.homedir(), "alt.databrickscfg")}.\n`,
+    );
     vi.stubEnv("DATABRICKS_CONFIG_FILE", "alt.databrickscfg");
     log.mockClear();
     await run("register", FQN, "--app", "my-app");
@@ -675,12 +707,57 @@ describe("appkit mcp", () => {
     );
   });
 
+  it("leaves out Claude Code for a profile naming no workspace on a host not proven single-workspace", async () => {
+    const base = respond;
+    respond = (args) =>
+      args[1] === "profiles"
+        ? ok(listed({ name: "DEFAULT", host: "https://ws.example.com" }))
+        : base(args);
+    hostConfig.mockImplementation(async () =>
+      Response.json({ host_type: "unified" }),
+    );
+    await run("register", FQN, "--app", "my-app");
+    // ug keys the workspace by the profile's own id, so without one it couldn't select this workspace.
+    expect(log).toHaveBeenCalledWith(
+      "     Not printed: profile DEFAULT names no workspace id, so ug couldn't select workspace 123 with it. Add workspace_id = 123 to the profile and run this command again.\n",
+    );
+    // Claude Desktop pins the workspace itself, so it is still printed.
+    expect(desktopEntry().args).toContain("--workspace-id");
+  });
+
+  it("accepts only a workspace id made of id characters, so no control sequence reaches the terminal", async () => {
+    const base = respond;
+    respond = (args) =>
+      args[1] === "describe"
+        ? ok(
+            JSON.stringify({
+              details: {
+                host: "https://ws.example.com",
+                configuration: {
+                  profile: { value: "DEFAULT" },
+                  workspace_id: { value: "123\u001b]0;MARKER\u0007" },
+                },
+              },
+            }),
+          )
+        : args[2] === "/api/2.1/unity-catalog/current-metastore-assignment"
+          ? ok(JSON.stringify({ workspace_id: "456\u001b[2J" }))
+          : base(args);
+    hostConfig.mockImplementation(async () => {
+      throw new TypeError("fetch failed");
+    });
+    await run("register", FQN, "--app", "my-app");
+    const out = log.mock.calls.flat().join("\n");
+    expect(out).not.toContain("\u001b");
+    expect(out).toContain("the workspace id could not be read");
+  });
+
   it("quotes shell commands so POSIX shells, cmd.exe and PowerShell all read them alike", async () => {
     // The text may be pasted on another platform than the one that printed it, so no platform check:
     // inside double quotes, `&` (a command separator in cmd.exe and POSIX shells) is literal everywhere.
     await run("register", "a.b.c&calc", "--app", "my-app");
     expect(log).toHaveBeenCalledWith(
-      '     ug mcp add --agents claude --workspace https://ws.example.com --names "a.b.c&calc"',
+      '     ug mcp add --agents claude --profile DEFAULT --names "a.b.c&calc"',
     );
 
     // `%` (cmd.exe), `$` (PowerShell and POSIX shells) and `!` stay active even in double quotes, so
@@ -690,10 +767,10 @@ describe("appkit mcp", () => {
       await run("register", name, "--app", "my-app");
       const out = log.mock.calls.flat().join("\n");
       expect(out).not.toContain(
-        "ug mcp add --agents claude --workspace https://ws.example.com --names",
+        "ug mcp add --agents claude --profile DEFAULT --names",
       );
       expect(out).toContain(
-        "Not printed: the workspace URL or service name holds characters",
+        "Not printed: the profile or service name holds characters",
       );
       expect(desktopEntry(name).command).toBe(path.join(binDir, "ug"));
     }
@@ -1207,7 +1284,7 @@ describe("appkit mcp", () => {
       "     https://ws.example.com/mcp-service-login?name=a.b.c%23x&o=123\n",
     );
     expect(log).toHaveBeenCalledWith(
-      '     ug mcp add --agents claude --workspace https://ws.example.com --names "a.b.c#x"',
+      '     ug mcp add --agents claude --profile DEFAULT --names "a.b.c#x"',
     );
     expect(desktopEntry("a.b.c#x").args[2]).toBe(
       "https://ws.example.com/ai-gateway/mcp-services/a.b.c%23x",
@@ -1217,7 +1294,7 @@ describe("appkit mcp", () => {
   it("keeps apostrophes literal in the Claude Code command", async () => {
     await run("register", "a.b.c'x", "--app", "my-app");
     expect(log).toHaveBeenCalledWith(
-      `     ug mcp add --agents claude --workspace https://ws.example.com --names "a.b.c'x"`,
+      `     ug mcp add --agents claude --profile DEFAULT --names "a.b.c'x"`,
     );
   });
 
