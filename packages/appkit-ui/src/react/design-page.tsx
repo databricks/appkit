@@ -211,14 +211,14 @@ const defaultErrorFallback = (error: Error) => (
   </pre>
 );
 
-// The binding owns the themed shell. Only the inner draft can mark it rendered.
+// Only the draft can mark the binding's shell as rendered.
 const BindingShell = createContext<Pick<
   LastGoodFrameProps,
   "shell" | "shown"
 > | null>(null);
 
 export interface DesignPageProps {
-  /** @internal Wrap a stable binding around a draft with its own error boundary. */
+  /** @internal Give the binding its own error boundary. */
   bindingShell?: boolean;
   children: ReactNode;
   /** Called with each render error the page hits. */

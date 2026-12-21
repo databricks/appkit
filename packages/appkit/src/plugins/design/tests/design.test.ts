@@ -473,9 +473,10 @@ test.each([true, false])(
           redirect: "error",
         });
       expect((await post()).status).toBe(404);
-      fs.mkdirSync(path.join(app, "server/design"), { recursive: true });
+      const file = path.join(app, "server/design/fixtures.ts");
+      fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(
-        path.join(app, "server/design/fixtures.ts"),
+        file,
         `
       let aborted = false;
       let cancelled = false;
@@ -525,7 +526,6 @@ test.each([true, false])(
       expect((await post(`${base}/api/analytics/query/orders`)).status).toBe(
         418,
       );
-      const file = path.join(app, "server/design/fixtures.ts");
       fs.writeFileSync(
         file,
         `

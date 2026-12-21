@@ -334,14 +334,17 @@ function Pending() {
 // Ready only after a successful render (DesignPage keeps the last good frame).
 function withReady(mod, name) {
   const placeholder = mod.designPlaceholder === true;
+  function reportError(error) {
+    current = { name, ok: false };
+    postStatus(name, false, error?.message ?? String(error));
+  }
   class DesignReady extends Component {
     state = { reset: 0 };
     // Set by DesignPage (it commits before this component's own lifecycle).
     failed = false;
     onError = (error) => {
       this.failed = true;
-      current = { name, ok: false };
-      postStatus(name, false, error?.message ?? String(error));
+      reportError(error);
     };
     componentDidMount() {
       boundaries.add(this);
@@ -370,11 +373,7 @@ function withReady(mod, name) {
       );
     }
   }
-  return withBinding(name, (_, pageProps) => createElement(DesignReady, { pageProps }),
-    (error) => {
-      current = { name, ok: false };
-      postStatus(name, false, error?.message ?? String(error));
-    });
+  return withBinding(name, (_, pageProps) => createElement(DesignReady, { pageProps }), reportError);
 }
 
 // After a hot edit: drop earlier errors, settle and report again.

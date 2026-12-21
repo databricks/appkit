@@ -242,12 +242,10 @@ test("the final stream remount replaces the page, not its binding", async () => 
 test("a binding failure keeps the whole preview and retries after a hot edit", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   document.body.innerHTML = '<div id="root"></div>';
-  let broken = false;
-  let update = () => {};
+  const binding = draftStore("ready");
   function Binding({ children }: { children: () => ReactNode }) {
-    const [, refresh] = useState(0);
-    update = () => refresh((value) => value + 1);
-    if (broken) throw new Error("Temporary binding failure");
+    const state = useSyncExternalStore(binding.subscribe, binding.get);
+    if (state === "broken") throw new Error("Temporary binding failure");
     return (
       <>
         <header>Deliveries</header>
@@ -266,13 +264,12 @@ test("a binding failure keeps the whole preview and retries after a hot edit", a
     });
   });
   expect(screen.getByText("Lisbon")).toBeTruthy();
-  broken = true;
-  act(() => update());
+  act(() => binding.set("broken"));
   const previous = shell().querySelector("[data-design-last-good]");
   expect(previous?.textContent).toContain("Lisbon");
   expect(previous?.textContent).toContain("Deliveries");
   expect(shell().hasAttribute("data-design-rendered")).toBe(false);
-  broken = false;
+  binding.set("ready");
   row = "Paris";
   handlers["vite:afterUpdate"]({});
   await screen.findByText("Paris");

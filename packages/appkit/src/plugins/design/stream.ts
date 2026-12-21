@@ -367,7 +367,7 @@ function withBinding(name, render, report) {
     componentWillUnmount() { boundaries.delete(this); }
     retry() {
       this.failed = false;
-      // React.lazy caches rejected imports, so a failed binding needs a fresh loader too.
+      // React.lazy caches rejected imports.
       this.setState({ Bound: lazy(loadBinding) });
     }
     render() {
