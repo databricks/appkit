@@ -77,8 +77,8 @@ const mergeBase = (cwd: string, a: string, b: string) =>
 const containsIn = (cwd: string) => (a: string, b: string) =>
   gitOk(cwd, ["merge-base", "--is-ancestor", b, a]);
 
-/** Uncommitted changes a handoff would leave behind or overwrite; the handoff files and never-uploaded files don't count. */
-function assertClean(root: string) {
+/** Uncommitted changes a handoff would leave behind or overwrite; only the handoff files and untracked never-uploaded files don't count. */
+export function assertClean(root: string) {
   const entries = git(root, [
     "status",
     "--porcelain=v1",
@@ -89,10 +89,11 @@ function assertClean(root: string) {
   for (let i = 0; i < entries.length; i++) {
     const e = entries[i];
     if (!e) continue;
-    if (e[0] === "R" || e[0] === "C") i++; // the next entry is the rename's source
     const p = e.slice(3);
-    if (p !== NOTE_FILE && p !== STATE_FILE && !isNeverUploaded(p))
-      dirty.push(p);
+    // A rename's source follows as the next entry; either side makes the tree dirty.
+    if (e[0] === "R" || e[0] === "C") dirty.push(p, entries[++i]);
+    else if (p === NOTE_FILE || p === STATE_FILE) continue;
+    else if (!(e.startsWith("??") && isNeverUploaded(p))) dirty.push(p);
   }
   if (dirty.length) {
     throw new Error(
@@ -108,7 +109,8 @@ function assertClean(root: string) {
 
 /** Keeps the handoff state out of Git without touching the project's `.gitignore`. */
 function excludeState(root: string) {
-  const file = path.join(
+  // Relative to root, or absolute in a worktree or with a separate Git dir.
+  const file = path.resolve(
     root,
     git(root, ["rev-parse", "--git-path", "info/exclude"]),
   );
@@ -146,15 +148,20 @@ function ensureRepo(root: string) {
   console.log(`Created a Git repo with one commit of ${files.length} files.`);
 }
 
-/** The history is uploaded too, so a tracked `.env`, `node_modules` or build output must not be in it. */
-function assertUploadable(root: string) {
-  const blocked = git(root, ["ls-tree", "-r", "-z", "--name-only", "HEAD"])
-    .split("\0")
-    .filter((f) => f && isNeverUploaded(f));
-  // shortcut: checks HEAD only, not older commits; scan the history if a secret slips through that way.
+/** The whole history of HEAD is uploaded, so no commit in it may hold a `.env`, `node_modules` or build output. */
+export function assertUploadable(root: string) {
+  const touched = git(root, [
+    "log",
+    "-z",
+    "--format=",
+    "--name-only",
+    "--no-renames",
+    "HEAD",
+  ]).split("\0");
+  const blocked = [...new Set(touched)].filter((f) => f && isNeverUploaded(f));
   if (blocked.length) {
     throw new Error(
-      `These files are committed and would be uploaded with the Git history; remove them from Git (git rm --cached) and commit:\n${blocked
+      `These files are in the Git history and would be uploaded with it; rewrite the history without them (for example with git filter-repo):\n${blocked
         .slice(0, 10)
         .map((p) => `  ${p}`)
         .join("\n")}`,
@@ -162,9 +169,17 @@ function assertUploadable(root: string) {
   }
 }
 
-/** Downloads the app's Git history and fetches main and the session branches into REMOTE_NS. */
-async function fetchRemote(r: Remote, root: string, sourcePath: string) {
-  dropRemoteRefs(root);
+/**
+ * Downloads the app's Git history and fetches main and the session branches into REMOTE_NS. A
+ * refetch keeps refs the download no longer has, such as the branch of a session just stopped.
+ */
+async function fetchRemote(
+  r: Remote,
+  root: string,
+  sourcePath: string,
+  refetch = false,
+) {
+  if (!refetch) dropRemoteRefs(root);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "appkit-builder-"));
   try {
     console.log("Downloading the app's Git history from the workspace…");
@@ -293,106 +308,99 @@ async function push(appArg: string | undefined, o: Options) {
   const local = git(root, ["rev-parse", "HEAD"]);
 
   const existing = await findApp(r, app);
+  let sourcePath = existing?.default_source_code_path;
+  if (existing && !sourcePath)
+    throw new Error(`App ${app} has no source folder.`);
   let base =
     state?.app === app && rev(root, state.commit) ? state.commit : undefined;
-  let active: Session[] = [];
-  const carried: string[] = [];
-  if (existing) {
-    const sourcePath = existing.default_source_code_path;
-    if (!sourcePath) throw new Error(`App ${app} has no source folder.`);
-    const sessions = await listSessions(r, app);
-    active = sessions.filter(isActive);
-    stopActive(o, active);
-    await fetchRemote(r, root, sourcePath);
-    const remoteMain = rev(root, `${REMOTE_NS}/main`);
-    const ahead = remoteMain ? sessionsAhead(root, sessions, remoteMain) : [];
-    const remoteTips = [
-      ...(remoteMain ? [remoteMain] : []),
-      ...ahead.map((a) => a.tip),
-    ];
-    base ??= remoteMain && mergeBase(root, local, remoteMain);
-    const contains = containsIn(root);
-    if (bothSidesMoved(base, local, remoteTips, contains)) {
-      if (!o.force) {
-        dropRemoteRefs(root);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "appkit-builder-"));
+  try {
+    if (existing && sourcePath) {
+      const sessions = await listSessions(r, app);
+      const active = sessions.filter(isActive);
+      stopActive(o, active);
+      await fetchRemote(r, root, sourcePath);
+      const remoteMain = rev(root, `${REMOTE_NS}/main`);
+      const ahead = remoteMain ? sessionsAhead(root, sessions, remoteMain) : [];
+      base ??= remoteMain && mergeBase(root, local, remoteMain);
+      const contains = containsIn(root);
+      // Session branches are carried over below; App Builder's main would be replaced.
+      const behind = !!remoteMain && !contains(local, remoteMain);
+      const moved = bothSidesMoved(
+        base,
+        local,
+        [...(remoteMain ? [remoteMain] : []), ...ahead.map((a) => a.tip)],
+        contains,
+      );
+      if ((behind || moved) && !o.force) {
         throw new Error(
-          `Both sides have commits since the last handoff${base ? ` (${base.slice(0, 8)})` : ""}. Pull first, or rerun with --force to replace App Builder's code with yours (a main it has and you don't is kept here as a backup branch).`,
+          moved
+            ? `Both sides have commits since the last handoff${base ? ` (${base.slice(0, 8)})` : ""}. Pull first, or rerun with --force to replace App Builder's code with yours (a main it has and you don't is kept here as a backup branch).`
+            : "App Builder's main has commits this repo doesn't have. Pull first, or rerun with --force to replace them (they are kept here as a backup branch).",
         );
       }
-      if (remoteMain && !contains(local, remoteMain)) {
+      if (behind && remoteMain) {
         console.log(
           `Kept App Builder's main as branch ${backupBranch(root, "builder-main", remoteMain)}.`,
         );
       }
+      for (const s of active) {
+        console.log(`Stopping App Builder session ${s.session_id}…`);
+        await stopSession(r, app, s.session_id);
+      }
+      // Commits made between the download and the stop ride along too.
+      if (active.length) await fetchRemote(r, root, sourcePath, true);
     }
-    // Session branches ride along, so a push never drops work done in App Builder.
-    carried.push(
-      ...git(root, [
-        "for-each-ref",
-        "--format=%(refname)",
-        `${REMOTE_NS}/session/`,
-      ])
-        .split("\n")
-        .filter(Boolean),
-    );
-  }
 
-  note(root, base, local, { direction: "push", app, note: o.note });
-  git(root, ["add", "-f", NOTE_FILE]);
-  if (!gitOk(root, ["diff", "--cached", "--quiet", "--", NOTE_FILE])) {
-    git(root, [
-      "commit",
-      "-q",
-      "-m",
-      "chore: appkit builder handoff",
-      "--",
-      NOTE_FILE,
-    ]);
-  }
-  const head = git(root, ["rev-parse", "HEAD"]);
-
-  // A clean copy: App Builder rebuilds a repo that has an origin remote, and nothing local leaks into it.
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "appkit-builder-"));
-  try {
-    const staging = path.join(tmp, "src");
-    git(tmp, [
-      "clone",
-      "-q",
-      "--no-local",
-      "--no-hardlinks",
-      "--template=",
-      root,
-      staging,
-    ]);
-    git(staging, ["branch", "-M", "main"]);
-    git(staging, ["remote", "remove", "origin"]);
-    if (carried.length) {
-      git(staging, [
-        "fetch",
+    note(root, base, local, { direction: "push", app, note: o.note });
+    git(root, ["add", "-f", NOTE_FILE]);
+    if (!gitOk(root, ["diff", "--cached", "--quiet", "--", NOTE_FILE])) {
+      git(root, [
+        "commit",
         "-q",
-        "--no-tags",
-        root,
-        ...carried.map(
-          (ref) =>
-            `+${ref}:refs/heads/builder/${ref.slice(`${REMOTE_NS}/session/`.length)}`,
-        ),
+        "-m",
+        "chore: appkit builder handoff",
+        "--",
+        NOTE_FILE,
       ]);
     }
+    const head = git(root, ["rev-parse", "HEAD"]);
+
+    // A clean copy holding only HEAD's history and App Builder's session branches: no remote
+    // (App Builder rebuilds a repo that has one), no other local branches, no reflogs.
+    const carried = git(root, [
+      "for-each-ref",
+      "--format=%(refname)",
+      `${REMOTE_NS}/session/`,
+    ])
+      .split("\n")
+      .filter(Boolean);
+    const staging = path.join(tmp, "src");
+    git(tmp, ["init", "-q", "-b", "main", "--template=", staging]);
+    // unpackLimit=1 keeps the history in one pack: far fewer files to upload than loose objects.
+    git(staging, [
+      "-c",
+      "fetch.unpackLimit=1",
+      "fetch",
+      "-q",
+      "--no-tags",
+      "--update-head-ok",
+      root,
+      "HEAD:refs/heads/main",
+      ...carried.map(
+        (ref) =>
+          `+${ref}:refs/heads/builder/${ref.slice(`${REMOTE_NS}/session/`.length)}`,
+      ),
+    ]);
+    git(staging, ["reset", "-q", "--hard", "main"]);
     for (const f of ["logs", "FETCH_HEAD", "ORIG_HEAD"])
       fs.rmSync(path.join(staging, ".git", f), {
         recursive: true,
         force: true,
       });
-    dropRemoteRefs(root);
 
-    let sourcePath = existing?.default_source_code_path;
     let session: Session;
-    if (existing) {
-      for (const s of active) {
-        console.log(`Stopping App Builder session ${s.session_id}…`);
-        await stopSession(r, app, s.session_id);
-      }
-    } else {
+    if (!sourcePath) {
       const space = o.space ?? (await defaultSpace(r));
       console.log(`Creating app ${app} in space ${space}…`);
       session = await createAppWithSession(r, app, space);
@@ -402,8 +410,18 @@ async function push(appArg: string | undefined, o: Options) {
       await stopSession(r, app, session.session_id);
     }
     console.log(`Uploading the project to ${sourcePath}…`);
-    const count = await replaceDir(r, staging, sourcePath as string);
-    console.log(`Uploaded ${count} files, Git history included.`);
+    try {
+      const count = await replaceDir(r, staging, sourcePath);
+      console.log(`Uploaded ${count} files, Git history included.`);
+    } catch (err) {
+      const kept = carried
+        .map((ref) => git(root, ["rev-parse", ref]))
+        .filter((tip) => !containsIn(root)(head, tip))
+        .map((tip) => backupBranch(root, "builder-session", tip));
+      throw new Error(
+        `The upload failed partway, so the app's source folder is incomplete: rerun the push.${kept.length ? ` App Builder's session branches are kept here: ${kept.join(", ")}.` : ""}\n${(err as Error).message}`,
+      );
+    }
     console.log("Starting an App Builder session…");
     session = await createSession(r, app);
     session = await waitForActive(r, app, session.session_id);
@@ -420,6 +438,7 @@ async function push(appArg: string | undefined, o: Options) {
     console.log(`Editor: ${editor}`);
     openUrl(editor);
   } finally {
+    dropRemoteRefs(root);
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 }
@@ -450,6 +469,7 @@ async function pull(app: string, o: Options) {
   const active = sessions.filter(isActive);
   stopActive(o, active);
 
+  const createdRoot = !fs.existsSync(root);
   if (fresh) {
     fs.mkdirSync(root, { recursive: true });
     git(root, ["init", "-q", "-b", "main"]);
@@ -457,11 +477,13 @@ async function pull(app: string, o: Options) {
     assertClean(root);
   }
   excludeState(root);
+  let stopped = false;
+  let ahead: ReturnType<typeof sessionsAhead> = [];
   try {
     await fetchRemote(r, root, sourcePath);
-    const remoteMain = rev(root, `${REMOTE_NS}/main`);
+    let remoteMain = rev(root, `${REMOTE_NS}/main`);
     if (!remoteMain) throw new Error(`App ${app} has no main branch yet.`);
-    const ahead = sessionsAhead(root, sessions, remoteMain);
+    ahead = sessionsAhead(root, sessions, remoteMain);
     for (const a of ahead) {
       console.log(
         `\nWarning: session branch builder/${a.session.session_id} has ${a.commits.length} commit(s) not on main${o.includeSession ? " (including them)" : "; rerun with --include-session to include them"}:\n${a.commits.map((c) => `  ${c}`).join("\n")}`,
@@ -495,12 +517,30 @@ async function pull(app: string, o: Options) {
 
     for (const s of active) {
       console.log(`Stopping App Builder session ${s.session_id}…`);
+      stopped = true;
       await stopSession(r, app, s.session_id);
+    }
+    if (active.length) {
+      // Catch commits made between the download and the stop.
+      await fetchRemote(r, root, sourcePath, true);
+      remoteMain = rev(root, `${REMOTE_NS}/main`) ?? remoteMain;
+      ahead = sessionsAhead(root, sessions, remoteMain);
+      if (!o.includeSession) {
+        for (const a of ahead.filter((x) => active.includes(x.session))) {
+          console.log(
+            `Session ${a.session.session_id} committed while stopping; kept as branch ${backupBranch(root, "builder-session", a.tip)}.`,
+          );
+        }
+      }
     }
 
     if (!local) {
       git(root, ["checkout", "-q", "-B", "main", remoteMain]);
     } else {
+      // The note is rewritten below; a copy left by the last pull must not block the update.
+      if (gitOk(root, ["cat-file", "-e", `HEAD:${NOTE_FILE}`]))
+        git(root, ["checkout", "-q", "HEAD", "--", NOTE_FILE]);
+      else fs.rmSync(path.join(root, NOTE_FILE), { force: true });
       git(
         root,
         rev(root, "refs/heads/main")
@@ -514,7 +554,8 @@ async function pull(app: string, o: Options) {
         console.log(
           `Kept your main as branch ${backupBranch(root, "local-main", mine)}.`,
         );
-        git(root, ["reset", "-q", "--hard", remoteMain]);
+        // Unlike reset --hard, checkout refuses to overwrite untracked files.
+        git(root, ["checkout", "-q", "-B", "main", remoteMain]);
       }
     }
     if (o.includeSession) {
@@ -535,8 +576,24 @@ async function pull(app: string, o: Options) {
         }
       }
     }
+  } catch (err) {
+    // A stopped session's branch may be gone from the workspace, so its commits stay here.
+    const kept = stopped
+      ? ahead.map((a) => backupBranch(root, "builder-session", a.tip))
+      : [];
+    if (kept.length) {
+      console.log(
+        `App Builder's session commits are kept as ${kept.join(", ")}.`,
+      );
+    } else if (fresh) {
+      // Leave the folder as it was, so the pull can simply be rerun.
+      for (const f of fs.readdirSync(root))
+        fs.rmSync(path.join(root, f), { recursive: true, force: true });
+      if (createdRoot) fs.rmdirSync(root);
+    }
+    throw err;
   } finally {
-    dropRemoteRefs(root);
+    if (fs.existsSync(path.join(root, ".git"))) dropRemoteRefs(root);
   }
 
   const head = git(root, ["rev-parse", "HEAD"]);

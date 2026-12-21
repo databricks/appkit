@@ -31,12 +31,11 @@ const NEVER_UPLOADED_DIRS = new Set([
 // `.env.example` and friends are templates without secrets, so they may go.
 const ENV_TEMPLATE = /^\.env\.(example|sample|template)$/;
 
-/** True for a repo-relative path that must never reach the workspace: `.env*` files, `node_modules`, build output. */
+/** True for a repo-relative path that must never reach the workspace: `.env*` files (`.envrc` too), `node_modules`, build output. */
 export function isNeverUploaded(relPath: string): boolean {
   const parts = relPath.split("/").filter(Boolean);
   const base = parts[parts.length - 1] ?? "";
-  if ((base === ".env" || base.startsWith(".env.")) && !ENV_TEMPLATE.test(base))
-    return true;
+  if (base.startsWith(".env") && !ENV_TEMPLATE.test(base)) return true;
   return parts.slice(0, -1).some((p) => NEVER_UPLOADED_DIRS.has(p));
 }
 

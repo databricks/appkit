@@ -177,6 +177,20 @@ export function downloadDir(r: Remote, src: string, dest: string) {
 
 /** Empties `dest` (keeping the folder and its permissions) and uploads every file under `dir`, `.git` included. */
 export async function replaceDir(r: Remote, dir: string, dest: string) {
+  // shortcut: one CLI process per file; fine for an app's source, upgrade to the REST import if it gets slow.
+  const files = fs
+    .readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((e) => !e.isDirectory())
+    .map((e) => path.relative(dir, path.join(e.parentPath, e.name)))
+    .map((rel) => rel.split(path.sep).join("/"));
+  // Workspace files have no symlinks; refuse before anything is deleted.
+  const links = files.filter((f) =>
+    fs.lstatSync(path.join(dir, f)).isSymbolicLink(),
+  );
+  if (links.length)
+    throw new Error(
+      `Symlinks can't be uploaded to the workspace: ${links.join(", ")}`,
+    );
   await databricksApi("post", "/api/2.0/workspace/mkdirs", {
     ...r,
     body: { path: dest },
@@ -192,12 +206,6 @@ export async function replaceDir(r: Remote, dir: string, dest: string) {
       body: { path: o.path, recursive: true },
     }),
   );
-  // shortcut: one CLI process per file; fine for an app's source, upgrade to the REST import if it gets slow.
-  const files = fs
-    .readdirSync(dir, { recursive: true, withFileTypes: true })
-    .filter((e) => e.isFile())
-    .map((e) => path.relative(dir, path.join(e.parentPath, e.name)))
-    .map((rel) => rel.split(path.sep).join("/"));
   const dirs = [...new Set(files.map((f) => path.posix.dirname(f)))].filter(
     (d) => d !== ".",
   );
