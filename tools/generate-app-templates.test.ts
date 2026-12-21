@@ -94,33 +94,38 @@ async function variantWithSource(templateSource: string) {
   };
 }
 
-test("a published MCP variant keeps the plugin and renders new metadata after sync", async () => {
-  const { variant, run, sync } = await variantWithSource(source);
-  run();
-  expect(sync).toHaveBeenCalledOnce();
-  const plugins = JSON.parse(
-    readFileSync(join(variant, "appkit.plugins.json"), "utf8"),
-  );
-  expect(plugins.plugins.mcp.requiredByTemplate).toBe(true);
-  const { renderGoTemplate } = await vi.importActual<{
-    renderGoTemplate: (
-      templatePath: string,
-      data: Record<string, unknown>,
-    ) => string;
-  }>("./go-template");
-  const rendered = renderGoTemplate(
-    join(variant, "server/mcp-server.ts.tmpl"),
-    {
-      projectName: "renamed-app",
-      appDescription: `A "double" 'single' \\ slash`,
-    },
-  );
-  expect(rendered).toContain("name: 'renamed-app'");
-  expect(rendered).toContain(
-    String.raw`description: 'A \"double\" \'single\' \\ slash'`,
-  );
-  expect(rendered).not.toContain("original-app");
-});
+// `go run` compiles the renderer first, which is slow on a cold Go build cache.
+test(
+  "a published MCP variant keeps the plugin and renders new metadata after sync",
+  { timeout: 60_000 },
+  async () => {
+    const { variant, run, sync } = await variantWithSource(source);
+    run();
+    expect(sync).toHaveBeenCalledOnce();
+    const plugins = JSON.parse(
+      readFileSync(join(variant, "appkit.plugins.json"), "utf8"),
+    );
+    expect(plugins.plugins.mcp.requiredByTemplate).toBe(true);
+    const { renderGoTemplate } = await vi.importActual<{
+      renderGoTemplate: (
+        templatePath: string,
+        data: Record<string, unknown>,
+      ) => string;
+    }>("./go-template");
+    const rendered = renderGoTemplate(
+      join(variant, "server/mcp-server.ts.tmpl"),
+      {
+        projectName: "renamed-app",
+        appDescription: `A "double" 'single' \\ slash`,
+      },
+    );
+    expect(rendered).toContain("name: 'renamed-app'");
+    expect(rendered).toContain(
+      String.raw`description: 'A \"double\" \'single\' \\ slash'`,
+    );
+    expect(rendered).not.toContain("original-app");
+  },
+);
 
 test.each([
   ["standard", "{{if .plugins.mcp -}}", "{{- end}}"],
