@@ -586,6 +586,11 @@ async function serveFixture(
   if (!fs.existsSync(file)) return fail(404);
   const controller = new AbortController();
   res.once("close", () => controller.abort());
+  function reportError(error: unknown) {
+    const detail =
+      error instanceof Error ? (error.stack ?? error.message) : String(error);
+    server.config.logger.error(`[design] ${url}: ${detail}`);
+  }
   try {
     const { resolveFixture } = await server.ssrLoadModule(file);
     const request = new Request(new URL(url, "http://localhost"), {
@@ -610,7 +615,7 @@ async function serveFixture(
         .trim()
         .toLowerCase() !== "text/event-stream"
     ) {
-      void response.body?.cancel();
+      void response.body?.cancel().catch(reportError);
       return fail(502);
     }
     res.setHeader("Content-Type", "text/event-stream");
@@ -618,7 +623,8 @@ async function serveFixture(
     await response.body.pipeTo(Writable.toWeb(res), {
       signal: controller.signal,
     });
-  } catch {
+  } catch (error) {
+    if (!controller.signal.aborted) reportError(error);
     if (!res.headersSent && !res.destroyed) fail(500);
     else res.destroy();
   }

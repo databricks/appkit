@@ -74,7 +74,7 @@ export async function connectSSE<Payload = unknown>(
       ...(options.strictTransport && { redirect: "error" }),
     });
 
-    clearTimeout(timeoutId);
+    if (!options.strictTransport) clearTimeout(timeoutId);
 
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}`);
@@ -88,7 +88,9 @@ export async function connectSSE<Payload = unknown>(
         .trim()
         .toLowerCase() !== "text/event-stream"
     ) {
-      void response.body?.cancel();
+      void response.body?.cancel().catch((error) => {
+        console.warn("[connectSSE] Failed to cancel invalid response", error);
+      });
       throw new Error("Expected text/event-stream");
     }
 
@@ -97,11 +99,25 @@ export async function connectSSE<Payload = unknown>(
     }
 
     const reader = response.body.getReader();
+    if (options.strictTransport) {
+      // A synthetic response body need not observe the fetch signal.
+      combinedSignal.addEventListener(
+        "abort",
+        () => {
+          void reader.cancel().catch((error) => {
+            if (error?.name !== "AbortError")
+              console.warn("[connectSSE] Failed to cancel response", error);
+          });
+        },
+        { once: true },
+      );
+    }
     const decoder = new TextDecoder("utf-8");
 
     let buffer = "";
     while (true) {
       const { done, value } = await reader.read();
+      if (options.strictTransport) timeoutController.signal.throwIfAborted();
       if (done) break;
 
       const decoded = decoder.decode(value, { stream: true });
@@ -127,6 +143,7 @@ export async function connectSSE<Payload = unknown>(
         });
       }
     }
+    clearTimeout(timeoutId);
   } catch (error) {
     clearTimeout(timeoutId);
     if (onError) onError(error);

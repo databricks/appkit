@@ -337,6 +337,48 @@ test.each([
   expect(requests).toEqual([`${fixtures}/bad/deliveries`]);
 });
 
+test("a rejected cleanup cannot replace a wrong-transport fixture error", async () => {
+  const failure = new Error("cleanup failed");
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const fetch = vi.fn(
+    async () =>
+      new Response(
+        new ReadableStream({
+          cancel() {
+            throw failure;
+          },
+        }),
+        { headers: { "Content-Type": "text/plain" } },
+      ),
+  );
+  vi.stubGlobal("fetch", fetch);
+  render(<Preview revision="wrong" />);
+  await screen.findByText("Unable to load design fixture");
+  expect(warn).toHaveBeenCalledWith(expect.any(String), failure);
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
+test("a fixture that stalls after progress reaches the request deadline without going live", async () => {
+  vi.useFakeTimers();
+  try {
+    const { signal, write } = pending();
+    render(<Preview revision="slow" />);
+    await act(async () => {
+      await write(
+        'data: {"type":"warehouse_status","status":{"state":"STARTING","elapsedMs":10}}\n\n',
+      );
+    });
+    expect(screen.getByText("Loading")).toBeTruthy();
+    await act(() => vi.advanceTimersByTimeAsync(300_000));
+    expect(screen.getByText("Unable to load design fixture")).toBeTruthy();
+    expect(screen.getByText("Sample data")).toBeTruthy();
+    expect(signal).toHaveBeenCalledOnce();
+    expect(requests).toEqual([`${fixtures}/slow/deliveries`]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("an idle fixture waits for autoStart and the first complete result wins", async () => {
   server.use(
     http.post(`*${fixtures}/multi/deliveries`, () =>

@@ -5,7 +5,7 @@ import path from "node:path";
 
 import express from "express";
 import { createServer } from "vite";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { createTestApp, type TestApp } from "../../../testing";
 import { server } from "../../server";
@@ -494,7 +494,9 @@ test.each([true, false])(
           }), { headers: {"content-type":"text/event-stream"} });
         }
         if (path.endsWith("/broken")) throw new Error("failed");
-        if (path.endsWith("/wrong")) return new Response("not SSE");
+        if (path.endsWith("/wrong")) return new Response(new ReadableStream({
+          cancel() { throw new Error("cleanup failed"); },
+        }), { headers: { "content-type": "text/plain" } });
         if (path === "/design/__fixtures/v1/orders" || (path.endsWith("/closed") && aborted && cancelled)) {
           return new Response('data: {"type":"result","data":[]}\\n\\n', {
             headers: { "content-type": "text/event-stream; charset=utf-8" },
@@ -525,8 +527,18 @@ test.each([true, false])(
       expect((await post(url + "?revision=other")).status).toBe(400);
       expect((await post(url.replace("v1/", "v2/"))).status).toBe(404);
       expect((await post(url.replace("orders", "redirect"))).status).toBe(502);
+      const errors = vi
+        .spyOn(vite.config.logger, "error")
+        .mockImplementation(() => {});
       expect((await post(url.replace("orders", "wrong"))).status).toBe(502);
       expect((await post(url.replace("orders", "broken"))).status).toBe(500);
+      expect(errors).toHaveBeenCalledWith(
+        expect.stringMatching(/\/v1\/wrong: .*cleanup failed/),
+      );
+      expect(errors).toHaveBeenCalledWith(
+        expect.stringMatching(/\/v1\/broken: .*failed/),
+      );
+      errors.mockRestore();
       expect((await post(`${base}/api/analytics/query/orders`)).status).toBe(
         418,
       );
