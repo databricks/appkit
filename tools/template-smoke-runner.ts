@@ -15,10 +15,12 @@ import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { json } from "node:stream/consumers";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { parse } from "yaml";
 
+import { parseSSEResponse } from "../packages/appkit/src/testing/expect-stream";
 import { NEUTRAL_DATABASE_TYPES } from "../packages/appkit/src/type-generator/database/generate";
 import { generateMetricTypeDeclarations } from "../packages/appkit/src/type-generator/mv-registry/render-types";
 import { convertToQueryType } from "../packages/appkit/src/type-generator/query-registry";
@@ -88,6 +90,7 @@ interface InstalledApp {
   run: (command: string, args: string[]) => void;
   /** Workspace API calls the app made that the fake workspace doesn't answer. */
   unexpectedRequests: string[];
+  statements: unknown[];
 }
 
 /** Installs the scaffold with `pm` against a fake workspace, then hands it to `use`. */
@@ -99,7 +102,8 @@ async function withInstalledApp(
 ): Promise<void> {
   const guardDir = mkdtempSync(join(tmpdir(), "appkit-smoke-pm-"));
   const unexpectedRequests: string[] = [];
-  const workspace = createHttpServer((request, response) => {
+  const statements: unknown[] = [];
+  const workspace = createHttpServer(async (request, response) => {
     if (
       request.method === "GET" &&
       request.url === "/api/2.0/preview/scim/v2/Me"
@@ -135,6 +139,13 @@ async function withInstalledApp(
       localSdk &&
       request.url === "/api/2.0/sql/statements"
     ) {
+      try {
+        statements.push(await json(request));
+      } catch {
+        unexpectedRequests.push("Invalid SQL statement request body");
+        response.writeHead(400).end();
+        return;
+      }
       response.writeHead(200, { "Content-Type": "application/json" }).end(
         JSON.stringify({
           statement_id: "smoke-query",
@@ -244,7 +255,7 @@ async function withInstalledApp(
       }
     }
     run(process.execPath, ["--input-type=commonjs", "-e", nativeCheck]);
-    await use({ env, run, unexpectedRequests });
+    await use({ env, run, unexpectedRequests, statements });
   } finally {
     workspace.closeAllConnections();
     await new Promise<void>((resolve, reject) =>
@@ -413,7 +424,21 @@ function writeQueryTypes(
   );
 }
 
-async function checkDesignFixtures(appDir: string, { env, run }: InstalledApp) {
+async function assertDelivery(response: Response, destination: string) {
+  assert.equal(response.status, 200);
+  assert.match(
+    response.headers.get("content-type") ?? "",
+    /^text\/event-stream(?:;|$)/i,
+  );
+  const result = await parseSSEResponse(response);
+  assert.equal(result.eventType, "result");
+  assert.deepEqual(result.data, [{ destination }]);
+}
+
+async function checkDesignFixtures(
+  appDir: string,
+  { env, run, statements }: InstalledApp,
+) {
   const example = join(
     import.meta.dirname,
     "../packages/appkit-ui/src/react/hooks/__tests__/design-analytics",
@@ -435,10 +460,8 @@ async function checkDesignFixtures(appDir: string, { env, run }: InstalledApp) {
     await createApp({plugins:[server(),analytics(),design()]});
   `,
   );
-  writeFileSync(
-    join(appDir, "config/queries/deliveries.sql"),
-    "SELECT 'Tokyo' AS destination",
-  );
+  const statement = "SELECT 'Tokyo' AS destination";
+  writeFileSync(join(appDir, "config/queries/deliveries.sql"), statement);
   writeQueryTypes(appDir, {
     ...TEMPLATE_QUERY_COLUMNS,
     deliveries: [["destination", "STRING"]],
@@ -513,12 +536,22 @@ async function checkDesignFixtures(appDir: string, { env, run }: InstalledApp) {
         });
       const response = await post(fixture);
       console.log(`${mode} fixture POST: ${response.status}`);
-      assert.equal(response.status, development ? 200 : 404);
-      if (development) assert.match(await response.text(), /Sample Lisbon/);
-      else {
+      if (development) await assertDelivery(response, "Sample Lisbon");
+      else assert.equal(response.status, 404);
+      assert.equal(
+        statements.length,
+        0,
+        "Fixture requests must not execute SQL",
+      );
+      if (!development) {
         const live = await post("/api/analytics/query/deliveries");
-        assert.equal(live.status, 200);
-        assert.match(await live.text(), /"destination":"Tokyo"/);
+        await assertDelivery(live, "Tokyo");
+        assert.equal(statements.length, 1);
+        assert.partialDeepStrictEqual(statements[0], {
+          statement,
+          warehouse_id: "smoke",
+          format: "JSON_ARRAY",
+        });
         console.log(
           `production live analytics POST: ${live.status}, expected row`,
         );
@@ -563,7 +596,10 @@ export function checkAllPluginsTemplate(
       // PR's SDK — the only CI place that exercises them this way.
       run(pm, ["run", "test"]);
       console.log(`${pm}: every plugin's code typechecks, lints, and tests`);
-      if (localSdk) await checkDesignFixtures(appDir, app);
+      if (localSdk) {
+        await checkDesignFixtures(appDir, app);
+        assert.deepEqual(app.unexpectedRequests, []);
+      }
     },
     localSdk,
   );
