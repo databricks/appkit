@@ -58,4 +58,15 @@ describe("generateQueryTypeDeclarations", () => {
     expect(output).toContain('    "a\\\"b": null;');
     expect(output).toContain('    "123": never;');
   });
+
+  test("declares the queries for the client hooks and for server tools", () => {
+    const output = generateQueryTypeDeclarations([
+      { name: "top_customers", type: '{ name: "top_customers" }' },
+    ]);
+    expect(output).toContain('import "@databricks/appkit";');
+    for (const target of ["@databricks/appkit-ui/react", "@databricks/appkit"])
+      expect(output).toContain(
+        `declare module "${target}" {\n  interface QueryRegistry {\n    top_customers: { name: "top_customers" };\n  }\n}`,
+      );
+  });
 });

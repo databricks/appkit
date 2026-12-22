@@ -104,6 +104,7 @@ surface with `@databricks/appkit/beta`. Not meant for application imports.
 | [PolicyDenial](Interface.PolicyDenial.md) | An explicit refusal. `reason` stays on the server; HTTP and logs do not receive it. |
 | [PostResult](Interface.PostResult.md) | Structured result for a best-effort POST that must not throw. |
 | [PromptContext](Interface.PromptContext.md) | Context passed to `baseSystemPrompt` callbacks. |
+| [QueryRegistry](Interface.QueryRegistry.md) | Named analytics queries, keyed by query name. AppKit's type generator fills it in (`declare module "@databricks/appkit"`) from `config/queries/`. |
 | [ReadEvalDatasetOptions](Interface.ReadEvalDatasetOptions.md) | - |
 | [RegisteredAgent](Interface.RegisteredAgent.md) | - |
 | [ReportOutcome](Interface.ReportOutcome.md) | - |
@@ -153,6 +154,7 @@ surface with `@databricks/appkit/beta`. Not meant for application imports.
 | [AppKitApi](TypeAlias.AppKitApi.md) | App instance with plugin exports and an explicit caller-scoped entry point. |
 | [BaseSystemPromptOption](TypeAlias.BaseSystemPromptOption.md) | - |
 | [CallerPrincipal](TypeAlias.CallerPrincipal.md) | The caller identity whose permissions authorize execution, not its resources. |
+| [CallToolResult](TypeAlias.CallToolResult.md) | The result of an MCP `tools/call`, and of a `ctx.plugins` call. |
 | [ConfigSchema](TypeAlias.ConfigSchema.md) | Configuration schema definition for plugin config. Re-exported from the standard JSON Schema Draft 7 types. |
 | [DatabaseExports](TypeAlias.DatabaseExports.md) | Typed database API published by the plugin. |
 | [DatabricksAppKitDatabaseOperations](TypeAlias.DatabricksAppKitDatabaseOperations.md) | The same global registry, available as a module type for package exports. |
@@ -183,6 +185,8 @@ surface with `@databricks/appkit/beta`. Not meant for application imports.
 | [ServingFactory](TypeAlias.ServingFactory.md) | Factory function returned by `AppKit.serving`. |
 | [Severity](TypeAlias.Severity.md) | Whether an assertion fails the eval (`gate`) or is tracked only (`soft`). |
 | [SupervisorTool](TypeAlias.SupervisorTool.md) | Tools supported by the Databricks AI Gateway Responses API. The shapes match the wire format the endpoint expects, so the adapter passes the array straight into the request body. |
+| [ToolMethod](TypeAlias.ToolMethod.md) | One toolkit tool of a plugin, called from a tool's `ctx.plugins`. |
+| [ToolPlugins](TypeAlias.ToolPlugins.md) | `ctx.plugins`: each registered plugin's toolkit tools, keyed by their exact local names. Files and Genie tools are keyed by volume and space, which the plugins' config doesn't carry as types, so they take untyped arguments. |
 | [ToolRegistry](TypeAlias.ToolRegistry.md) | - |
 | [ToPlugin](TypeAlias.ToPlugin.md) | Factory function type returned by `toPlugin()`. Accepts optional config and returns a PluginData tuple. |
 | [TransactionClient](TypeAlias.TransactionClient.md) | Entity and SQL capabilities bound to one transaction. |

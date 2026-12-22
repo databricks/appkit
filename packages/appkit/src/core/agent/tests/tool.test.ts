@@ -1,10 +1,11 @@
 import { EventEmitter } from "node:events";
 
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, expectTypeOf, test, vi } from "vitest";
 import { z } from "zod";
 
 import { snapshotCallerContext } from "../../../context/caller-context";
 import {
+  getCallerContext,
   runInCallerContext,
   runOutsideCallerScope,
 } from "../../../context/execution-context";
@@ -14,6 +15,11 @@ import {
   mockServiceContext,
 } from "../../../testing/fixtures";
 import type { WorkspaceClient } from "../../../workspace-client";
+import type {
+  CallToolResult,
+  ToolPlugins,
+  ToolPluginsCaller,
+} from "../tool-plugins";
 import { formatZodError, tool } from "../tools/tool";
 
 describe("tool()", () => {
@@ -195,6 +201,113 @@ describe("tool()", () => {
     const pending = runInCallerContext(caller("alice"), () => t.execute({}));
     runInCallerContext(caller("bob"), () => emitter.emit("free"));
     expect(await pending).toBe("alice");
+  });
+
+  test("ctx.plugins comes from the host, built once for the calling tool", async () => {
+    const caller = (name: string) =>
+      snapshotCallerContext({
+        client: { name } as unknown as WorkspaceClient,
+        principal: { type: "user", userId: name },
+        tokenFingerprint: name,
+        workspaceId: Promise.resolve("ws"),
+      });
+    const built: ToolPluginsCaller[] = [];
+    const plugins = {} as ToolPlugins;
+    const host = {
+      plugins: (call: ToolPluginsCaller) => {
+        built.push(call);
+        return plugins;
+      },
+    };
+    const reader = tool({
+      name: "reader",
+      description: "reads",
+      schema: z.object({}),
+      annotations: { effect: "read" },
+      execute: (_args, ctx) => [ctx.plugins, ctx.plugins],
+    });
+    const writer = tool({
+      name: "writer",
+      description: "writes",
+      schema: z.object({}),
+      annotations: { effect: "write" },
+      execute: (_args, ctx) => ctx.plugins,
+    });
+    expect(await reader.execute({}, host)).toEqual([plugins, plugins]);
+    await writer.execute({}, host);
+    await runInCallerContext(caller("alice"), () => reader.execute({}, host));
+    expect(
+      built.map(({ label, writes, readOnly, runAs }) => ({
+        label,
+        writes,
+        readOnly,
+        runAs,
+      })),
+    ).toEqual([
+      { label: "reader", writes: false, readOnly: true, runAs: "app" },
+      { label: "writer", writes: true, readOnly: false, runAs: "app" },
+      { label: "reader", writes: false, readOnly: true, runAs: "user" },
+    ]);
+    // A call made later, in another caller's scope, runs in the scope the tool started in.
+    expect(
+      runInCallerContext(caller("bob"), () =>
+        built[2].run(() => getCallerContext()?.principal.userId),
+      ),
+    ).toBe("alice");
+  });
+
+  test("ctx.plugins without a host names no plugins", async () => {
+    const t = tool({
+      name: "x",
+      description: "reads a plugin",
+      schema: z.object({}),
+      execute: (_args, ctx) => ctx.plugins.files,
+    });
+    await expect(t.execute({})).rejects.toThrow(
+      "Tool \"x\": ctx.plugins referenced plugin 'files', but it is not registered. Available: (none).",
+    );
+  });
+
+  test('a runAs "user" tool requires a caller before reading ctx.plugins', async () => {
+    const t = tool({
+      name: "whoami",
+      description: "reads plugins",
+      schema: z.object({}),
+      runAs: "user",
+      execute: (_args, ctx) => ctx.plugins,
+    });
+    await expect(
+      t.execute({}, { plugins: () => ({}) as ToolPlugins }),
+    ).rejects.toThrow(
+      'Tool "whoami" declares runAs: "user", but no caller is in scope',
+    );
+  });
+
+  test("ctx.plugins types each toolkit call", () => {
+    tool({
+      description: "checks plugin types",
+      schema: z.object({}),
+      execute: (_args, ctx) => {
+        expectTypeOf(ctx.plugins.analytics.query)
+          .parameter(0)
+          .toEqualTypeOf<{ query: string }>();
+        expectTypeOf(
+          ctx.plugins.analytics.query({ query: "SELECT 1" }),
+        ).toEqualTypeOf<Promise<CallToolResult>>();
+        expectTypeOf(ctx.plugins.lakebase.query)
+          .parameter(0)
+          .toEqualTypeOf<{ text: string; values?: unknown[] }>();
+        // Volume keys and space aliases aren't typed, so these take any arguments.
+        expectTypeOf(ctx.plugins.files["uploads.read"])
+          .parameter(0)
+          .toEqualTypeOf<Record<string, unknown>>();
+        expectTypeOf(ctx.plugins.analytics["query.any_name"])
+          .parameter(0)
+          .toEqualTypeOf<Record<string, unknown>>();
+        // @ts-expect-error the analytics query tool takes { query }
+        void ctx.plugins.analytics.query({ sql: "SELECT 1" });
+      },
+    });
   });
 
   test('a runAs "user" tool never gets the App\'s client without a caller', async () => {

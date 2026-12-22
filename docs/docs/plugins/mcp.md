@@ -106,6 +106,49 @@ export default tool({
 the tool runs as: the caller by default, the App with `runAs: "app"`. Use it
 for Databricks calls instead of `getCallerContext()`.
 
+`ctx.plugins` exposes toolkit tools, not the full `appkit.<plugin>` API. Use the
+tool's local name, even if this server doesn't list it in `tools/list`:
+
+```ts
+// server/mcp/tools/top-customers.ts
+import { tool } from "@databricks/appkit";
+import { z } from "zod";
+
+export default tool({
+  description: "Returns the top customers, and the uploaded notes about them.",
+  schema: z.object({ limit: z.number().int() }),
+  annotations: { effect: "read" },
+  execute: async ({ limit }, ctx) => {
+    const customers = await ctx.plugins.analytics["query.top_customers"]({
+      limit,
+    });
+    // A failed call doesn't throw: throw here, so this tool fails too.
+    if (customers.isError) throw new Error(customers.content[0].text);
+    const notes = await ctx.plugins.files["uploads.read"]({ path: "notes.md" });
+    if (notes.isError) throw new Error(notes.content[0].text);
+    return { customers: customers.structuredContent, notes: notes.content[0].text };
+  },
+});
+```
+
+Each call returns the `CallToolResult` an MCP client gets from `tools/call` for
+that tool: `content`, `structuredContent` when the tool has an output schema,
+and `isError: true` for bad arguments or an ordinary failure. A failed call doesn't
+throw, so check `isError` and throw to fail the calling tool. In a hosted agent,
+rejected caller credentials instead end the run so the client can reauthenticate.
+The call uses the calling tool's identity, like `ctx.client`. A plugin that picks
+its own identity keeps it: analytics runs a `.sql` named query as the App even
+from a user-run tool, and only an `.obo.sql` one as the caller.
+
+Calling an unknown plugin or tool throws, as does calling a write tool (`effect: "write"`, `"update"` or `"destructive"`,
+or the legacy `readOnly: false` or `destructive: true`) from a tool whose own
+`effect` isn't one of those mutating values, and calling a tool not marked
+`effect: "read"` from a tool marked `effect: "read"`. Mark the calling tool
+`effect: "write"` to allow either. The local tool name `then` is reserved and
+rejected when plugin tools are discovered. Arguments are typed for analytics
+(named queries from the generated query types) and lakebase. Files and Genie
+tools are keyed by volume and space, so their arguments are untyped.
+
 In development (`NODE_ENV=development`, as in the `dev` scripts' `tsx watch`),
 the `.ts` sources in `server/mcp/tools/` are served directly, so edits and new
 files need no build. In production, compile the tool files: the
@@ -206,11 +249,12 @@ runs as the caller. `runAs` does not apply to it.
 `runAs: "user"` is the default and uses the caller's forwarded token.
 `runAs: "app"` executes as the App's service principal. Set it on `tool()` or
 on `toolkit()` (or a `tools:` entry in `mcp.md`); the caller cannot choose it.
-Any other value fails startup. App-run tools are logged with a
+Any other value fails startup. `ctx.client` and `ctx.plugins` calls both use
+the identity the tool runs as. App-run tools are logged with a
 warning. `runAs` and `scopes` are honoured by `mcp()` only: agents sharing
 these tools continue to use their own identity, except that a tool declaring
-`runAs: "user"` throws when it reads `ctx.client` with no caller in scope
-instead of getting the App's client. Only a development request without a
+`runAs: "user"` throws when it reads `ctx.client` or `ctx.plugins` with no
+caller in scope instead of getting the App's client. Only a development request without a
 forwarded token still runs it as the App.
 
 For user-run developer tools, supply `scopes: ["sql", ...]`. User-run toolkit

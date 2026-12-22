@@ -27,6 +27,7 @@ import {
   executeFromRegistry,
   toolsFromRegistry,
 } from "../../core/agent/tools/define-tool";
+import { toOutputJSONSchema } from "../../core/agent/tools/json-schema";
 import { assertReadOnlySql } from "../../core/agent/tools/sql-policy";
 import { createLogger } from "../../logging/logger";
 import { Plugin, toPlugin } from "../../plugin";
@@ -43,6 +44,20 @@ const OBO_POOL_DEFAULTS = {
   allowExitOnIdle: true,
   idleTimeoutMillis: 30_000,
 };
+
+/** Arguments of the lakebase `query` tool. */
+export const lakebaseQueryToolSchema = z.object({
+  text: z
+    .string()
+    .describe("SQL statement with $1, $2, ... placeholders for parameters"),
+  values: z
+    .array(z.unknown())
+    .optional()
+    .describe("Parameter values corresponding to placeholders"),
+});
+
+// What the `query` tool returns: the result rows.
+const lakebaseQueryToolOutput = z.array(z.record(z.string(), z.unknown()));
 
 /**
  * AppKit plugin for Databricks Lakebase Autoscaling.
@@ -262,17 +277,8 @@ export class LakebasePlugin extends Plugin implements ToolProvider {
       description: readOnly
         ? "Execute a read-only SQL query against the Lakebase PostgreSQL database. Only SELECT, WITH, SHOW, EXPLAIN, and DESCRIBE statements are accepted. Use $1, $2, etc. as placeholders and pass values separately."
         : "Execute a parameterized SQL statement against the Lakebase PostgreSQL database. Use $1, $2, etc. as placeholders and pass values separately. This tool can modify data; every invocation requires explicit human approval.",
-      schema: z.object({
-        text: z
-          .string()
-          .describe(
-            "SQL statement with $1, $2, ... placeholders for parameters",
-          ),
-        values: z
-          .array(z.unknown())
-          .optional()
-          .describe("Parameter values corresponding to placeholders"),
-      }),
+      schema: lakebaseQueryToolSchema,
+      outputSchema: toOutputJSONSchema(lakebaseQueryToolOutput),
       annotations: {
         effect: readOnly ? "read" : "destructive",
         idempotent: false,

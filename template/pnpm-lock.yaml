@@ -18,11 +18,11 @@ importers:
   .:
     dependencies:
       '@databricks/appkit':
-        specifier: 0.116.0
-        version: 0.116.0(@modelcontextprotocol/client@2.5.0)(@modelcontextprotocol/core@2.5.0)(@types/node@22.20.5)(@types/pg@8.15.6)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(tsx@4.20.6)(vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.20.5)(msw@2.15.0(@types/node@22.20.5)(typescript@7.0.2))(vite@8.4.1(@types/node@22.20.5)(jiti@2.6.1)(tsx@4.20.6)(yaml@2.9.1)))
+        specifier: 0.117.0
+        version: 0.117.0(@modelcontextprotocol/client@2.5.0)(@modelcontextprotocol/core@2.5.0)(@types/node@22.20.5)(@types/pg@8.15.6)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(tsx@4.20.6)(vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.20.5)(msw@2.15.0(@types/node@22.20.5)(typescript@7.0.2))(vite@8.4.1(@types/node@22.20.5)(jiti@2.6.1)(tsx@4.20.6)(yaml@2.9.1)))
       '@databricks/appkit-ui':
-        specifier: 0.116.0
-        version: 0.116.0(@modelcontextprotocol/client@2.5.0)(@modelcontextprotocol/core@2.5.0)(@modelcontextprotocol/server@2.4.0)(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
+        specifier: 0.117.0
+        version: 0.117.0(@modelcontextprotocol/client@2.5.0)(@modelcontextprotocol/core@2.5.0)(@modelcontextprotocol/server@2.4.0)(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       clsx:
         specifier: 2.1.1
         version: 2.1.1
@@ -272,8 +272,8 @@ packages:
   '@clack/prompts@1.0.1':
     resolution: {integrity: sha512-/42G73JkuYdyWZ6m8d/CJtBrGl1Hegyc7Fy78m5Ob+jF85TOUmLR5XLce/U3LxYAw0kJ8CT5aI99RIvPHcGp/Q==}
 
-  '@databricks/appkit-ui@0.116.0':
-    resolution: {integrity: sha512-W9ZkPAUGVOhXx3bDQgStdwZLvFXCX5yuUMVXUKwAl8wEYao8hGP0p447xdogaoUvdr1eqyBVSiVMWo+htqZfoQ==}
+  '@databricks/appkit-ui@0.117.0':
+    resolution: {integrity: sha512-OvYQnorjB6AkJYzgfj3OpEA27cD7Ade6GsmHo0WxeW97jqn41LjvKG9m8p+IRnAPJA3n0yqGb+zKy1YbuQuMXA==}
     hasBin: true
     peerDependencies:
       react: ^18.0.0 || ^19.0.0
@@ -283,8 +283,8 @@ packages:
       - '@databricks/sdk-statementexecution'
       - '@databricks/sdk-vectorsearch'
 
-  '@databricks/appkit@0.116.0':
-    resolution: {integrity: sha512-PPW9EDS35V+zQugJn3pwM0WPHtg3JEv1Ij3LnpDqhwjyymTdLiYUUn9NxM9gcr3Wf0r9Tab10Fg+MYsKLlgPfQ==}
+  '@databricks/appkit@0.117.0':
+    resolution: {integrity: sha512-g6a1YpGv612w45BZvH+pvXhSfe4avT5n0/ZkqFpLGqH+arNeKuNwZwtKssAZ0+AxSm0JXaWeEc0jAWIBZV2sFg==}
     hasBin: true
     peerDependencies:
       '@mlflow/core': 0.4.0
@@ -4909,7 +4909,7 @@ snapshots:
       picocolors: 1.1.1
       sisteransi: 1.0.5
 
-  '@databricks/appkit-ui@0.116.0(@modelcontextprotocol/client@2.5.0)(@modelcontextprotocol/core@2.5.0)(@modelcontextprotocol/server@2.4.0)(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)':
+  '@databricks/appkit-ui@0.117.0(@modelcontextprotocol/client@2.5.0)(@modelcontextprotocol/core@2.5.0)(@modelcontextprotocol/server@2.4.0)(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)':
     dependencies:
       '@ast-grep/napi': 0.37.0
       '@clack/prompts': 1.0.1
@@ -4995,7 +4995,7 @@ snapshots:
       - '@types/react'
       - '@types/react-dom'
 
-  '@databricks/appkit@0.116.0(@modelcontextprotocol/client@2.5.0)(@modelcontextprotocol/core@2.5.0)(@types/node@22.20.5)(@types/pg@8.15.6)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(tsx@4.20.6)(vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.20.5)(msw@2.15.0(@types/node@22.20.5)(typescript@7.0.2))(vite@8.4.1(@types/node@22.20.5)(jiti@2.6.1)(tsx@4.20.6)(yaml@2.9.1)))':
+  '@databricks/appkit@0.117.0(@modelcontextprotocol/client@2.5.0)(@modelcontextprotocol/core@2.5.0)(@types/node@22.20.5)(@types/pg@8.15.6)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(tsx@4.20.6)(vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.20.5)(msw@2.15.0(@types/node@22.20.5)(typescript@7.0.2))(vite@8.4.1(@types/node@22.20.5)(jiti@2.6.1)(tsx@4.20.6)(yaml@2.9.1)))':
     dependencies:
       '@ast-grep/napi': 0.37.0
       '@clack/prompts': 1.0.1

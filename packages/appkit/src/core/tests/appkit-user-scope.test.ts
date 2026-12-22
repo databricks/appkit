@@ -588,6 +588,171 @@ describe("agents on-behalf-of-user mode", () => {
     },
   );
 
+  test.each([
+    ["on-behalf-of-user", "identity=user:alice"],
+    [undefined, "identity=app"],
+  ] as const)(
+    "a function tool's ctx.plugins calls run as the agent's identity %s",
+    async (auth, expected) => {
+      const getIdentity = tool({
+        description: "Read the identity plugin's tool",
+        schema: z.object({}),
+        execute: async (_args, ctx) =>
+          `identity=${(await ctx.plugins.identity.read({})).content[0].text}`,
+      });
+      const model: AgentAdapter = {
+        async *run(_input, ctx) {
+          yield {
+            type: "message_delta",
+            content: (await ctx.executeTool("getIdentity", {})) as string,
+          };
+          yield { type: "status", status: "complete" };
+        },
+      };
+      await using app = await createTestApp({
+        plugins: [
+          identity(),
+          agents({
+            agents: {
+              probe: {
+                auth,
+                instructions: "Identify caller",
+                model,
+                tools: { getIdentity },
+              },
+            },
+          }),
+        ],
+      });
+      const response = await app.post("/api/agents/chat", {
+        body: { message: "hello" },
+        obo: { userId: "alice" },
+      });
+      expect(response.status).toBe(200);
+      expect(await response.text()).toContain(expected);
+    },
+  );
+
+  test("a function tool's ctx.plugins calls count against the agent's tool-call budget", async () => {
+    const executeAgentTool = vi.spyOn(
+      IdentityPlugin.prototype,
+      "executeAgentTool",
+    );
+    try {
+      const outcomes: string[] = [];
+      let runAborted = false;
+      const greedy = tool({
+        description: "Calls the identity plugin's tool three times",
+        schema: z.object({}),
+        execute: async (_args, ctx) => {
+          for (let i = 0; i < 3; i++) {
+            try {
+              const result = await ctx.plugins.identity.read({});
+              outcomes.push(result.isError ? "failed" : "ran");
+            } catch (error) {
+              outcomes.push((error as Error).message.split(" (")[0]);
+            }
+          }
+          return outcomes.join(",");
+        },
+      });
+      const model: AgentAdapter = {
+        async *run(_input, ctx) {
+          const result = await ctx.executeTool("greedy", {});
+          runAborted = ctx.signal?.aborted === true;
+          yield {
+            type: "message_delta",
+            content: result as string,
+          };
+          yield { type: "status", status: "complete" };
+        },
+      };
+      await using app = await createTestApp({
+        plugins: [
+          identity(),
+          agents({
+            limits: { maxToolCalls: 2 },
+            agents: {
+              probe: { instructions: "Call", model, tools: { greedy } },
+            },
+          }),
+        ],
+      });
+      const response = await app.post("/api/agents/chat", {
+        body: { message: "hello" },
+        obo: { userId: "alice" },
+      });
+      expect(response.status).toBe(200);
+      const stream = await response.text();
+      expect(stream).toContain("event: response.completed");
+      // Aborting suppresses the model's subsequent message_delta, not the final SSE event.
+      expect(stream).not.toContain("event: response.output_text.delta");
+      expect(outcomes).toEqual([
+        "ran",
+        "Tool-call budget exhausted",
+        "Tool-call budget exhausted",
+      ]);
+      expect(runAborted).toBe(true);
+      expect(executeAgentTool).toHaveBeenCalledTimes(1);
+    } finally {
+      executeAgentTool.mockRestore();
+    }
+  });
+
+  test("a function tool's ctx.plugins calls keep the agent's tool timeout", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    let providerSignal: AbortSignal | undefined;
+    const executeAgentTool = vi
+      .spyOn(IdentityPlugin.prototype, "executeAgentTool")
+      .mockImplementation((...args: unknown[]) => {
+        const signal = args[2] as AbortSignal | undefined;
+        providerSignal = signal;
+        return new Promise<string>((_resolve, reject) =>
+          signal?.addEventListener("abort", () => reject(signal.reason)),
+        );
+      });
+    try {
+      const slow = tool({
+        description: "Calls the identity plugin's tool",
+        schema: z.object({}),
+        execute: async (_args, ctx) =>
+          `timedOut=${(await ctx.plugins.identity.read({})).isError === true}`,
+      });
+      const model: AgentAdapter = {
+        async *run(_input, ctx) {
+          yield {
+            type: "message_delta",
+            content: (await ctx.executeTool("slow", {})) as string,
+          };
+          yield { type: "status", status: "complete" };
+        },
+      };
+      await using app = await createTestApp({
+        plugins: [
+          identity(),
+          agents({
+            limits: { toolCallTimeoutMs: 50 },
+            agents: {
+              probe: { instructions: "Wait", model, tools: { slow } },
+            },
+          }),
+        ],
+      });
+      const response = await app.post("/api/agents/chat", {
+        body: { message: "hello" },
+        obo: { userId: "alice" },
+      });
+      expect(response.status).toBe(200);
+      expect(await response.text()).toContain("timedOut=true");
+      expect(executeAgentTool).toHaveBeenCalledTimes(1);
+      expect(providerSignal?.aborted).toBe(true);
+      expect(providerSignal?.reason).toMatchObject({ name: "TimeoutError" });
+    } finally {
+      executeAgentTool.mockRestore();
+      error.mockRestore();
+    }
+  });
+
   test("a per-agent auth overrides the mixed plugin default", async () => {
     await using app = await createTestApp({
       plugins: [
@@ -705,6 +870,45 @@ describe("agents on-behalf-of-user mode", () => {
       }
     },
   );
+
+  test("a nested plugin 401 reaches hosted invoke as identity expired", async () => {
+    const execute = vi
+      .spyOn(IdentityPlugin.prototype, "executeAgentTool")
+      .mockRejectedValue(Object.assign(new Error("upstream"), { status: 401 }));
+    try {
+      const nested = tool({
+        description: "call plugin",
+        schema: z.object({}),
+        execute: async (_args, ctx) => ctx.plugins.identity.read({}),
+      });
+      const model: AgentAdapter = {
+        async *run(_input, ctx) {
+          await ctx.executeTool("nested", {});
+          yield { type: "status", status: "complete" };
+        },
+      };
+      await using app = await createTestApp({
+        plugins: [
+          identity(),
+          agents({
+            auth: "on-behalf-of-user",
+            agents: {
+              probe: { instructions: "call", model, tools: { nested } },
+            },
+          }),
+        ],
+      });
+      const response = await app.post("/invocations", {
+        body: { input: "hello", stream: false },
+        obo: { userId: "alice" },
+      });
+      expect(response.status).toBe(401);
+      expect(await response.json()).toMatchObject({ code: "IDENTITY_EXPIRED" });
+      expect(execute).toHaveBeenCalledTimes(1);
+    } finally {
+      execute.mockRestore();
+    }
+  });
 
   test("a model 401 mid-run ends the stream with IDENTITY_EXPIRED and is not retried as the app", async () => {
     const principals: string[] = [];
