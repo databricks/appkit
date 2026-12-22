@@ -28,6 +28,7 @@ Card showing one key metric with an optional trend badge, summary and descriptio
 | `trend` | `"up" \| "down"` |  | - | Direction of the change: shows an up or down icon by the change and summary. No icon when unset |
 | `summary` | `ReactNode` |  | - | Short summary line under the value (e.g. "Trending up this month") |
 | `description` | `ReactNode` |  | - | Muted supporting text under the summary |
+| `followTheme` | `boolean` |  | `true` | Render as a flat tile that follows the app theme. On (default): no built-in shadow, and the change badge uses the theme radius, so a flat theme with `--radius: 0` gets square, shadowless tiles with no app CSS. Set `false` for the raised Card look (`shadow-sm`, pill badge). The card corners always scale with `--radius`. |
 
 
 

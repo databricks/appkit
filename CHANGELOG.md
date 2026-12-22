@@ -284,6 +284,15 @@ All notable changes to this project will be documented in this file.
 
 # Changelog
 
+# Changelog
+
+## [0.116.0](https://github.com/databricks/appkit/compare/v0.115.3...v0.116.0) (2026-12-22)
+
+### appkit-ui
+
+* **appkit-ui:** make components follow the theme radius ([#799](https://github.com/databricks/appkit/issues/799)) ([5a7bded](https://github.com/databricks/appkit/commit/5a7bdedb78389944b88819157ae3c6fba2f27ceb))
+
+
 ## [0.115.3](https://github.com/databricks/appkit/compare/v0.115.2...v0.115.3) (2026-12-21)
 
 * use the app identity on the App Builder preview database branch ([#809](https://github.com/databricks/appkit/issues/809)) ([d9a5bfa](https://github.com/databricks/appkit/commit/d9a5bfae1a2e8302aca84ed302f54887a43fbb42))

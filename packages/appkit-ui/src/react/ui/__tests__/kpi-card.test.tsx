@@ -65,6 +65,48 @@ describe("KpiCard", () => {
     expect(screen.queryByText("extra")).toBeNull();
   });
 
+  test("renders a flat tile with a theme-radius badge by default", () => {
+    const { container } = render(
+      <KpiCard label="Orders" value="10" change="+5%" trend="up" />,
+    );
+    const card = container.querySelector('[data-slot="kpi-card"]');
+    expect(card?.className).toContain("shadow-none");
+    expect(card?.className).not.toContain("shadow-sm");
+    const badge = container.querySelector('[data-slot="badge"]');
+    expect(badge?.className).toContain("rounded-md");
+    expect(badge?.className).not.toContain("rounded-full");
+  });
+
+  test("keeps the default Card look with followTheme={false}", () => {
+    const { container } = render(
+      <KpiCard
+        label="Orders"
+        value="10"
+        change="+5%"
+        trend="up"
+        followTheme={false}
+      />,
+    );
+    const card = container.querySelector('[data-slot="kpi-card"]');
+    expect(card?.className).toContain("shadow-sm");
+    expect(card?.className).not.toContain("shadow-none");
+    const badge = container.querySelector('[data-slot="badge"]');
+    expect(badge?.className).toContain("rounded-full");
+    expect(badge?.className).not.toContain("rounded-md");
+    expect(card?.hasAttribute("followtheme")).toBe(false);
+    expect(card?.hasAttribute("followTheme")).toBe(false);
+  });
+
+  test("lets a className override the theme classes", () => {
+    const { container } = render(
+      <KpiCard label="Orders" value="10" className="rounded-2xl shadow-lg" />,
+    );
+    const card = container.querySelector('[data-slot="kpi-card"]');
+    expect(card?.className).toContain("rounded-2xl");
+    expect(card?.className).toContain("shadow-lg");
+    expect(card?.className).not.toContain("shadow-none");
+  });
+
   test("shows a change of 0", () => {
     const { container } = render(
       <KpiCard label="Orders" value="10" change={0} />,
