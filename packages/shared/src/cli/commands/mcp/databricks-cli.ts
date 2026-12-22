@@ -90,6 +90,18 @@ function idString(v: unknown): string | undefined {
   return /^[\w-]+$/.test(id) ? id : undefined;
 }
 
+// Settings an environment variable may supply without changing who signs in: the profile and its
+// config file, the host and workspace (both checked against the profile), and compute selectors.
+const ENV_WITHOUT_IDENTITY = new Set([
+  "profile",
+  "config_file",
+  "host",
+  "workspace_id",
+  "cluster_id",
+  "warehouse_id",
+  "serverless_compute_id",
+]);
+
 /**
  * Everything about the CLI's resolved auth that the next steps print, settled in one place so no
  * fact can contradict another: the host (without trailing slashes), the workspace id (from
@@ -102,6 +114,8 @@ export async function workspaceAuth(profile?: string): Promise<{
   usePat?: boolean;
   configFile?: string;
   workspaceId?: string;
+  /** Environment variables this run signed in with, which another client doesn't get. */
+  envCredentials?: string[];
 }> {
   const out = await cliOutput(["auth", "describe", "-o", "json"], profile);
   const details = JSON.parse(out)?.details;
@@ -143,19 +157,31 @@ export async function workspaceAuth(profile?: string): Promise<{
           (!p.workspace_id || String(p.workspace_id) === workspaceId),
       )
     : undefined;
+  // Any other setting from the environment (a token, a client secret, an auth type, ...) may make
+  // this run sign in as someone other than the profile, so the profile no longer stands for it.
+  const configuration = details.configuration ?? {};
+  const envCredentials = Object.keys(configuration)
+    .filter(
+      (key) =>
+        configuration[key]?.source?.type === "environment variable" &&
+        !ENV_WITHOUT_IDENTITY.has(key),
+    )
+    .map((key) => String(configuration[key].source.name ?? key));
+  const verified = match && envCredentials.length === 0;
   // The profiles list types a PAT profile only when validated, as ug reads it: else this run's type.
   const authType = match?.auth_type || details.auth_type;
   const file = process.env.DATABRICKS_CONFIG_FILE;
   return {
     host: host.replace(/\/+$/, ""),
-    profile: match ? reported : undefined,
-    profileWorkspaceId: idString(match?.workspace_id),
-    usePat: match ? authType === "pat" : undefined,
+    profile: verified ? reported : undefined,
+    profileWorkspaceId: verified ? idString(match.workspace_id) : undefined,
+    usePat: verified ? authType === "pat" : undefined,
     // The file the profile was found in, absolute, so another client reads the same one.
     configFile: file
       ? nodePath.resolve(file.replace(/^~(?=$|[\\/])/, os.homedir()))
       : undefined,
     workspaceId,
+    envCredentials: envCredentials.length ? envCredentials : undefined,
   };
 }
 

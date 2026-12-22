@@ -201,7 +201,7 @@ describe("appkit mcp", () => {
       "     uv tool install git+https://github.com/databricks/unity-gateway@73e0d197d0f454dae0b65e02f9b2d12665acae9b",
     );
     expect(log).toHaveBeenCalledWith(
-      '  then set "command" below to the path `which ug` prints.\n',
+      '  then set "command" below to the path `which ug` prints (`where ug` on Windows).\n',
     );
     expect(
       log.mock.calls.filter(([msg]: string[]) =>
@@ -777,9 +777,121 @@ describe("appkit mcp", () => {
   });
 
   it("skips relative PATH entries when finding ug and databricks", async () => {
-    vi.stubEnv("PATH", path.relative(process.cwd(), binDir));
+    // ug only in a relative entry: the entry falls back to a bare "ug".
+    const other = fs.mkdtempSync(
+      path.join(process.env.TMPDIR ?? os.tmpdir(), "mcp-rel-"),
+    );
+    fs.renameSync(path.join(binDir, "ug"), path.join(other, "ug"));
+    vi.stubEnv(
+      "PATH",
+      `${path.relative(process.cwd(), other)}${path.delimiter}${binDir}`,
+    );
     await run("register", FQN, "--app", "my-app");
     expect(desktopEntry().command).toBe("ug");
+    fs.rmSync(other, { recursive: true, force: true });
+  });
+
+  it("prints no client setup when the databricks CLI is only in node_modules/.bin or a relative entry", async () => {
+    // Registration can run such a CLI (npx puts node_modules/.bin on PATH), but the clients run
+    // outside this project, and a project's binary shouldn't go into their config.
+    const bins = path.join(binDir, "project", "node_modules", ".bin");
+    fs.mkdirSync(bins, { recursive: true });
+    fs.renameSync(
+      path.join(binDir, "databricks"),
+      path.join(bins, "databricks"),
+    );
+    for (const entry of [bins, path.relative(process.cwd(), bins)]) {
+      vi.stubEnv("PATH", `${entry}${path.delimiter}${binDir}`);
+      log.mockClear();
+      await run("register", FQN, "--app", "my-app");
+      const out = log.mock.calls.flat().join("\n");
+      expect(out).not.toContain("mcpServers");
+      expect(out).not.toContain("ug mcp add");
+      expect(out).toContain(
+        "  3-4. The Claude Code and Claude Desktop setup is not printed: the `databricks` CLI was found only in a project's node_modules/.bin or a relative PATH entry",
+      );
+      expect(process.exitCode).toBeUndefined();
+    }
+  });
+
+  it("prints no client setup when the run signed in with credentials from the environment", async () => {
+    // What `auth describe` reports with DATABRICKS_TOKEN set next to a listed profile: the token,
+    // not the profile, may be what registered the service.
+    const withEnvToken = JSON.stringify({
+      details: {
+        host: "https://ws.example.com",
+        configuration: {
+          profile: {
+            value: "DEFAULT",
+            source: { type: "flag", name: "--profile" },
+          },
+          host: {
+            source: { type: "config file", name: "/home/me/.databrickscfg" },
+          },
+          token: {
+            value: "********",
+            source: { type: "environment variable", name: "DATABRICKS_TOKEN" },
+          },
+          workspace_id: { value: "123" },
+        },
+      },
+    });
+    const base = respond;
+    respond = (args) =>
+      args[1] === "describe" ? ok(withEnvToken) : base(args);
+    await run("register", FQN, "--app", "my-app");
+    const out = log.mock.calls.flat().join("\n");
+    expect(out).not.toContain("mcpServers");
+    expect(out).not.toContain("ug mcp add");
+    expect(out).toContain(
+      "  3-4. The Claude Code and Claude Desktop setup is not printed: this run signed in with credentials from DATABRICKS_TOKEN, which Claude Code and Claude Desktop don't get",
+    );
+
+    // Settings that don't change who signs in may still come from the environment.
+    respond = (args) =>
+      args[1] === "describe"
+        ? ok(
+            JSON.stringify({
+              details: {
+                host: "https://ws.example.com",
+                configuration: {
+                  profile: {
+                    value: "DEFAULT",
+                    source: {
+                      type: "environment variable",
+                      name: "DATABRICKS_CONFIG_PROFILE",
+                    },
+                  },
+                  warehouse_id: {
+                    value: "abc",
+                    source: {
+                      type: "environment variable",
+                      name: "DATABRICKS_WAREHOUSE_ID",
+                    },
+                  },
+                  workspace_id: { value: "123" },
+                },
+              },
+            }),
+          )
+        : base(args);
+    log.mockClear();
+    await run("register", FQN, "--app", "my-app");
+    expect(desktopEntry().args.slice(-2)).toEqual(["--profile", "DEFAULT"]);
+  });
+
+  it("leaves out the Claude Code command for a service name with a comma, which ug reads as a list", async () => {
+    await run("register", "main.default.my,app", "--app", "my-app");
+    expect(log).toHaveBeenCalledWith(
+      "     Not printed: `ug mcp add --names` reads the comma in main.default.my,app as a list of names.\n",
+    );
+    expect(log.mock.calls.flat().join("\n")).not.toContain(
+      "ug mcp add --agents",
+    );
+    // The Desktop entry addresses the service by URL, so it is still printed.
+    expect(desktopEntry("main.default.my,app").args[2]).toBe(
+      "https://ws.example.com/ai-gateway/mcp-services/main.default.my%2Capp",
+    );
   });
 
   it("skips node_modules folders, which npx puts first on PATH, when finding ug and databricks", async () => {
