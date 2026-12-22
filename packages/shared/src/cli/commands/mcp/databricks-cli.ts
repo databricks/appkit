@@ -112,6 +112,8 @@ export async function workspaceAuth(profile?: string): Promise<{
   profile?: string;
   profileWorkspaceId?: string;
   usePat?: boolean;
+  /** How the profile signs in, as the CLI names it (`databricks-cli`, `pat`, `oauth-m2m`, ...). */
+  authType?: string;
   configFile?: string;
   workspaceId?: string;
   /** Environment variables this run signed in with, which another client doesn't get. */
@@ -176,6 +178,10 @@ export async function workspaceAuth(profile?: string): Promise<{
     profile: verified ? reported : undefined,
     profileWorkspaceId: verified ? idString(match.workspace_id) : undefined,
     usePat: verified ? authType === "pat" : undefined,
+    authType:
+      verified && typeof authType === "string" && authType
+        ? authType
+        : undefined,
     // The file the profile was found in, absolute, so another client reads the same one.
     configFile: file
       ? nodePath.resolve(file.replace(/^~(?=$|[\\/])/, os.homedir()))

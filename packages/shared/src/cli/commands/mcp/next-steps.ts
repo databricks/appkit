@@ -102,6 +102,10 @@ function safeForCredentials(host: string): boolean {
   }
 }
 
+// The sign-ins ug can get a token for: `databricks auth token`, which covers only the OAuth profiles
+// `databricks auth login` writes, and a profile's personal access token with --use-pat.
+const UG_AUTH_TYPES = new Set(["databricks-cli", "pat"]);
+
 // Pinned to the commit of the v0.2.8 release (a tag can be moved); bump it with ug releases.
 const UG_INSTALL =
   "git+https://github.com/databricks/unity-gateway@73e0d197d0f454dae0b65e02f9b2d12665acae9b";
@@ -112,6 +116,7 @@ export function printNextSteps({
   profile,
   profileWorkspaceId,
   usePat,
+  authType,
   configFile,
   workspaceId,
   hostType,
@@ -125,6 +130,8 @@ export function printNextSteps({
   profileWorkspaceId?: string;
   /** The profile authenticates with a personal access token. */
   usePat?: boolean;
+  /** How the profile signs in, as the CLI names it. */
+  authType?: string;
   /** The Databricks config file the profile was checked in, when not the default one. */
   configFile?: string;
   workspaceId?: string;
@@ -168,7 +175,9 @@ export function printNextSteps({
           ? "the `databricks` CLI was found only in a project's node_modules/.bin or a relative PATH entry, which Claude Code and Claude Desktop don't run. Install it (https://docs.databricks.com/dev-tools/cli/install) and run this command again."
           : !profile
             ? `no Databricks CLI profile for this workspace was found, and both clients sign in with one. Create it with \`${login ?? "databricks auth login"}\`${configFile ? ` with DATABRICKS_CONFIG_FILE set to ${configFile}` : ""}, then run this command again with --profile <its name>.`
-            : undefined;
+            : !authType || !UG_AUTH_TYPES.has(authType)
+              ? `profile ${profile} signs in with ${authType ?? "an unknown auth type"}, and ug can get a token only for a profile from \`databricks auth login\` or one with a personal access token. Create one with \`${login ?? "databricks auth login"}\`${configFile ? ` with DATABRICKS_CONFIG_FILE set to ${configFile}` : ""}, then run this command again with --profile <its name>.`
+              : undefined;
   if (withheld || !profile || !databricks) {
     console.log(
       `  3-4. The Claude Code and Claude Desktop setup is not printed: ${withheld}`,

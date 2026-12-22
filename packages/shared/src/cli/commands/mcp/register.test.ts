@@ -19,7 +19,7 @@ vi.mock("node:child_process", () => ({
       args[i] = fs.readFileSync(args[i].slice(1), "utf-8");
     }
     calls.push(args);
-    const r = respond(args);
+    const r = describedWithAuthType(args, respond(args));
     if (r.err !== undefined || r.code) {
       cb(
         Object.assign(new Error(r.err ?? ""), { code: r.code }),
@@ -29,6 +29,25 @@ vi.mock("node:child_process", () => ({
     } else cb(null, r.out ?? "", "");
   },
 }));
+
+// The real `auth describe` always names the auth type it signed in with; a fixture that names none
+// stands for a `databricks auth login` (OAuth U2M) profile. `auth_type: null` is "none reported".
+function describedWithAuthType(
+  args: string[],
+  r: { out?: string; err?: string; code?: string },
+) {
+  if (args[0] !== "auth" || args[1] !== "describe" || !r.out) return r;
+  try {
+    const parsed = JSON.parse(r.out);
+    if (parsed?.details && !("auth_type" in parsed.details)) {
+      parsed.details.auth_type = "databricks-cli";
+      return { ...r, out: JSON.stringify(parsed) };
+    }
+  } catch {
+    // Not JSON: passed through, as the command must handle it.
+  }
+  return r;
+}
 
 import { mcpCommand } from "./index";
 
@@ -813,6 +832,51 @@ describe("appkit mcp", () => {
       expect(process.exitCode).toBeUndefined();
     }
   });
+
+  it.each([
+    ["oauth-m2m", "oauth-m2m"],
+    ["azure-cli", "azure-cli"],
+    ["an unknown auth type", null],
+  ])(
+    "prints no client setup for a profile that signs in with %s, which ug can't get a token for",
+    async (label, authType) => {
+      // ug gets its token from `databricks auth token`, which only covers `databricks auth login`
+      // (OAuth U2M) profiles, or uses a personal access token with --use-pat.
+      const base = respond;
+      respond = (args) =>
+        args[1] === "profiles"
+          ? ok(
+              listed({
+                name: "DEFAULT",
+                host: "https://ws.example.com",
+                workspace_id: "123",
+                ...(authType ? { auth_type: authType } : {}),
+              }),
+            )
+          : args[1] === "describe"
+            ? ok(
+                JSON.stringify({
+                  details: {
+                    host: "https://ws.example.com",
+                    auth_type: authType,
+                    configuration: {
+                      profile: { value: "DEFAULT" },
+                      workspace_id: { value: "123" },
+                    },
+                  },
+                }),
+              )
+            : base(args);
+      await run("register", FQN, "--app", "my-app");
+      const out = log.mock.calls.flat().join("\n");
+      expect(out).not.toContain("mcpServers");
+      expect(out).not.toContain("ug mcp add");
+      expect(out).toContain(
+        `  3-4. The Claude Code and Claude Desktop setup is not printed: profile DEFAULT signs in with ${label}, and ug can get a token only for a profile from \`databricks auth login\` or one with a personal access token.`,
+      );
+      expect(process.exitCode).toBeUndefined();
+    },
+  );
 
   it("prints no client setup when the run signed in with credentials from the environment", async () => {
     // What `auth describe` reports with DATABRICKS_TOKEN set next to a listed profile: the token,
