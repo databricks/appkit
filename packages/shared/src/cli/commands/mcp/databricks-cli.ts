@@ -82,12 +82,12 @@ function originOf(url: unknown): string | undefined {
 }
 
 /**
- * A workspace id as the CLI or an API gives it (a string or a number); undefined if absent or not
- * an id, so nothing else from a response reaches a printed line or URL.
+ * A workspace id as the CLI or an API gives it (a string or a number); undefined if absent or not a
+ * numeric id below 2^53, the only kind ug accepts, so nothing else from a response gets printed.
  */
 function idString(v: unknown): string | undefined {
   const id = typeof v === "number" || typeof v === "string" ? String(v) : "";
-  return /^[\w-]+$/.test(id) ? id : undefined;
+  return /^\d+$/.test(id) && Number(id) < 2 ** 53 ? id : undefined;
 }
 
 // Settings an environment variable may supply without changing who signs in: the profile and its

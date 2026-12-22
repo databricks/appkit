@@ -106,6 +106,8 @@ describe("appkit mcp", () => {
     }
     vi.stubEnv("PATH", binDir);
     vi.stubEnv("DATABRICKS_CONFIG_FILE", undefined);
+    // ug's saved state (~/.ucode/state.json) is read too: never the developer's own.
+    vi.stubEnv("HOME", binDir);
     // What a single-workspace host answers.
     hostConfig = vi.fn(async () =>
       Response.json({ host_type: "workspace", workspace_id: "123" }),
@@ -439,6 +441,11 @@ describe("appkit mcp", () => {
       [
         "200 with host_type workspace for another workspace",
         json({ host_type: "workspace", workspace_id: "999" }),
+        "keep",
+      ],
+      [
+        "200 with host_type workspace and an array workspace_id",
+        json({ host_type: "workspace", workspace_id: ["123"] }),
         "keep",
       ],
       [
@@ -877,6 +884,161 @@ describe("appkit mcp", () => {
       expect(process.exitCode).toBeUndefined();
     },
   );
+
+  describe("with ug's saved state", () => {
+    const saveUgState = (state: unknown) => {
+      fs.mkdirSync(path.join(binDir, ".ucode"), { recursive: true });
+      fs.writeFileSync(
+        path.join(binDir, ".ucode", "state.json"),
+        JSON.stringify(state),
+      );
+    };
+    const workspace = (usePat: boolean) => ({
+      workspace_id: "123",
+      ...(usePat && { use_pat: true }),
+    });
+
+    it("prints no client setup when ug's active workspace signs in with a personal access token", async () => {
+      // `ug mcp-proxy` takes use_pat from ug's active workspace whatever its --profile says.
+      saveUgState({
+        state_version: 3,
+        current_workspace: "https://other.example.com",
+        workspaces: { "https://other.example.com": workspace(true) },
+      });
+      await run("register", FQN, "--app", "my-app");
+      const out = log.mock.calls.flat().join("\n");
+      expect(out).not.toContain("mcpServers");
+      expect(out).not.toContain("ug mcp add");
+      expect(out).toContain(
+        "  3-4. The Claude Code and Claude Desktop setup is not printed: ug's active workspace is set up to sign in with a personal access token, and `ug mcp-proxy`, which both clients run, would sign in that way instead of with profile DEFAULT. Switch ug with `ug configure --workspace https://ws.example.com --profile DEFAULT` (without --use-pat), then run this command again.",
+      );
+    });
+
+    it("follows ug's current workspace key on a host that serves several workspaces", async () => {
+      saveUgState({
+        state_version: 3,
+        current_workspace: "https://other.example.com",
+        current_workspace_key: "https://other.example.com?w=7",
+        workspaces: {
+          "https://other.example.com": {
+            alias_of: "https://other.example.com?w=7",
+          },
+          "https://other.example.com?w=7": workspace(true),
+        },
+      });
+      await run("register", FQN, "--app", "my-app");
+      expect(log.mock.calls.flat().join("\n")).toContain(
+        "ug's active workspace is set up to sign in with a personal access token",
+      );
+    });
+
+    it.each([
+      [
+        "a PAT workspace that isn't the active one",
+        {
+          state_version: 3,
+          current_workspace: "https://ws.example.com",
+          workspaces: {
+            "https://ws.example.com": workspace(false),
+            "https://other.example.com": workspace(true),
+          },
+        },
+      ],
+      [
+        "another state version, which ug reads as no state",
+        {
+          state_version: 2,
+          current_workspace: "https://other.example.com",
+          workspaces: { "https://other.example.com": workspace(true) },
+        },
+      ],
+    ])("still prints the client setup with %s", async (_case, state) => {
+      saveUgState(state);
+      await run("register", FQN, "--app", "my-app");
+      expect(desktopEntry().args.slice(-2)).toEqual(["--profile", "DEFAULT"]);
+    });
+
+    it("still prints the Desktop entry for a PAT profile, which passes --use-pat itself", async () => {
+      saveUgState({
+        state_version: 3,
+        current_workspace: "https://other.example.com",
+        workspaces: { "https://other.example.com": workspace(true) },
+      });
+      const base = respond;
+      respond = (args) =>
+        args[1] === "profiles"
+          ? ok(
+              listed({
+                name: "DEFAULT",
+                host: "https://ws.example.com",
+                auth_type: "pat",
+              }),
+            )
+          : base(args);
+      await run("register", FQN, "--app", "my-app");
+      expect(desktopEntry().args.slice(-3)).toEqual([
+        "--profile",
+        "DEFAULT",
+        "--use-pat",
+      ]);
+    });
+  });
+
+  it("accepts only a numeric workspace id, the only kind ug takes", async () => {
+    const base = respond;
+    respond = (args) =>
+      args[1] === "describe"
+        ? ok(
+            JSON.stringify({
+              details: {
+                host: "https://ws.example.com",
+                configuration: {
+                  profile: { value: "DEFAULT" },
+                  workspace_id: { value: "abc" },
+                },
+              },
+            }),
+          )
+        : args[2] === "/api/2.1/unity-catalog/current-metastore-assignment"
+          ? ok("{}")
+          : base(args);
+    await run("register", FQN, "--app", "my-app");
+    const out = log.mock.calls.flat().join("\n");
+    expect(out).toContain(
+      `     https://ws.example.com/mcp-service-login?name=${FQN}\n`,
+    );
+    expect(out).not.toContain("abc");
+  });
+
+  it("quotes an argument that starts with `=`, which zsh would replace with a command's path", async () => {
+    const base = respond;
+    respond = (args) =>
+      args[1] === "profiles"
+        ? ok(
+            listed({
+              name: "=ls",
+              host: "https://ws.example.com",
+              workspace_id: "123",
+            }),
+          )
+        : args[1] === "describe"
+          ? ok(
+              JSON.stringify({
+                details: {
+                  host: "https://ws.example.com",
+                  configuration: {
+                    profile: { value: "=ls" },
+                    workspace_id: { value: "123" },
+                  },
+                },
+              }),
+            )
+          : base(args);
+    await run("register", FQN, "--app", "my-app");
+    expect(log).toHaveBeenCalledWith(
+      `     ug mcp add --agents claude --profile "=ls" --names ${FQN}`,
+    );
+  });
 
   it("prints no client setup when the run signed in with credentials from the environment", async () => {
     // What `auth describe` reports with DATABRICKS_TOKEN set next to a listed profile: the token,

@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 import { encodeFqn } from "./databricks-cli";
@@ -30,7 +31,8 @@ function findOnPath(cmd: string): string | undefined {
  * them, no quoting is safe everywhere: undefined.
  */
 function quote(arg: string): string | undefined {
-  if (/^[\w+=:./-]+$/.test(arg)) return arg;
+  // A leading `=` is a command lookup in zsh (`=ls` becomes /usr/bin/ls), so it gets quoted.
+  if (/^[\w+:./-][\w+=:./-]*$/.test(arg)) return arg;
   // Printable ASCII only, so no control or look-alike character hides in the pasted line.
   return /^[ -~]+$/.test(arg) && !/["$`\\!%^]/.test(arg)
     ? `"${arg}"`
@@ -59,7 +61,9 @@ function provesSingleWorkspace(
   return (
     typeof type === "string" &&
     type.toLowerCase() === "workspace" &&
-    (workspaceId === undefined || String(id) === workspaceId)
+    (workspaceId === undefined ||
+      ((typeof id === "string" || typeof id === "number") &&
+        String(id) === workspaceId))
   );
 }
 
@@ -100,6 +104,37 @@ function safeForCredentials(host: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Whether ug's active workspace is set up with a personal access token (`ug configure --use-pat`).
+ * `ug mcp-proxy`, which both clients run, signs in that way whatever its --profile, so an OAuth
+ * profile would not be used. Read as ug reads it: a missing or other-version file is no state.
+ * shortcut: mirrors the state format (state_version 3) of the pinned ug; revisit when bumping it.
+ */
+function ugActiveWorkspaceUsesPat(): boolean {
+  let full: any;
+  try {
+    full = JSON.parse(
+      fs.readFileSync(path.join(os.homedir(), ".ucode", "state.json"), "utf-8"),
+    );
+  } catch {
+    return false;
+  }
+  const current = full?.current_workspace;
+  if (full?.state_version !== 3 || typeof current !== "string" || !current) {
+    return false;
+  }
+  const workspaces = full.workspaces ?? {};
+  const keyed = full.current_workspace_key;
+  const aliased = workspaces[current]?.alias_of;
+  const key =
+    typeof keyed === "string" && keyed.replace(/\?w=.*$/, "") === current
+      ? keyed
+      : typeof aliased === "string" && aliased in workspaces
+        ? aliased
+        : current;
+  return workspaces[key]?.use_pat === true;
 }
 
 // The sign-ins ug can get a token for: `databricks auth token`, which covers only the OAuth profiles
@@ -177,7 +212,9 @@ export function printNextSteps({
             ? `no Databricks CLI profile for this workspace was found, and both clients sign in with one. Create it with \`${login ?? "databricks auth login"}\`${configFile ? ` with DATABRICKS_CONFIG_FILE set to ${configFile}` : ""}, then run this command again with --profile <its name>.`
             : !authType || !UG_AUTH_TYPES.has(authType)
               ? `profile ${profile} signs in with ${authType ?? "an unknown auth type"}, and ug can get a token only for a profile from \`databricks auth login\` or one with a personal access token. Create one with \`${login ?? "databricks auth login"}\`${configFile ? ` with DATABRICKS_CONFIG_FILE set to ${configFile}` : ""}, then run this command again with --profile <its name>.`
-              : undefined;
+              : !usePat && ugActiveWorkspaceUsesPat()
+                ? `ug's active workspace is set up to sign in with a personal access token, and \`ug mcp-proxy\`, which both clients run, would sign in that way instead of with profile ${profile}. Switch ug with \`${shellLine(["ug", "configure", "--workspace", selector ? `${host}?o=${encodeURIComponent(selector)}` : host, "--profile", profile]) ?? "ug configure --workspace <workspace URL> --profile <profile>"}\` (without --use-pat), then run this command again.`
+                : undefined;
   if (withheld || !profile || !databricks) {
     console.log(
       `  3-4. The Claude Code and Claude Desktop setup is not printed: ${withheld}`,
