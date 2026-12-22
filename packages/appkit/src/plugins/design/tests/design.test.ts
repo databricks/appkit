@@ -1,5 +1,6 @@
 import { once } from "node:events";
 import fs from "node:fs";
+import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 
@@ -496,11 +497,8 @@ test("status checks imports of the selected binding without failing unrelated pa
   });
   try {
     await vite.listen();
-    const address = vite.httpServer?.address();
-    if (!address || typeof address === "string")
-      throw new Error("Missing port");
     const response = await fetch(
-      `http://127.0.0.1:${address.port}/design/__status`,
+      new URL("/design/__status", vite.resolvedUrls?.local[0]),
     );
     expect(await response.json()).toMatchObject({
       compiled: false,
@@ -540,10 +538,8 @@ test.each([true, false])(
     const server = api.listen(0, "127.0.0.1");
     try {
       await once(server, "listening");
-      const address = server.address();
-      if (!address || typeof address === "string")
-        throw new Error("Missing port");
-      const base = `http://127.0.0.1:${address.port}`;
+      const { port } = server.address() as AddressInfo;
+      const base = `http://127.0.0.1:${port}`;
       const fixtures = `${base}/design/__fixtures/`;
       const url = "v1/orders";
       const post = (target = url, body: unknown = { format: "JSON_ARRAY" }) =>

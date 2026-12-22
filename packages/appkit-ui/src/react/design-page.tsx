@@ -1,5 +1,6 @@
 import {
   Component,
+  type ComponentProps,
   createContext,
   type ReactNode,
   type RefObject,
@@ -212,10 +213,9 @@ const defaultErrorFallback = (error: Error) => (
 );
 
 // Only the draft can mark the binding's shell as rendered.
-const BindingShell = createContext<Pick<
-  LastGoodFrameProps,
-  "shell" | "shown"
-> | null>(null);
+const BindingShell = createContext<ComponentProps<typeof MarkRendered> | null>(
+  null,
+);
 
 export interface DesignPageProps {
   /** @internal Give the binding its own error boundary. */

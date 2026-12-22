@@ -339,13 +339,8 @@ export const BINDINGS_ID = "virtual:appkit-design-bindings.mjs";
 /** Keep the binding mounted across draft remounts. */
 export const BINDING_MODULE = `
 import { lazy } from "react";
-const boundaries = new Set();
-function retryFailed() {
-  for (const boundary of boundaries) {
-    if (boundary.failed) boundary.retry();
-  }
-}
 import { initialBindings } from "${BINDINGS_ID}";
+
 let bindings = initialBindings;
 const bindingPath = (name) => "/src/design/bindings/" + name + ".tsx";
 // Accept glob changes here so Vite doesn't reload unrelated tabs.
@@ -365,6 +360,14 @@ if (import.meta.hot) import.meta.hot.accept("${BINDINGS_ID}", async (next) => {
   }
   if (before || after) location.reload();
 });
+
+const boundaries = new Set();
+function retryFailed() {
+  for (const boundary of boundaries) {
+    if (boundary.failed) boundary.retry();
+  }
+}
+
 function withBinding(name, render, report, pendingFallback) {
   const key = bindingPath(name);
   const loadBinding = async () => {

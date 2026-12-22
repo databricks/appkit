@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import {
   cpSync,
   existsSync,
@@ -304,39 +304,9 @@ export function runTemplateSmoke(
         stdio: "inherit",
         detached: true,
       });
-      let startError: Error | undefined;
-      child.once("error", (error) => {
-        startError = error;
-      });
       try {
-        const deadline = Date.now() + 30_000;
-        let ready = false;
-        while (Date.now() < deadline) {
-          if (startError) throw startError;
-          assert(
-            child.exitCode === null && child.signalCode === null,
-            "App exited before becoming ready",
-          );
-          try {
-            const response = await fetch(`http://127.0.0.1:${port}/health`, {
-              signal: AbortSignal.timeout(1000),
-            });
-            if (response.ok) {
-              assert.deepEqual(await response.json(), { status: "ok" });
-              ready = true;
-              break;
-            }
-          } catch (error) {
-            if (
-              !(error instanceof TypeError) &&
-              !(error instanceof DOMException)
-            )
-              throw error;
-          }
-          await delay(200);
-        }
-        assert(ready, "App did not become healthy within 30 seconds");
-        const response = await fetch(`http://127.0.0.1:${port}/`, {
+        const origin = await waitForApp(child, port);
+        const response = await fetch(`${origin}/`, {
           signal: AbortSignal.timeout(5000),
         });
         assert.equal(response.status, 200);
@@ -346,12 +316,9 @@ export function runTemplateSmoke(
         const assetPath = html.match(/src="(\/assets\/[^"]+\.js)"/)?.[1];
         assert(assetPath, "Built HTML must reference a client bundle");
         assert(servedHtml.includes(assetPath));
-        const assetResponse = await fetch(
-          `http://127.0.0.1:${port}${assetPath}`,
-          {
-            signal: AbortSignal.timeout(5000),
-          },
-        );
+        const assetResponse = await fetch(origin + assetPath, {
+          signal: AbortSignal.timeout(5000),
+        });
         assert.equal(assetResponse.status, 200);
         assert.equal(
           await assetResponse.text(),
@@ -408,6 +375,36 @@ function writeQueryTypes(
   );
 }
 
+async function waitForApp(child: ChildProcess, port: number) {
+  let startError: Error | undefined;
+  child.once("error", (error) => {
+    startError = error;
+  });
+  const origin = `http://127.0.0.1:${port}`;
+  const deadline = Date.now() + 30_000;
+  while (Date.now() < deadline) {
+    if (startError) throw startError;
+    assert(
+      child.exitCode === null && child.signalCode === null,
+      "App exited before becoming ready",
+    );
+    try {
+      const response = await fetch(`${origin}/health`, {
+        signal: AbortSignal.timeout(1000),
+      });
+      if (response.ok) {
+        assert.deepEqual(await response.json(), { status: "ok" });
+        return origin;
+      }
+    } catch (error) {
+      if (!(error instanceof TypeError) && !(error instanceof DOMException))
+        throw error;
+    }
+    await delay(200);
+  }
+  assert.fail("App did not become healthy within 30 seconds");
+}
+
 async function stopApp(pid: number | undefined) {
   if (!pid) return;
   const signal = (name: NodeJS.Signals | 0): boolean => {
@@ -432,7 +429,7 @@ async function assertDelivery(response: Response, destination: string) {
     response.headers.get("content-type") ?? "",
     /^text\/event-stream(?:;|$)/i,
   );
-  // Like the browser, ignore the unfinished tail and stop at the first terminal event.
+  // SSE only dispatches frames terminated by a blank line.
   const frames = (await response.text()).replace(/\r\n/g, "\n").split("\n\n");
   for (const frame of frames.slice(0, -1)) {
     const lines = frame.split("\n").filter((line) => line.startsWith("data:"));
@@ -522,23 +519,7 @@ async function checkDesignFixtures(
       },
     );
     try {
-      const origin = `http://127.0.0.1:${port}`;
-      const deadline = Date.now() + 30000;
-      while (
-        !(
-          await fetch(origin + "/health", {
-            signal: AbortSignal.timeout(1000),
-          }).catch(() => null)
-        )?.ok
-      ) {
-        assert(
-          child.exitCode === null &&
-            child.signalCode === null &&
-            Date.now() < deadline,
-          `${mode} server did not start`,
-        );
-        await delay(200);
-      }
+      const origin = await waitForApp(child, port);
       const post = (url: string) =>
         fetch(origin + url, {
           method: "POST",
