@@ -253,6 +253,37 @@ describe("MCP HTTP", () => {
         .readOnlyHint,
     ).toBe(true);
   });
+  it("accepts slightly off-spec JSON-RPC that the SDK would reject", async () => {
+    const list = { id: 7, method: "tools/list" };
+    for (const message of [
+      list,
+      { jsonrpc: "2.0", ...list, params: null },
+      { jsonrpc: "2.0", ...list, extra: "dropped" },
+    ]) {
+      const response = await fetch(url, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(message),
+      });
+      expect(response.status).toBe(200);
+      const text = await response.text();
+      const payload = JSON.parse(
+        (
+          text.split("\n").find((line) => line.startsWith("data: ")) ?? text
+        ).replace(/^data: /, ""),
+      );
+      expect(payload.id).toBe(7);
+      expect(payload.result.tools.length).toBeGreaterThan(0);
+    }
+    // A body with no method is still not a request.
+    const invalid = await fetch(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ jsonrpc: "2.0", id: 7 }),
+    });
+    expect(invalid.status).toBe(400);
+    expect(((await invalid.json()) as any).error.code).toBe(-32600);
+  });
   it("maps parser and authentication errors", async () => {
     const bad = await fetch(url, { method: "POST", headers, body: "{" });
     expect(bad.status).toBe(400);

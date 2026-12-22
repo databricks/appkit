@@ -10,6 +10,33 @@ import { createLogger } from "../../logging/logger";
 
 const logger = createLogger("mcp");
 
+const JSON_RPC_KEYS = new Set([
+  "jsonrpc",
+  "id",
+  "method",
+  "params",
+  "result",
+  "error",
+]);
+
+/**
+ * Repair JSON-RPC that some MCP clients send slightly off spec: a missing
+ * `jsonrpc`, `params: null` or extra top-level fields. The SDK rejects each of
+ * these as an invalid message (-32600), so this only changes requests that
+ * would fail; anything else passes through as sent.
+ */
+export function normalizeJsonRpc(body: unknown): unknown {
+  if (Array.isArray(body)) return body.map(normalizeJsonRpc);
+  if (body === null || typeof body !== "object") return body;
+  const message: Record<string, unknown> = { jsonrpc: "2.0" };
+  for (const [key, value] of Object.entries(body)) {
+    if (!JSON_RPC_KEYS.has(key) || (key === "params" && value === null))
+      continue;
+    message[key] = value;
+  }
+  return message;
+}
+
 // What a browser MCP client sends; identity headers such as x-forwarded-access-token are never allowed.
 const allowedHeaders =
   "content-type, accept, authorization, mcp-protocol-version, mcp-session-id, mcp-method, mcp-name, last-event-id";

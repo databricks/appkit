@@ -22,7 +22,7 @@ import { createLogger } from "../../logging/logger";
 import { Plugin, toPlugin } from "../../plugin";
 import { defineManifest } from "../../registry";
 import { loadMcpDir } from "./discover";
-import { mcpErrorHandler, originGuard } from "./http";
+import { mcpErrorHandler, normalizeJsonRpc, originGuard } from "./http";
 import manifest from "./manifest.json";
 import { checkScopes, resolveTools } from "./tools";
 import type { McpPluginConfig } from "./types";
@@ -151,7 +151,7 @@ export class McpPlugin extends Plugin {
       originGuard(allowedOrigins),
       (req, res, next) => {
         Promise.resolve(
-          store.run(req, () => handler(req, res, req.body)),
+          store.run(req, () => handler(req, res, normalizeJsonRpc(req.body))),
         ).catch(next);
       },
     );
