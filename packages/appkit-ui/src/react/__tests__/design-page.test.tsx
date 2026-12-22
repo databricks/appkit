@@ -166,7 +166,7 @@ function startHost(
 ) {
   const handlers: Record<string, (data: object) => void> = {};
   const modules: Record<string, unknown> = {
-    bindings,
+    "virtual:appkit-design-bindings.mjs": { initialBindings: bindings },
     react,
     "react-dom/client": {
       createRoot: (el: HTMLElement) => {
@@ -184,13 +184,10 @@ function startHost(
         `const {${names}} = modules[${JSON.stringify(from)}];`,
     )
     .replace(/^import\.meta\.glob\(.*$/m, "")
-    .replace(
-      'import.meta.glob("/src/design/bindings/*.tsx")',
-      "modules.bindings",
-    )
     .replaceAll("import.meta.hot", "hot")
     .replace("import(/* @vite-ignore */", "load(");
   const hot = {
+    accept: vi.fn(),
     on: (e: string, fn: (data: object) => void) => (handlers[e] = fn),
   };
   new Function("modules", "hot", "load", code)(modules, hot, load);

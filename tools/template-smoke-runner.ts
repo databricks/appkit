@@ -20,7 +20,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { parse } from "yaml";
 
-import { parseSSEResponse } from "../packages/appkit/src/testing/expect-stream";
+import { parseAnalyticsSseMessage } from "../packages/appkit-ui/src/react/hooks/analytics-sse";
 import { NEUTRAL_DATABASE_TYPES } from "../packages/appkit/src/type-generator/database/generate";
 import { generateMetricTypeDeclarations } from "../packages/appkit/src/type-generator/mv-registry/render-types";
 import { convertToQueryType } from "../packages/appkit/src/type-generator/query-registry";
@@ -151,6 +151,7 @@ async function withInstalledApp(
           statement_id: "smoke-query",
           status: { state: "SUCCEEDED" },
           manifest: {
+            format: "JSON_ARRAY",
             schema: {
               column_count: 1,
               columns: [
@@ -361,24 +362,7 @@ export function runTemplateSmoke(
           `${pm}: full build, health check, and client serving passed`,
         );
       } finally {
-        if (child.pid) {
-          const pid = child.pid;
-          const signal = (name: NodeJS.Signals | 0): boolean => {
-            try {
-              process.kill(-pid, name);
-              return true;
-            } catch (error) {
-              if ((error as NodeJS.ErrnoException).code !== "ESRCH")
-                throw error;
-              return false;
-            }
-          };
-          if (signal("SIGTERM")) {
-            for (let attempt = 0; attempt < 50 && signal(0); attempt++)
-              await delay(100);
-            signal("SIGKILL");
-          }
-        }
+        await stopApp(child.pid);
       }
     },
   );
@@ -424,15 +408,43 @@ function writeQueryTypes(
   );
 }
 
+async function stopApp(pid: number | undefined) {
+  if (!pid) return;
+  const signal = (name: NodeJS.Signals | 0): boolean => {
+    try {
+      process.kill(-pid, name);
+      return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+      return false;
+    }
+  };
+  if (signal("SIGTERM")) {
+    for (let attempt = 0; attempt < 50 && signal(0); attempt++)
+      await delay(100);
+    signal("SIGKILL");
+  }
+}
+
 async function assertDelivery(response: Response, destination: string) {
   assert.equal(response.status, 200);
   assert.match(
     response.headers.get("content-type") ?? "",
     /^text\/event-stream(?:;|$)/i,
   );
-  const result = await parseSSEResponse(response);
-  assert.equal(result.eventType, "result");
-  assert.deepEqual(result.data, [{ destination }]);
+  // Like the browser, ignore the unfinished tail and stop at the first terminal event.
+  const frames = (await response.text()).replace(/\r\n/g, "\n").split("\n\n");
+  for (const frame of frames.slice(0, -1)) {
+    const lines = frame.split("\n").filter((line) => line.startsWith("data:"));
+    if (!lines.length) continue;
+    const data = lines.map((line) => line.slice(5).trimStart()).join("\n");
+    const message = parseAnalyticsSseMessage(data, "Design fixture failed");
+    if (message.kind === "warehouse-status") continue;
+    assert.equal(message.kind, "result");
+    assert.deepEqual(message.data, [{ destination }]);
+    return;
+  }
+  assert.fail("Expected a complete analytics result");
 }
 
 async function checkDesignFixtures(
@@ -482,7 +494,7 @@ async function checkDesignFixtures(
         const output = join(file.parentPath, file.name);
         assert.doesNotMatch(
           readFileSync(output, "utf8"),
-          /__fixtures|resolveFixture|Sample Lisbon|["']msw(?:\/|["'])/,
+          /__fixtures|resolveFixture|Sample Lisbon|Sample Paris|Fixture unavailable|["']msw(?:\/|["'])/,
           output,
         );
       }
@@ -499,6 +511,7 @@ async function checkDesignFixtures(
       {
         cwd: appDir,
         stdio: "inherit",
+        detached: true,
         env: {
           ...env,
           APPKIT_DEV_OBO: "false",
@@ -557,10 +570,7 @@ async function checkDesignFixtures(
         );
       }
     } finally {
-      if (child.exitCode === null && child.signalCode === null) {
-        child.kill();
-        await new Promise((resolve) => child.once("exit", resolve));
-      }
+      await stopApp(child.pid);
     }
   }
 }

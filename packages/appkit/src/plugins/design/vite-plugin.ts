@@ -8,6 +8,7 @@ import { z } from "zod";
 
 import {
   BINDING_MODULE,
+  BINDINGS_ID,
   importsMock,
   renderablePartial,
   streamHostModule,
@@ -373,7 +374,7 @@ function withReady(mod, name) {
       );
     }
   }
-  return withBinding(name, (_, pageProps) => createElement(DesignReady, { pageProps }), reportError);
+  return withBinding(name, (_, pageProps) => createElement(DesignReady, { pageProps }), reportError, createElement(Pending));
 }
 
 // After a hot edit: drop earlier errors, settle and report again.
@@ -907,6 +908,7 @@ export function designVitePlugin({
         if (
           id.startsWith(ENTRY_PREFIX) ||
           id.startsWith(STREAM_HOST_PREFIX) ||
+          id === BINDINGS_ID ||
           id === APP_READY_ID
         ) {
           return `\0${id}`;
@@ -940,6 +942,9 @@ export function designVitePlugin({
     },
 
     async load(id) {
+      if (id === `\0${BINDINGS_ID}`) {
+        return 'export const initialBindings = import.meta.glob("/src/design/bindings/*.tsx");';
+      }
       if (id === `\0${APP_READY_ID}`) return appReadyModule(builderOrigins);
       if (
         id.startsWith(`\0${STREAM_HOST_PREFIX}`) &&
@@ -1187,17 +1192,24 @@ export function designVitePlugin({
                 !!report &&
                 report.version === pageVersion(server.config.root, page.name);
               const file = resolveDesignPage(server.config.root, page.path);
-              const pageCompileError = file
+              const binding = `/src/design/bindings/${page.name}.tsx`;
+              let pageCompileError = file
                 ? await compileGraph(
                     server,
                     `/${path.relative(server.config.root, file).split(path.sep).join("/")}`,
                   )
                 : "missing";
+              if (
+                !pageCompileError &&
+                fs.existsSync(path.join(root, binding))
+              ) {
+                pageCompileError = await compileGraph(server, binding);
+              }
               const info = {
                 ...page,
                 compiled: pageCompileError === undefined,
                 ...(pageCompileError ? { compileError: pageCompileError } : {}),
-                rendered: known && report.rendered,
+                rendered: !pageCompileError && known && report.rendered,
                 errors: known ? report.errors : null,
               };
               return { ...info, state: pageState(info) };
@@ -1239,6 +1251,7 @@ export function designVitePlugin({
           res.end(
             JSON.stringify({
               ...status,
+              ready: compiled && status.ready,
               pages,
               compiled,
               ...(compileError ? { compileError } : {}),

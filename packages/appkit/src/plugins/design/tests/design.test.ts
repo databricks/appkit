@@ -434,6 +434,89 @@ describe("page entry", () => {
   });
 });
 
+test("adding or removing a binding does not reload every connected app tab", async () => {
+  const root = clientWith({
+    "src/design/index.tsx": PAGE,
+    "stub.js": "export {};",
+  });
+  const vite = await createServer({
+    root,
+    configFile: false,
+    plugins: [designVitePlugin()],
+    resolve: {
+      alias: [
+        {
+          find: /^(react|react-dom\/client|@databricks\/appkit-ui\/react\/beta)$/,
+          replacement: path.join(root, "stub.js"),
+        },
+      ],
+    },
+    server: { middlewareMode: true, watch: null, ws: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  try {
+    const client = vite.environments.client;
+    const send = vi.spyOn(client.hot, "send");
+    const entry = "virtual:appkit-design-page:index.tsx.mjs";
+    await client.transformRequest(entry);
+    const mod = await client.moduleGraph.getModuleByUrl(entry);
+    for (const dep of mod?.importedModules ?? [])
+      await client.transformRequest(dep.url);
+    const file = path.join(root, "src/design/bindings/other.tsx");
+    for (const event of ["add", "unlink"] as const) {
+      send.mockClear();
+      vite.watcher.emit(event, file);
+      await vi.waitFor(() => expect(send).toHaveBeenCalled());
+      expect(send).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: "full-reload" }),
+      );
+      expect(send).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "update" }),
+      );
+    }
+  } finally {
+    await vite.close();
+  }
+});
+
+test("status checks imports of the selected binding without failing unrelated pages", async () => {
+  const root = clientWith({
+    "src/design/index.tsx": PAGE,
+    "src/design/pages/orders.tsx": PAGE,
+    "src/design/bindings/index.tsx": `import './broken';\n${PAGE}`,
+    "src/design/bindings/broken.ts": "export const bad = {;",
+  });
+  const vite = await createServer({
+    root,
+    configFile: false,
+    logLevel: "silent",
+    plugins: [designVitePlugin()],
+    server: { host: "127.0.0.1", port: 0, hmr: false, ws: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  try {
+    await vite.listen();
+    const address = vite.httpServer?.address();
+    if (!address || typeof address === "string")
+      throw new Error("Missing port");
+    const response = await fetch(
+      `http://127.0.0.1:${address.port}/design/__status`,
+    );
+    expect(await response.json()).toMatchObject({
+      compiled: false,
+      ready: false,
+      waitingFor: "compile",
+      compileError: expect.stringContaining("broken.ts"),
+      pages: [
+        { name: "index", state: "compile-error" },
+        { name: "orders", compiled: true },
+      ],
+    });
+  } finally {
+    await vite.close();
+  }
+});
+
 test.each([true, false])(
   "explicit fixture POSTs only (parsed JSON: %s)",
   async (parsed) => {

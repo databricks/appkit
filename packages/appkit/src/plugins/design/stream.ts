@@ -334,6 +334,8 @@ export function importsMock(program: unknown): boolean {
   return walk(program);
 }
 
+export const BINDINGS_ID = "virtual:appkit-design-bindings.mjs";
+
 /** Keep the binding mounted across draft remounts. */
 export const BINDING_MODULE = `
 import { lazy } from "react";
@@ -343,12 +345,30 @@ function retryFailed() {
     if (boundary.failed) boundary.retry();
   }
 }
-const bindings = import.meta.glob("/src/design/bindings/*.tsx");
-function withBinding(name, render, report) {
-  const load = bindings["/src/design/bindings/" + name + ".tsx"];
-  if (!load) return (props) => render(props);
+import { initialBindings } from "${BINDINGS_ID}";
+let bindings = initialBindings;
+const bindingPath = (name) => "/src/design/bindings/" + name + ".tsx";
+// Accept glob changes here so Vite doesn't reload unrelated tabs.
+if (import.meta.hot) import.meta.hot.accept("${BINDINGS_ID}", async (next) => {
+  if (!next) return;
+  const path = location.pathname.split("/").filter(Boolean);
+  const key = bindingPath(path.length === 1 ? "index" : path.at(-1));
+  const before = bindings[key];
+  bindings = next.initialBindings;
+  const after = bindings[key];
+  if (before && after) {
+    try {
+      if (await before() === await after()) return;
+    } catch {
+      // Let the reloaded preview show the binding error.
+    }
+  }
+  if (before || after) location.reload();
+});
+function withBinding(name, render, report, pendingFallback) {
+  const key = bindingPath(name);
   const loadBinding = async () => {
-    const { default: Binding, source } = await load();
+    const { default: Binding, source } = await bindings[key]();
     const live = source?.kind === "live" && source.revision === undefined;
     const fixture = source?.kind === "fixture" && typeof source.revision === "string" && source.revision;
     if (!live && !fixture) {
@@ -356,7 +376,7 @@ function withBinding(name, render, report) {
     }
     return { default: (props) => createElement(Binding, { source }, (pageProps) => render(props, pageProps)) };
   };
-  return class DesignBinding extends Component {
+  class DesignBinding extends Component {
     state = { Bound: lazy(loadBinding) };
     failed = false;
     onError = (error) => {
@@ -372,10 +392,11 @@ function withBinding(name, render, report) {
     }
     render() {
       return createElement(DesignPage,
-        { bindingShell: true, onError: this.onError, resetKey: this.state.Bound },
+        { bindingShell: true, pendingFallback, onError: this.onError, resetKey: this.state.Bound },
         createElement(this.state.Bound, this.props));
     }
-  };
+  }
+  return (props) => bindings[key] ? createElement(DesignBinding, props) : render(props);
 }
 `;
 

@@ -209,10 +209,6 @@ test.each(["pages/deliveries.tsx", "index.tsx"])(
       .replace(/^import \* as initial .*$/m, "const initial = modules.initial;")
       .replace(/^import\.meta\.glob\(.*$/m, "")
       .replace(/import\.meta\.glob\(\[.*\]\)/, "{}")
-      .replace(
-        'import.meta.glob("/src/design/bindings/*.tsx")',
-        "modules.bindings",
-      )
       .replaceAll("import.meta.hot", "undefined");
     const mount = new Function("modules", "window", "addEventListener", code);
     const container = document.body.appendChild(document.createElement("div"));
@@ -231,11 +227,13 @@ test.each(["pages/deliveries.tsx", "index.tsx"])(
             }),
           },
           "@databricks/appkit-ui/react/beta": { DesignPage },
-          bindings: {
-            [`/src/design/bindings/${name}.tsx`]: async () => ({
-              default: Binding,
-              source: selected,
-            }),
+          "virtual:appkit-design-bindings.mjs": {
+            initialBindings: {
+              [`/src/design/bindings/${name}.tsx`]: async () => ({
+                default: Binding,
+                source: selected,
+              }),
+            },
           },
         },
         { fetch: async () => new Response() },
