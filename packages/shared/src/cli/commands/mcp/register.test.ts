@@ -222,7 +222,7 @@ describe("appkit mcp", () => {
       "     uv tool install git+https://github.com/databricks/unity-gateway@73e0d197d0f454dae0b65e02f9b2d12665acae9b",
     );
     expect(log).toHaveBeenCalledWith(
-      '  then set "command" below to the path `which ug` prints (`where ug` on Windows).\n',
+      '  then set "command" below to the path `which ug` (`where ug` on Windows) prints in a terminal outside any project.\n',
     );
     expect(
       log.mock.calls.filter(([msg]: string[]) =>
@@ -910,7 +910,7 @@ describe("appkit mcp", () => {
       expect(out).not.toContain("mcpServers");
       expect(out).not.toContain("ug mcp add");
       expect(out).toContain(
-        "  3-4. The Claude Code and Claude Desktop setup is not printed: ug's active workspace is set up to sign in with a personal access token, and `ug mcp-proxy`, which both clients run, would sign in that way instead of with profile DEFAULT. Switch ug with `ug configure --workspace https://ws.example.com --profile DEFAULT` (without --use-pat), then run this command again.",
+        "  3-4. The Claude Code and Claude Desktop setup is not printed: ug's saved state (~/.ucode/state.json) sets its active workspace to sign in with a personal access token, or can't be read here, and `ug mcp-proxy`, which both clients run, would sign in that way instead of with profile DEFAULT. Switch ug with `ug configure --workspace https://ws.example.com --profile DEFAULT` (without --use-pat), then run this command again.",
       );
     });
 
@@ -928,8 +928,58 @@ describe("appkit mcp", () => {
       });
       await run("register", FQN, "--app", "my-app");
       expect(log.mock.calls.flat().join("\n")).toContain(
-        "ug's active workspace is set up to sign in with a personal access token",
+        "ug's saved state (~/.ucode/state.json) sets its active workspace to sign in with a personal access token, or can't be read here",
       );
+    });
+
+    it.each([
+      [
+        // ug's key pattern doesn't match `?w=invalid`, so ug follows alias_of instead.
+        "a current key ug's pattern rejects",
+        {
+          state_version: 3,
+          current_workspace: "https://ws.example.com",
+          current_workspace_key: "https://ws.example.com?w=invalid",
+          workspaces: {
+            "https://ws.example.com": {
+              alias_of: "https://ws.example.com?w=123",
+            },
+            "https://ws.example.com?w=123": workspace(true),
+          },
+        },
+      ],
+      [
+        "a truthy use_pat that isn't true, which Python counts as set",
+        {
+          state_version: 3,
+          current_workspace: "https://o.example.com",
+          workspaces: { "https://o.example.com": { use_pat: "yes" } },
+        },
+      ],
+      [
+        "workspaces that aren't an object, which ug fails on",
+        {
+          state_version: 3,
+          current_workspace: "https://o.example.com",
+          workspaces: ["x"],
+        },
+      ],
+    ])("prints no client setup with %s", async (_case, state) => {
+      saveUgState(state);
+      await run("register", FQN, "--app", "my-app");
+      expect(log.mock.calls.flat().join("\n")).toContain(
+        "ug's saved state (~/.ucode/state.json) sets its active workspace to sign in with a personal access token, or can't be read here",
+      );
+    });
+
+    it("prints no client setup when ug's state file isn't JSON Node can read, since Python's json may", async () => {
+      fs.mkdirSync(path.join(binDir, ".ucode"), { recursive: true });
+      fs.writeFileSync(
+        path.join(binDir, ".ucode", "state.json"),
+        '{"state_version":3,"current_workspace":"https://o.example.com","workspaces":{"https://o.example.com":{"use_pat":true,"x":NaN}}}',
+      );
+      await run("register", FQN, "--app", "my-app");
+      expect(log.mock.calls.flat().join("\n")).not.toContain("mcpServers");
     });
 
     it.each([

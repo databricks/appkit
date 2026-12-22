@@ -106,35 +106,75 @@ function safeForCredentials(host: string): boolean {
   }
 }
 
+// ug's `state.json` key for one workspace of a multi-workspace host (ug's workspace_key.py); the
+// `\n?` is Python's `$`, which also matches before a final newline.
+const UG_WORKSPACE_KEY =
+  /^(https?:\/\/[^/?#]+)\?w=([0-9]+|[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12})\n?$/;
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** Python's truth value of a JSON value, as ug tests the saved settings it reads. */
+const pyTruthy = (v: unknown): boolean =>
+  !(
+    v === undefined ||
+    v === null ||
+    v === false ||
+    v === 0 ||
+    v === "" ||
+    (Array.isArray(v) && v.length === 0) ||
+    (isRecord(v) && Object.keys(v).length === 0)
+  );
+
 /**
- * Whether ug's active workspace is set up with a personal access token (`ug configure --use-pat`).
- * `ug mcp-proxy`, which both clients run, signs in that way whatever its --profile, so an OAuth
- * profile would not be used. Read as ug reads it: a missing or other-version file is no state.
+ * Whether ug's active workspace may be set up with a personal access token (`ug configure
+ * --use-pat`). `ug mcp-proxy`, which both clients run, signs in that way whatever its --profile, so
+ * an OAuth profile would not be used. A port of ug's read_state_file, current_workspace_key and
+ * current_workspace_state (state_file.py): an unreadable or other-version file is no state, as in
+ * ug. Text Node can't parse but Python's json may (it takes NaN and Infinity), or state ug itself
+ * fails on, counts as unsafe.
  * shortcut: mirrors the state format (state_version 3) of the pinned ug; revisit when bumping it.
  */
 function ugActiveWorkspaceUsesPat(): boolean {
-  let full: any;
+  let text: string;
   try {
-    full = JSON.parse(
-      fs.readFileSync(path.join(os.homedir(), ".ucode", "state.json"), "utf-8"),
+    text = fs.readFileSync(
+      path.join(os.homedir(), ".ucode", "state.json"),
+      "utf-8",
     );
   } catch {
     return false;
   }
-  const current = full?.current_workspace;
-  if (full?.state_version !== 3 || typeof current !== "string" || !current) {
-    return false;
+  let full: unknown;
+  try {
+    full = JSON.parse(text);
+  } catch {
+    return true;
   }
-  const workspaces = full.workspaces ?? {};
+  if (!isRecord(full) || full.state_version !== 3) return false;
+  const current = full.current_workspace;
+  if (typeof current !== "string" || !current) return false;
   const keyed = full.current_workspace_key;
-  const aliased = workspaces[current]?.alias_of;
-  const key =
-    typeof keyed === "string" && keyed.replace(/\?w=.*$/, "") === current
-      ? keyed
-      : typeof aliased === "string" && aliased in workspaces
-        ? aliased
-        : current;
-  return workspaces[key]?.use_pat === true;
+  const workspaces = pyTruthy(full.workspaces) ? full.workspaces : {};
+  const own = (k: string) =>
+    isRecord(workspaces) && Object.hasOwn(workspaces, k)
+      ? workspaces[k]
+      : undefined;
+  let key = current;
+  if (
+    typeof keyed === "string" &&
+    (UG_WORKSPACE_KEY.exec(keyed)?.[1] ?? keyed) === current
+  ) {
+    key = keyed;
+  } else {
+    if (!isRecord(workspaces)) return true;
+    const block = own(current);
+    const aliased = isRecord(block) ? block.alias_of : undefined;
+    if (typeof aliased === "string" && own(aliased) !== undefined)
+      key = aliased;
+  }
+  const state = own(key);
+  return isRecord(state) && pyTruthy(state.use_pat);
 }
 
 // The sign-ins ug can get a token for: `databricks auth token`, which covers only the OAuth profiles
@@ -213,7 +253,7 @@ export function printNextSteps({
             : !authType || !UG_AUTH_TYPES.has(authType)
               ? `profile ${profile} signs in with ${authType ?? "an unknown auth type"}, and ug can get a token only for a profile from \`databricks auth login\` or one with a personal access token. Create one with \`${login ?? "databricks auth login"}\`${configFile ? ` with DATABRICKS_CONFIG_FILE set to ${configFile}` : ""}, then run this command again with --profile <its name>.`
               : !usePat && ugActiveWorkspaceUsesPat()
-                ? `ug's active workspace is set up to sign in with a personal access token, and \`ug mcp-proxy\`, which both clients run, would sign in that way instead of with profile ${profile}. Switch ug with \`${shellLine(["ug", "configure", "--workspace", selector ? `${host}?o=${encodeURIComponent(selector)}` : host, "--profile", profile]) ?? "ug configure --workspace <workspace URL> --profile <profile>"}\` (without --use-pat), then run this command again.`
+                ? `ug's saved state (~/.ucode/state.json) sets its active workspace to sign in with a personal access token, or can't be read here, and \`ug mcp-proxy\`, which both clients run, would sign in that way instead of with profile ${profile}. Switch ug with \`${shellLine(["ug", "configure", "--workspace", selector ? `${host}?o=${encodeURIComponent(selector)}` : host, "--profile", profile]) ?? "ug configure --workspace <workspace URL> --profile <profile>"}\` (without --use-pat), then run this command again.`
                 : undefined;
   if (withheld || !profile || !databricks) {
     console.log(
@@ -266,7 +306,7 @@ export function printNextSteps({
     );
     console.log(`     uv tool install ${UG_INSTALL}`);
     console.log(
-      '  then set "command" below to the path `which ug` prints (`where ug` on Windows).\n',
+      '  then set "command" below to the path `which ug` (`where ug` on Windows) prints in a terminal outside any project.\n',
     );
   }
   if (selector && !hostType) {
