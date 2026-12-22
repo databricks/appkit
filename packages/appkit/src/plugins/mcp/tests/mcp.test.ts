@@ -16,6 +16,7 @@ import {
 import { tool } from "../../../core/agent/tools/tool";
 import { AuthenticationError } from "../../../errors";
 import { createTestPluginContext } from "../../../testing/test-plugin-context";
+import { normalizeJsonRpc } from "../http";
 import { McpPlugin } from "../mcp";
 
 // A plugin tool registry whose schema check fails only in zod (the JSON Schema allows odd numbers).
@@ -253,36 +254,70 @@ describe("MCP HTTP", () => {
         .readOnlyHint,
     ).toBe(true);
   });
-  it("accepts slightly off-spec JSON-RPC that the SDK would reject", async () => {
-    const list = { id: 7, method: "tools/list" };
-    for (const message of [
-      list,
-      { jsonrpc: "2.0", ...list, params: null },
-      { jsonrpc: "2.0", ...list, extra: "dropped" },
-    ]) {
-      const response = await fetch(url, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(message),
-      });
+  it("accepts JSON-RPC from clients that write absent fields as null", async () => {
+    const post = (message: object) =>
+      fetch(url, { method: "POST", headers, body: JSON.stringify(message) });
+    const resultOf = async (response: Response) => {
       expect(response.status).toBe(200);
       const text = await response.text();
-      const payload = JSON.parse(
-        (
-          text.split("\n").find((line) => line.startsWith("data: ")) ?? text
-        ).replace(/^data: /, ""),
-      );
-      expect(payload.id).toBe(7);
-      expect(payload.result.tools.length).toBeGreaterThan(0);
-    }
-    // A body with no method is still not a request.
-    const invalid = await fetch(url, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ jsonrpc: "2.0", id: 7 }),
+      const data = text.split("\n").find((line) => line.startsWith("data: "));
+      return JSON.parse((data ?? text).replace(/^data: /, "")).result;
+    };
+    // The handshake as a serializer that writes every absent field as null sends it.
+    const extra = { catalog: null, schema: null };
+    const init = await post({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: {
+        protocolVersion: "2025-03-26",
+        capabilities: {},
+        clientInfo: { name: "client", version: "1.0" },
+        cursor: null,
+        _meta: null,
+      },
+      ...extra,
     });
+    expect((await resultOf(init)).protocolVersion).toBe("2025-03-26");
+    const initialized = await post({
+      jsonrpc: "2.0",
+      id: null,
+      method: "notifications/initialized",
+      params: null,
+      ...extra,
+    });
+    expect(initialized.status).toBe(202);
+    for (const message of [
+      { id: 7, method: "tools/list" },
+      { jsonrpc: "2.0", id: 7, method: "tools/list", params: null, ...extra },
+    ])
+      expect(
+        (await resultOf(await post(message))).tools.length,
+      ).toBeGreaterThan(0);
+    // A body with no method is still not a request.
+    const invalid = await post({ jsonrpc: "2.0", id: 7 });
     expect(invalid.status).toBe(400);
     expect(((await invalid.json()) as any).error.code).toBe(-32600);
+  });
+  it("keeps nested nulls and a response's null id when repairing JSON-RPC", () => {
+    expect(
+      normalizeJsonRpc({
+        id: 1,
+        method: "tools/call",
+        params: { name: "echo", arguments: { note: null }, _meta: null },
+      }),
+    ).toEqual({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "echo", arguments: { note: null } },
+    });
+    const response = {
+      jsonrpc: "2.0",
+      id: null,
+      error: { code: -32700, message: "Parse error" },
+    };
+    expect(normalizeJsonRpc(response)).toEqual(response);
   });
   it("maps parser and authentication errors", async () => {
     const bad = await fetch(url, { method: "POST", headers, body: "{" });
