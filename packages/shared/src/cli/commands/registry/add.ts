@@ -201,16 +201,36 @@ export function parseDepSpec(spec: string): { name: string; range?: string } {
 export function reconcileDeps(
   specs: string[],
   installed: Record<string, string>,
-  { gte, minVersion }: Pick<typeof import("semver"), "gte" | "minVersion">,
-): { install: string[]; skipped: string[] } {
-  // minVersion() throws on ranges it can't parse (workspace:*, catalog:, git);
-  // treat those as uncomparable and skip rather than risk a downgrade.
-  const floor = (range: string): string | null => {
+  {
+    gte,
+    minVersion,
+    coerce,
+  }: Pick<typeof import("semver"), "gte" | "minVersion" | "coerce">,
+): { install: string[]; skipped: string[]; warnings: string[] } {
+  const warnings: string[] = [];
+  // Lower bound of a range. minVersion() throws on ranges it can't parse
+  // (workspace:*, catalog:, git, and legacy numeric ranges like `0.x.3` that
+  // newer semver rejects). For a legacy numeric range we use coerce() instead:
+  // it is the same lower bound older semver's minVersion() returned (`0.x.3` ->
+  // 0.0.0, `1.x.3` -> 1.0.0), so the never-downgrade comparison below behaves
+  // as before. Anything else unparseable is uncomparable: null.
+  const floor = (name: string, range: string, role: string): string | null => {
     try {
-      return minVersion(range)?.version ?? null;
+      const v = minVersion(range)?.version;
+      if (v) return v;
     } catch {
-      return null;
+      // fall through to the legacy path
     }
+    if (LEGACY_NUMERIC_RANGE.test(range)) {
+      const c = coerce(range)?.version ?? null;
+      if (c) {
+        warnings.push(
+          `${name}: ${role} range "${range}" isn't parsed by this semver version; compared using its lower bound ${c}.`,
+        );
+      }
+      return c;
+    }
+    return null;
   };
   const install: string[] = [];
   const skipped: string[] = [];
@@ -225,18 +245,26 @@ export function reconcileDeps(
       skipped.push(spec); // present, no version asked → keep what's there
       continue;
     }
-    const reqFloor = floor(range);
-    const haveFloor = floor(have);
+    const reqFloor = floor(name, range, "requested");
+    const haveFloor = floor(name, have, "installed");
     if (!reqFloor || !haveFloor) {
-      skipped.push(spec); // can't compare safely → don't touch
+      // Can't compare safely → don't touch, but never skip silently.
+      skipped.push(spec);
+      warnings.push(
+        `${name}: requested "${range}" and installed "${have}" can't be compared, so "${range}" was not applied.`,
+      );
     } else if (gte(haveFloor, reqFloor)) {
       skipped.push(spec); // installed is same-or-newer → keep (no downgrade)
     } else {
       install.push(spec); // installed is older than required → upgrade
     }
   }
-  return { install, skipped };
+  return { install, skipped, warnings };
 }
+
+/** A legacy numeric range with an explicit major: `0.x.3`, `0.x`, `1.x.3`,
+ * `0.554`, `^0.554.0`. Excludes bare `*`/`x` (any version) and protocols. */
+const LEGACY_NUMERIC_RANGE = /^[\^~=v]?\d+(\.[\dxX*]+){0,2}$/;
 
 /** Merged dependencies + devDependencies (name → declared range) of a
  * package.json, tolerating a missing/unreadable file (returns {}). */
@@ -278,11 +306,12 @@ async function installDependencies(deps: string[], cwd: string): Promise<void> {
   // Lazy import: this file is loaded eagerly by the CLI entry, so keep semver
   // (only needed here) off the startup path — as with server-register/env-writer.
   const semver = await import("semver");
-  const { install, skipped } = reconcileDeps(
+  const { install, skipped, warnings } = reconcileDeps(
     safe,
     readInstalledRanges(pkgPath),
     semver,
   );
+  for (const warning of warnings) console.warn(pc.yellow(warning));
   if (skipped.length > 0) {
     console.log(
       pc.dim(

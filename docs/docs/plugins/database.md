@@ -203,6 +203,13 @@ other settings keep normal shell-over-file precedence. A missing,
 malformed or non-development endpoint does not enable this exception, and
 production processes always keep the platform's values.
 
+In App Builder, `appkit db init --session` and `appkit db migrate` run as the
+developer. The preview server uses the same working branch but connects as the
+app's service principal, which needs access to that branch. Leave the developer's
+`PGUSER` in `.env`. The preview does not run startup migrations, and `database()`
+refuses to start on the attached deploy branch instead of a working branch.
+Deployment still applies committed migrations on the attached branch when enabled.
+
 :::caution[A new branch copies the branch the app deploys to]
 A new branch forks the branch the default `databricks.yml` target binds, or the
 project's default branch when `init` cannot resolve that target, so it starts
@@ -1072,11 +1079,17 @@ the deployment:
 
 - In Databricks Apps (`DATABRICKS_APP_NAME` is set and `NODE_ENV` is not
   `development`), or in an App Builder preview (`DATABRICKS_APP_NAME` is set
-  and `DATABRICKS_APPS_AGENTIC_MODE=true`), the user token the proxy forwards
-  is checked with the workspace. A rejected token, an inactive user, or a service principal answers
+  and `DATABRICKS_APPS_AGENTIC_MODE=true`), the plugin uses the identity the
+  Databricks Apps gateway sets in `X-Forwarded-User`: `789@12345` (user `789` in
+  workspace `12345`, which must be the app's workspace) or a bare `789`. This
+  works without a forwarded access token or user API scopes. Only serve these
+  routes through the Apps proxy, which replaces client-supplied identity
+  headers. A zero, out-of-range, multi-valued, or non-numeric value (such as an
+  email) is not an identity.
+- When `X-Forwarded-User` is not such an ID, the plugin checks the forwarded
+  user token with the workspace. A rejected token, an inactive user, or a service principal answers
   401. When the workspace refuses the check with 403, the plugin also logs a
-  warning, because the app's user authorization usually lacks a scope. The
-  forwarded user and email headers are not trusted. A verified token is
+  warning, because the app's user authorization usually lacks a scope. A verified token is
   reused for 30 seconds, and concurrent requests with one token share one check,
   so a user removed from the workspace can keep access for up to 30 seconds.
 - In local development (`NODE_ENV=development`, with `DATABRICKS_TOKEN` or
@@ -1085,9 +1098,10 @@ the deployment:
   `APPKIT_DEV_OBO=false` to turn this off.
 - Anywhere else, every operation answers 401, and setup logs a warning.
 
-`actor.id` is the workspace user ID, and `actor.email` is the user name when the
-workspace reports one. The user's token is never used for the database
-connection.
+`actor.id` is the workspace user ID without the workspace suffix, and
+`actor.email` is `X-Forwarded-Email` or the user name the workspace reports,
+when present. The database connection always uses the app's service principal,
+never the user's token.
 
 ## Transactions
 

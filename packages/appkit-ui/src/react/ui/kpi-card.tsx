@@ -1,6 +1,7 @@
 import { TrendingDown, TrendingUp } from "lucide-react";
 import type * as React from "react";
 
+import { cn } from "../lib/utils";
 import { Badge } from "./badge";
 import {
   Card,
@@ -27,6 +28,14 @@ interface KpiCardProps
   summary?: React.ReactNode;
   /** Muted supporting text under the summary */
   description?: React.ReactNode;
+  /**
+   * Render as a flat tile that follows the app theme. On (default): no built-in
+   * shadow, and the change badge uses the theme radius, so a flat theme with
+   * `--radius: 0` gets square, shadowless tiles with no app CSS. Set `false` for the
+   * raised Card look (`shadow-sm`, pill badge). The card corners always scale with `--radius`.
+   * @default true
+   */
+  followTheme?: boolean;
 }
 
 /** Whether React renders the node as visible content (0 counts; null, false and "" do not) */
@@ -47,11 +56,19 @@ function KpiCard({
   trend,
   summary,
   description,
+  followTheme = true,
   className,
   ...props
 }: KpiCardProps) {
   return (
-    <Card data-slot="kpi-card" className={className} {...props}>
+    <Card
+      data-slot="kpi-card"
+      className={cn(
+        followTheme && "shadow-none",
+        className,
+      )}
+      {...props}
+    >
       <CardHeader>
         <CardDescription>{label}</CardDescription>
         <CardTitle className="text-3xl font-semibold tabular-nums">
@@ -59,7 +76,11 @@ function KpiCard({
         </CardTitle>
         {hasContent(change) && (
           <CardAction>
-            <Badge variant="outline" data-trend={trend}>
+            <Badge
+              variant="outline"
+              data-trend={trend}
+              followTheme={followTheme}
+            >
               {trend && (
                 <>
                   <TrendIcon trend={trend} />

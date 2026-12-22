@@ -471,14 +471,41 @@ function ensureConfigured(): boolean {
   // routing every span into mlflow un-gated: the exact over-tracing + exporter
   // loop this file exists to prevent.
   if (!mlflow || !initConfig || !gatedProcessor) return false;
+  // Narrow once, outside the closure: TypeScript doesn't carry the guard into
+  // the arrow function for these `let` bindings.
+  const sdk = mlflow;
+  const config = initConfig;
   try {
-    if (!ucLocation) mlflow.init(initConfig);
+    if (!ucLocation) initMlflowWithoutMetrics(() => sdk.init(config));
     gatedProcessor.ready();
     return true;
   } catch (err) {
     enabled = false;
     logger.warn("MLflow agent tracing disabled (init failed): %O", err);
     return false;
+  }
+}
+
+/**
+ * Run `mlflow.init()` with metrics off unless the user opted in. `init()` builds
+ * its own `NodeSDK`; with `@opentelemetry/sdk-node` 0.217+ that SDK runs a
+ * periodic metrics exporter that POSTs to the default OTLP endpoint
+ * (localhost:4318) when `OTEL_METRICS_EXPORTER` is unset. A user who sets the
+ * variable (to `none`, `otlp`, ...) keeps full control. Otherwise we default it
+ * to `none` only for the duration of the call, so nothing leaks into the process
+ * environment afterwards.
+ */
+function initMlflowWithoutMetrics(run: () => void): void {
+  const KEY = "OTEL_METRICS_EXPORTER";
+  if (process.env[KEY] !== undefined) {
+    run();
+    return;
+  }
+  process.env[KEY] = "none";
+  try {
+    run();
+  } finally {
+    delete process.env[KEY];
   }
 }
 

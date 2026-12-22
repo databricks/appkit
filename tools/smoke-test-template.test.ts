@@ -1,5 +1,11 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 
 import { afterEach, expect, test } from "vitest";
@@ -88,5 +94,46 @@ test(
     const app = scaffoldAppYaml();
     expect(app.health_check).toEqual({ path: "/health" });
     expect(app).not.toHaveProperty("env");
+  },
+);
+
+test(
+  "with --all-plugins, the MCP server registers with its config and ships its test",
+  {
+    timeout: 60_000,
+  },
+  () => {
+    const app = scaffold("--all-plugins");
+    const server = readFileSync(join(app, "server/server.ts"), "utf-8");
+    expect(server).toContain("mcp(mcpConfig),");
+    expect(server).toContain("import { mcpConfig } from './mcp-server';");
+    expect(
+      readFileSync(join(app, "server/mcp-server.test.ts"), "utf-8"),
+    ).toBeTruthy();
+    const mcpServer = readFileSync(join(app, "server/mcp-server.ts"), "utf-8");
+    expect(mcpServer).toContain("app_identity");
+    expect(mcpServer).toContain("caller_identity");
+    expect(mcpServer).not.toContain("{{");
+  },
+);
+
+test(
+  "without plugins, no MCP files render",
+  {
+    timeout: 60_000,
+  },
+  () => {
+    const app = scaffold();
+    expect(
+      existsSync(join(app, "server/mcp-server.ts")),
+      "mcp-server.ts must not render",
+    ).toBe(false);
+    expect(
+      existsSync(join(app, "client/src/pages/mcp/McpPage.tsx")),
+      "McpPage.tsx must not render",
+    ).toBe(false);
+    expect(readFileSync(join(app, "server/server.ts"), "utf-8")).not.toContain(
+      "mcp",
+    );
   },
 );

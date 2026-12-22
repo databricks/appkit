@@ -12,6 +12,9 @@ import { createApp{{range $name, $p := .plugins}}{{if ne $p.Stability "beta"}}, 
 {{- if ne $betaImports "" }}
 import { {{$betaImports}} } from '@databricks/appkit/beta';
 {{- end}}
+{{- if .plugins.mcp}}
+import { mcpConfig } from './mcp-server';
+{{- end}}
 {{- if .plugins.lakebase}}
 import { setupSampleLakebaseRoutes } from './routes/lakebase/todo-routes';
 {{- end}}
@@ -19,7 +22,11 @@ import { setupSampleLakebaseRoutes } from './routes/lakebase/todo-routes';
 createApp({
   plugins: [
 {{- range $name, $_ := .plugins}}
+    {{- if eq $name "mcp"}}
+    mcp(mcpConfig),
+    {{- else}}
     {{$name}}(),
+    {{- end}}
 {{- end}}
   ],
 {{- if .plugins.lakebase}}

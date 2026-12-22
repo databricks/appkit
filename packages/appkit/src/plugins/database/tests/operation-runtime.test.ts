@@ -135,7 +135,7 @@ beforeEach(async () => {
   mocks.initializeLakebasePool.mockReset();
   mocks.createDrizzleDb.mockReset();
   mocks.createDrizzleDataPath.mockReset();
-  serviceContext = await mockServiceContext();
+  serviceContext = await mockServiceContext({ workspaceId: "12345" });
   workspace.authorizations.length = 0;
   exporter.reset();
   logs = [];
@@ -308,7 +308,52 @@ const whoami = define({
 });
 
 describe("authentication comes first", () => {
-  test("Builder preview admits only a workspace-verified user token, not headers or the app identity", async () => {
+  test("Builder preview names the caller from the gateway user without a forwarded token", async () => {
+    const app = await boot([whoami], {
+      resolveActor: createActorResolver(
+        selectActorBoundary(workspace.url, {
+          NODE_ENV: "development",
+          DATABRICKS_APP_NAME: "notes",
+          DATABRICKS_APPS_AGENTIC_MODE: "true",
+          APPKIT_DEV_OBO: "false",
+        }),
+      ),
+    });
+    const reply = await app.call("GET", "me.get", undefined, {
+      "x-forwarded-user": "789@12345",
+    });
+    expect(reply.status).toBe(200);
+    expect(json(reply)).toEqual({ id: "789" });
+    expect(reply.headers["x-appkit-database-actor"]).toBe(discriminator("789"));
+    expect(workspace.authorizations).toEqual([]);
+  });
+
+  test("a deployed app accepts the gateway user as {id}@{workspaceId} or a bare {id}, never asking the workspace", async () => {
+    const app = await boot([whoami], {
+      resolveActor: createActorResolver(
+        selectActorBoundary(workspace.url, {
+          NODE_ENV: "production",
+          DATABRICKS_APP_NAME: "notes",
+        }),
+      ),
+    });
+    for (const [user, id] of [
+      ["789@12345", "789"],
+      ["1234567890123456", "1234567890123456"],
+      ["9223372036854775807", "9223372036854775807"],
+      ["9223372036854775807@12345", "9223372036854775807"],
+    ]) {
+      const reply = await app.call("GET", "me.get", undefined, {
+        "x-forwarded-user": user,
+      });
+      expect(reply.status).toBe(200);
+      expect(json(reply)).toEqual({ id });
+      expect(reply.headers["x-appkit-database-actor"]).toBe(discriminator(id));
+    }
+    expect(workspace.authorizations).toEqual([]);
+  });
+
+  test("a gateway user must be one canonical ID of this workspace, and a token is verified only when it does not match", async () => {
     const app = await boot([whoami], {
       resolveActor: createActorResolver(
         selectActorBoundary(workspace.url, {
@@ -321,6 +366,20 @@ describe("authentication comes first", () => {
     });
     const rejectedHeaders: Record<string, string>[] = [
       {},
+      { "x-forwarded-email": SENTINEL.email },
+      { "x-forwarded-user": "789@54321" },
+      { "x-forwarded-user": "789@12345, 456@12345" },
+      { "x-forwarded-user": "789, 456" },
+      { "x-forwarded-user": "789@12345@12345" },
+      { "x-forwarded-user": "0" },
+      { "x-forwarded-user": "0@12345" },
+      { "x-forwarded-user": "9223372036854775808" },
+      { "x-forwarded-user": "9223372036854775808@12345" },
+      { "x-forwarded-user": "12345678901234567890" },
+      { "x-forwarded-user": "-1" },
+      { "x-forwarded-user": "789@" },
+      { "x-forwarded-user": "ada@example.com" },
+      { "x-forwarded-user": SENTINEL.actorId },
       {
         "x-forwarded-user": SENTINEL.actorId,
         "x-forwarded-email": SENTINEL.email,
@@ -333,18 +392,30 @@ describe("authentication comes first", () => {
         401,
       );
     }
-    const reply = await app.call("GET", "me.get", undefined, {
-      ...asAda,
-      "x-forwarded-user": "forged-id",
-      "x-forwarded-email": "forged@example.com",
-    });
-    expect(reply.status).toBe(200);
-    expect(json(reply)).toEqual({ id: SENTINEL.actorId });
+    // Only the two requests that carried a token reached the workspace.
     expect(workspace.authorizations).toEqual([
       "Bearer token-forged",
       "Bearer token-sp",
-      `Bearer ${SENTINEL.token}`,
     ]);
+
+    workspace.authorizations.length = 0;
+    for (const user of [
+      "ada@example.com",
+      "789@54321",
+      "0",
+      "9223372036854775808",
+      "789, 456",
+    ]) {
+      const reply = await app.call("GET", "me.get", undefined, {
+        ...asAda,
+        "x-forwarded-user": user,
+        "x-forwarded-email": "forged@example.com",
+      });
+      expect(reply.status).toBe(200);
+      expect(json(reply)).toEqual({ id: SENTINEL.actorId });
+    }
+    expect(workspace.authorizations).toHaveLength(1);
+    expect(workspace.authorizations[0]).toBe(`Bearer ${SENTINEL.token}`);
   });
 
   test("answers 401 before reading input, loading, or executing when no verified token arrives", async () => {

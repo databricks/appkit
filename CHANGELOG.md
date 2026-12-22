@@ -276,6 +276,49 @@ All notable changes to this project will be documented in this file.
 
 # Changelog
 
+# Changelog
+
+# Changelog
+
+# Changelog
+
+# Changelog
+
+# Changelog
+
+## [0.116.0](https://github.com/databricks/appkit/compare/v0.115.3...v0.116.0) (2026-12-22)
+
+### appkit-ui
+
+* **appkit-ui:** make components follow the theme radius ([#799](https://github.com/databricks/appkit/issues/799)) ([5a7bded](https://github.com/databricks/appkit/commit/5a7bdedb78389944b88819157ae3c6fba2f27ceb))
+
+
+## [0.115.3](https://github.com/databricks/appkit/compare/v0.115.2...v0.115.3) (2026-12-21)
+
+* use the app identity on the App Builder preview database branch ([#809](https://github.com/databricks/appkit/issues/809)) ([d9a5bfa](https://github.com/databricks/appkit/commit/d9a5bfae1a2e8302aca84ed302f54887a43fbb42))
+
+
+## [0.115.2](https://github.com/databricks/appkit/compare/v0.115.1...v0.115.2) (2026-12-18)
+
+### appkit
+
+* **appkit:** use the Apps gateway caller identity for database operations ([#800](https://github.com/databricks/appkit/issues/800)) ([835fa1a](https://github.com/databricks/appkit/commit/835fa1a6a599299822943ce5b14cf103bb2930cc))
+
+
+## [0.115.1](https://github.com/databricks/appkit/compare/v0.115.0...v0.115.1) (2026-12-17)
+
+### deps
+
+* **deps:** bump the semver pin and refresh the root lockfile for security advisories ([#795](https://github.com/databricks/appkit/issues/795)) ([8579589](https://github.com/databricks/appkit/commit/8579589831dead2656537453756304cb2c039705))
+
+
+## [0.115.0](https://github.com/databricks/appkit/compare/v0.114.0...v0.115.0) (2026-12-17)
+
+### appkit
+
+* **appkit:** add an MCP server template ([#794](https://github.com/databricks/appkit/issues/794)) ([a2b6214](https://github.com/databricks/appkit/commit/a2b621470464a6dcda3f72ec6690d62fc27fdfe9))
+
+
 ## [0.114.0](https://github.com/databricks/appkit/compare/v0.113.1...v0.114.0) (2026-12-16)
 
 ### appkit

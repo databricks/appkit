@@ -188,6 +188,55 @@ describe("agent tracing (mlflow)", () => {
     vi.doUnmock("../../../telemetry");
   });
 
+  // mlflow.init() stands up its own NodeSDK. With sdk-node 0.217+, a metrics
+  // exporter runs and POSTs to localhost:4318 unless OTEL_METRICS_EXPORTER says
+  // otherwise, so AppKit must keep metrics off by default and leave an explicit
+  // user choice alone. The stub records the variable as init() observes it.
+  describe("metrics stay opt-in (OTEL_METRICS_EXPORTER)", () => {
+    afterEach(() => {
+      delete process.env.OTEL_METRICS_EXPORTER;
+    });
+
+    async function initAndObserveMetricsEnv(setting: string | undefined) {
+      process.env.MLFLOW_EXPERIMENT_ID = "exp-123";
+      if (setting === undefined) delete process.env.OTEL_METRICS_EXPORTER;
+      else process.env.OTEL_METRICS_EXPORTER = setting;
+      const seen: Array<string | undefined> = [];
+      const { sdk } = stubSdk({
+        init: vi.fn(() => {
+          seen.push(process.env.OTEL_METRICS_EXPORTER);
+        }),
+      });
+      vi.doMock("../../../telemetry", () => ({
+        TelemetryManager: { registerSpanProcessor: vi.fn() },
+      }));
+      const mod = await import("../mlflow");
+      await mod.initAgentTracing();
+      mod.startAgentTracing();
+      vi.doUnmock("../../../telemetry");
+      expect(sdk.init).toHaveBeenCalledOnce();
+      return { seen, after: process.env.OTEL_METRICS_EXPORTER };
+    }
+
+    test("unset: init runs with metrics off, then the variable is unset again", async () => {
+      const { seen, after } = await initAndObserveMetricsEnv(undefined);
+      expect(seen).toEqual(["none"]);
+      expect(after).toBeUndefined();
+    });
+
+    test("set to none: init sees none and the value is left alone", async () => {
+      const { seen, after } = await initAndObserveMetricsEnv("none");
+      expect(seen).toEqual(["none"]);
+      expect(after).toBe("none");
+    });
+
+    test("explicit opt-in (otlp): not overridden", async () => {
+      const { seen, after } = await initAndObserveMetricsEnv("otlp");
+      expect(seen).toEqual(["otlp"]);
+      expect(after).toBe("otlp");
+    });
+  });
+
   test("UC via env vars: builds the UC processor with that location, never calls init()", async () => {
     process.env.MLFLOW_EXPERIMENT_ID = "exp-123";
     process.env.MLFLOW_UC_CATALOG = "main";

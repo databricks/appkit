@@ -8,6 +8,7 @@ import {
 } from "shared";
 
 import { getClientOptions } from "../../context/client-options";
+import { ServiceContext } from "../../context/service-context";
 import { DatabasePluginError } from "../../database/errors";
 import { createLogger } from "../../logging/logger";
 import { ApiError, createWorkspaceClient } from "../../workspace-client";
@@ -19,6 +20,8 @@ const logger = createLogger("database:operations");
 
 /** How long the workspace may take to name the caller. */
 const ME_TIMEOUT_MS = 10_000;
+/** Gateway actor IDs are positive signed 64-bit integers, not JS numbers. */
+const MAX_ACTOR_ID = (1n << 63n) - 1n;
 /** How long a verified token names its caller, as for the local OBO identity. */
 const ACTOR_TTL_MS = 30_000;
 /** Verified tokens kept per resolver; the oldest leaves first. */
@@ -119,6 +122,31 @@ function actorFromUser(user: unknown): Actor | undefined {
   );
 }
 
+/**
+ * The Apps gateway strips and re-sets `x-forwarded-user` on every request,
+ * with or without token forwarding: `{id}@{workspaceId}` in Builder preview
+ * and OIDC cookie sessions, a bare `{id}` on some deployed paths. Accept only
+ * one canonical ID, and for the suffixed form only the app's own workspace.
+ * Emails and other strings never name a caller.
+ */
+async function gatewayActor(req: Request): Promise<Actor | undefined> {
+  const user = req.headers["x-forwarded-user"];
+  const subject =
+    typeof user === "string" && /^([1-9]\d{0,18})(?:@(\d+))?$/.exec(user);
+  if (!subject) return undefined;
+  const [, id, workspaceId] = subject;
+  if (BigInt(id) > MAX_ACTOR_ID) return undefined;
+  if (
+    workspaceId !== undefined &&
+    workspaceId !== (await ServiceContext.get().workspaceId)
+  ) {
+    return undefined;
+  }
+  const header = req.headers["x-forwarded-email"];
+  const email = typeof header === "string" ? header.trim() : "";
+  return Object.freeze(email && !email.includes(",") ? { id, email } : { id });
+}
+
 function forwardedToken(req: Request): string | undefined {
   const header = req.headers["x-forwarded-access-token"];
   const token = typeof header === "string" ? header.trim() : "";
@@ -128,10 +156,10 @@ function forwardedToken(req: Request): string | undefined {
 }
 
 /**
- * Ask the workspace who owns a forwarded user token. The client carries only
- * that token, so a rejected token can never fall back to the service
- * principal, and identity headers beside it are never read. The raw SCIM
- * document is read because the typed client drops `applicationId`.
+ * Ask the workspace who owns a forwarded user token, for requests the gateway
+ * did not name by user ID. The client carries only that token, so a rejected
+ * token can never fall back to the service principal. The raw SCIM document
+ * is read because the typed client drops `applicationId`.
  */
 async function verifyToken(
   host: string,
@@ -225,6 +253,9 @@ function appsResolver(host: string): ActorResolver {
     return started;
   };
   return async (req) => {
+    const gateway = await gatewayActor(req);
+    if (gateway) return authenticated(host, gateway);
+
     const token = forwardedToken(req);
     if (!token) return undefined;
     const key = workspaceDigest(host, token);

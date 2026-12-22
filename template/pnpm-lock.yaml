@@ -18,11 +18,11 @@ importers:
   .:
     dependencies:
       '@databricks/appkit':
-        specifier: 0.114.0
-        version: 0.114.0(@modelcontextprotocol/client@2.5.0)(@modelcontextprotocol/core@2.4.0)(@types/node@22.20.5)(@types/pg@8.15.6)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(tsx@4.20.6)(vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.20.5)(vite@8.4.1(@types/node@22.20.5)(jiti@2.6.1)(tsx@4.20.6)(yaml@2.9.1)))
+        specifier: 0.116.0
+        version: 0.116.0(@modelcontextprotocol/client@2.5.0)(@modelcontextprotocol/core@2.5.0)(@types/node@22.20.5)(@types/pg@8.15.6)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(tsx@4.20.6)(vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.20.5)(vite@8.4.1(@types/node@22.20.5)(jiti@2.6.1)(tsx@4.20.6)(yaml@2.9.1)))
       '@databricks/appkit-ui':
-        specifier: 0.114.0
-        version: 0.114.0(@modelcontextprotocol/client@2.5.0)(@modelcontextprotocol/core@2.4.0)(@modelcontextprotocol/server@2.4.0)(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
+        specifier: 0.116.0
+        version: 0.116.0(@modelcontextprotocol/client@2.5.0)(@modelcontextprotocol/core@2.5.0)(@modelcontextprotocol/server@2.4.0)(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       clsx:
         specifier: 2.1.1
         version: 2.1.1
@@ -269,8 +269,8 @@ packages:
   '@clack/prompts@1.0.1':
     resolution: {integrity: sha512-/42G73JkuYdyWZ6m8d/CJtBrGl1Hegyc7Fy78m5Ob+jF85TOUmLR5XLce/U3LxYAw0kJ8CT5aI99RIvPHcGp/Q==}
 
-  '@databricks/appkit-ui@0.114.0':
-    resolution: {integrity: sha512-oOFQne7q8z2ZuRNorGQLgwFaqU4f2MCqGeOA1glVIITKbmJER5uYwUnKDeyb8kQ6GrnZVz1NH+an05+eR3R4pw==}
+  '@databricks/appkit-ui@0.116.0':
+    resolution: {integrity: sha512-W9ZkPAUGVOhXx3bDQgStdwZLvFXCX5yuUMVXUKwAl8wEYao8hGP0p447xdogaoUvdr1eqyBVSiVMWo+htqZfoQ==}
     hasBin: true
     peerDependencies:
       react: ^18.0.0 || ^19.0.0
@@ -280,8 +280,8 @@ packages:
       - '@databricks/sdk-statementexecution'
       - '@databricks/sdk-vectorsearch'
 
-  '@databricks/appkit@0.114.0':
-    resolution: {integrity: sha512-XqFFbUi1eYEugjI23KcWDqYx02fLLShj4TKYZaUdXNv1++XwS5zf+9AwqwWQTZNQngc6VhdH8W9u42h8txmGEw==}
+  '@databricks/appkit@0.116.0':
+    resolution: {integrity: sha512-PPW9EDS35V+zQugJn3pwM0WPHtg3JEv1Ij3LnpDqhwjyymTdLiYUUn9NxM9gcr3Wf0r9Tab10Fg+MYsKLlgPfQ==}
     hasBin: true
     peerDependencies:
       '@mlflow/core': 0.4.0
@@ -4135,8 +4135,8 @@ packages:
     resolution: {integrity: sha512-GYrCADwpu6yV5OAvchkQ27Z5wwMxWAEMg5NNWjyHh/5DboFFqbdbvYNIvZouQpxXyeMPoTOh0vdPYKlf0ZswdQ==}
     hasBin: true
 
-  semver@7.7.3:
-    resolution: {integrity: sha512-SdsKMrI9TdgjdweUSR9MweHA4EJ8YxHn8DFaDisvhVlUOe4BF1tLD7GAj0lIqWVl+dPb/rExr0Btby5loQm20Q==}
+  semver@7.8.6:
+    resolution: {integrity: sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==}
     engines: {node: '>=10'}
     hasBin: true
 
@@ -4341,6 +4341,7 @@ packages:
 
   tw-animate-css@1.4.0:
     resolution: {integrity: sha512-7bziOlRqH0hJx80h/3mbicLW7o8qLsH5+RaLR2t+OHM3D0JlWGODQKQ4cxbK7WlvmUxpcj6Kgu6EKqjrGFe3QQ==}
+    deprecated: Versions prior to 1.5.0 are no longer maintained. Please update to version 1.5.0+
 
   type-check@0.4.0:
     resolution: {integrity: sha512-XleUoc9uwGXqjWwXaUTZAmzMcFZ5858QA2vvx1Ur5xIcixXIP+8LnFDgRplU30us6teqdlskFfu+ae4K79Ooew==}
@@ -4774,7 +4775,7 @@ snapshots:
       picocolors: 1.1.1
       sisteransi: 1.0.5
 
-  '@databricks/appkit-ui@0.114.0(@modelcontextprotocol/client@2.5.0)(@modelcontextprotocol/core@2.4.0)(@modelcontextprotocol/server@2.4.0)(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)':
+  '@databricks/appkit-ui@0.116.0(@modelcontextprotocol/client@2.5.0)(@modelcontextprotocol/core@2.5.0)(@modelcontextprotocol/server@2.4.0)(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)':
     dependencies:
       '@ast-grep/napi': 0.37.0
       '@clack/prompts': 1.0.1
@@ -4795,7 +4796,7 @@ snapshots:
       '@databricks/sdk-uc-volumes': 0.51.0
       '@databricks/sdk-warehouses': 0.53.0
       '@js-temporal/polyfill': 0.5.1
-      '@modelcontextprotocol/ext-apps': 2.1.0(@modelcontextprotocol/client@2.5.0)(@modelcontextprotocol/core@2.4.0)(@modelcontextprotocol/server@2.4.0)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.6.7)
+      '@modelcontextprotocol/ext-apps': 2.1.0(@modelcontextprotocol/client@2.5.0)(@modelcontextprotocol/core@2.5.0)(@modelcontextprotocol/server@2.4.0)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.6.7)
       '@radix-ui/react-accordion': 1.2.12(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       '@radix-ui/react-alert-dialog': 1.1.15(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       '@radix-ui/react-aspect-ratio': 1.1.8(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
@@ -4846,7 +4847,7 @@ snapshots:
       react-dom: 19.2.4(react@19.2.4)
       react-hook-form: 7.68.0(react@19.2.4)
       react-resizable-panels: 3.0.6(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
-      semver: 7.7.3
+      semver: 7.8.6
       sonner: 2.0.7(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       tailwind-merge: 3.4.0
       vaul: 1.1.2(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
@@ -4860,7 +4861,7 @@ snapshots:
       - '@types/react'
       - '@types/react-dom'
 
-  '@databricks/appkit@0.114.0(@modelcontextprotocol/client@2.5.0)(@modelcontextprotocol/core@2.4.0)(@types/node@22.20.5)(@types/pg@8.15.6)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(tsx@4.20.6)(vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.20.5)(vite@8.4.1(@types/node@22.20.5)(jiti@2.6.1)(tsx@4.20.6)(yaml@2.9.1)))':
+  '@databricks/appkit@0.116.0(@modelcontextprotocol/client@2.5.0)(@modelcontextprotocol/core@2.5.0)(@types/node@22.20.5)(@types/pg@8.15.6)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(tsx@4.20.6)(vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.20.5)(vite@8.4.1(@types/node@22.20.5)(jiti@2.6.1)(tsx@4.20.6)(yaml@2.9.1)))':
     dependencies:
       '@ast-grep/napi': 0.37.0
       '@clack/prompts': 1.0.1
@@ -4882,7 +4883,7 @@ snapshots:
       '@databricks/sdk-uc-volumes': 0.51.0
       '@databricks/sdk-warehouses': 0.53.0
       '@js-temporal/polyfill': 0.5.1
-      '@modelcontextprotocol/ext-apps': 2.1.0(@modelcontextprotocol/client@2.5.0)(@modelcontextprotocol/core@2.4.0)(@modelcontextprotocol/server@2.4.0)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.6.7)
+      '@modelcontextprotocol/ext-apps': 2.1.0(@modelcontextprotocol/client@2.5.0)(@modelcontextprotocol/core@2.5.0)(@modelcontextprotocol/server@2.4.0)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.6.7)
       '@modelcontextprotocol/node': 2.1.2(@modelcontextprotocol/server@2.4.0)
       '@modelcontextprotocol/server': 2.4.0
       '@opentelemetry/api': 1.9.0
@@ -4916,7 +4917,7 @@ snapshots:
       obug: 2.1.1
       pg: 8.18.0
       picocolors: 1.1.1
-      semver: 7.7.3
+      semver: 7.8.6
       vite: 8.4.1(@types/node@22.20.5)(jiti@2.6.1)(tsx@4.20.6)(yaml@2.9.1)
       vite-plugin-singlefile: 2.3.4(vite@8.4.1(@types/node@22.20.5)(jiti@2.6.1)(tsx@4.20.6)(yaml@2.9.1))
       ws: 8.23.0
@@ -5342,10 +5343,10 @@ snapshots:
     dependencies:
       zod: 4.6.7
 
-  '@modelcontextprotocol/ext-apps@2.1.0(@modelcontextprotocol/client@2.5.0)(@modelcontextprotocol/core@2.4.0)(@modelcontextprotocol/server@2.4.0)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.6.7)':
+  '@modelcontextprotocol/ext-apps@2.1.0(@modelcontextprotocol/client@2.5.0)(@modelcontextprotocol/core@2.5.0)(@modelcontextprotocol/server@2.4.0)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.6.7)':
     dependencies:
       '@modelcontextprotocol/client': 2.5.0
-      '@modelcontextprotocol/core': 2.4.0
+      '@modelcontextprotocol/core': 2.5.0
       '@standard-schema/spec': 1.1.0
       zod: 4.6.7
     optionalDependencies:
@@ -8571,7 +8572,7 @@ snapshots:
 
   semver@6.3.2: {}
 
-  semver@7.7.3: {}
+  semver@7.8.6: {}
 
   send@0.19.2:
     dependencies:
