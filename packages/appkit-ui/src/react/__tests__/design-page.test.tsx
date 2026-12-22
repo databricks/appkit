@@ -9,6 +9,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import * as reactDomClient from "react-dom/client";
+import * as reactRouter from "react-router";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { streamHostModule } from "../../../../appkit/src/plugins/design/stream";
@@ -163,6 +164,7 @@ afterEach(() => {
 function startHost(
   load: Load,
   bindings: Record<string, () => Promise<unknown>> = {},
+  router = false,
 ) {
   const handlers: Record<string, (data: object) => void> = {};
   const modules: Record<string, unknown> = {
@@ -176,8 +178,9 @@ function startHost(
       },
     },
     "@databricks/appkit-ui/react/beta": { DesignPage },
+    "react-router": reactRouter,
   };
-  const code = streamHostModule("dash")
+  const code = streamHostModule("dash", router)
     .replace(
       /^import \{([^}]*)\} from "([^"]+)";$/gm,
       (_, names, from) =>
@@ -193,6 +196,41 @@ function startHost(
   new Function("modules", "hot", "load", code)(modules, hot, load);
   return handlers;
 }
+
+test("a streamed binding can read the design route and link to another preview", async () => {
+  document.body.innerHTML = '<div id="root"></div>';
+  const url = location.href;
+  history.replaceState(null, "", "/design/__stream/dash");
+  function Binding({ children }: { children: () => ReactNode }) {
+    const { pathname } = reactRouter.useLocation();
+    return (
+      <>
+        <reactRouter.Link to="/orders">{pathname}</reactRouter.Link>
+        {children()}
+      </>
+    );
+  }
+  try {
+    await act(async () => {
+      startHost(
+        async () => ({ default: () => <main>Dashboard</main> }),
+        {
+          "/src/design/bindings/dash.tsx": async () => ({
+            default: Binding,
+            source: { kind: "live" },
+          }),
+        },
+        true,
+      );
+    });
+    expect(
+      screen.getByRole("link", { name: "/__stream/dash" }).getAttribute("href"),
+    ).toBe("/design/orders");
+    expect(screen.getByRole("main").textContent).toBe("Dashboard");
+  } finally {
+    history.replaceState(null, "", url);
+  }
+});
 
 test("the final stream remount replaces the page, not its binding", async () => {
   document.body.innerHTML = '<div id="root"></div>';

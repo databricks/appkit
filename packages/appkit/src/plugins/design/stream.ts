@@ -409,7 +409,22 @@ function withBinding(name, render, report, pendingFallback) {
  *
  * @internal
  */
-export function streamHostModule(name: string): string {
+export function streamHostModule(name: string, router: boolean): string {
+  const routing = router
+    ? `
+import { Router, createPath } from "react-router";
+// A stream hosts one draft. Follow links by loading the destination's own entry.
+const navigation = {
+  createHref: createPath,
+  push: (to) => location.assign(createPath(to)),
+  replace: (to) => location.replace(createPath(to)),
+  go: (delta) => history.go(delta),
+};
+const StreamPreview = bindings[bindingPath(NAME)]
+  ? (props) => createElement(Router, { basename: "/design", location, navigator: navigation }, createElement(Preview, props))
+  : Preview;
+`
+    : "const StreamPreview = Preview;";
   return `
 import { Component, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -451,6 +466,7 @@ class Host extends Component {
 
 const Preview = withBinding(NAME, ({ page, load }, pageProps) =>
   createElement(Host, { key: load, page, pageProps }));
+${routing}
 
 // Removes Vite's error overlay: a version that doesn't build stays unpublished.
 new MutationObserver(() => document.querySelector("vite-error-overlay")?.remove()).observe(document.body, { childList: true });
@@ -510,7 +526,7 @@ async function mount() {
   mounted = ok;
   root ??= createRoot(rootEl);
   // A new Host after a failed version: a fresh DesignPage, without the error.
-  root.render(createElement(Preview, { load: ++loads, page }));
+  root.render(createElement(StreamPreview, { load: ++loads, page }));
 }
 import.meta.hot?.on("appkit:stream", (data) => {
   if (data?.name !== NAME) return;

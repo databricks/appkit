@@ -376,11 +376,15 @@ describe("builderOrigin", () => {
 
 describe("page entry", () => {
   // root: the app's client folder (default: a fresh one, no react-router).
-  const load = (file: string, root = path.join(tmp(), "client")) => {
+  const load = (
+    file: string,
+    root = path.join(tmp(), "client"),
+    kind = "page",
+  ) => {
     const plugin = designVitePlugin();
     (plugin.configResolved as (c: { root: string }) => void)({ root });
     return (plugin.load as (id: string) => Promise<string | undefined>)(
-      `\0virtual:appkit-design-page:${file}.mjs`,
+      `\0virtual:appkit-design-${kind}:${file}.mjs`,
     );
   };
 
@@ -423,16 +427,53 @@ describe("page entry", () => {
     return path.join(app, "client");
   };
 
-  test("uses the router only when the app has react-router 7+", async () => {
-    expect(await load("index.tsx", routerAt("7.18.0"))).toContain(
-      'from "react-router"',
-    );
-    // An older react-router (e.g. hoisted by pnpm) has no createBrowserRouter.
-    expect(await load("index.tsx", routerAt("5.3.4"))).not.toContain(
-      "react-router",
-    );
-    expect(await load("index.tsx")).not.toContain("react-router");
+  test.each([
+    ["page", "index.tsx"],
+    ["stream", "orders"],
+  ])(
+    "%s uses the router only when the app has react-router 7+",
+    async (kind, file) => {
+      expect(await load(file, routerAt("7.18.0"), kind)).toContain(
+        'from "react-router"',
+      );
+      // An older react-router (e.g. hoisted by pnpm) has no createBrowserRouter.
+      expect(await load(file, routerAt("5.3.4"), kind)).not.toContain(
+        "react-router",
+      );
+      expect(await load(file, undefined, kind)).not.toContain("react-router");
+    },
+  );
+});
+
+test("a new preview sees binding changes before Vite's watcher fires", async () => {
+  const binding = "src/design/bindings/orders.tsx";
+  const root = clientWith([binding]);
+  const vite = await createServer({
+    root,
+    configFile: false,
+    plugins: [designVitePlugin()],
+    server: { host: "127.0.0.1", port: 0, watch: null, ws: false },
+    optimizeDeps: { noDiscovery: true },
   });
+  try {
+    await vite.listen();
+    const url = new URL(
+      "/@id/__x00__virtual:appkit-design-bindings.mjs",
+      vite.resolvedUrls?.local[0],
+    );
+    const bindings = async () => {
+      const response = await fetch(url);
+      expect(response.ok).toBe(true);
+      return response.text();
+    };
+    expect(await bindings()).toContain(binding);
+    fs.unlinkSync(path.join(root, binding));
+    expect(await bindings()).not.toContain(binding);
+    fs.writeFileSync(path.join(root, binding), PAGE);
+    expect(await bindings()).toContain(binding);
+  } finally {
+    await vite.close();
+  }
 });
 
 test("adding or removing a binding does not reload every connected app tab", async () => {

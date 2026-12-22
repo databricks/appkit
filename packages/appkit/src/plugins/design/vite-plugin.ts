@@ -99,13 +99,18 @@ export function listDesignPages(clientRoot: string): DesignPageInfo[] {
   return pages;
 }
 
-/** Modification time of a design page's file, or undefined when there is none. */
-function pageVersion(clientRoot: string, name: string): number | undefined {
+function pageVersion(clientRoot: string, name: string) {
   const file = resolveDesignPage(
     clientRoot,
     name === "index" ? "/design" : `/design/${name}`,
   );
-  return file ? fs.statSync(file).mtimeMs : undefined;
+  if (!file) return undefined;
+  const page = fs.statSync(file).mtimeMs;
+  const binding = fs.statSync(
+    path.join(clientRoot, "src/design/bindings", `${name}.tsx`),
+    { throwIfNoEntry: false },
+  );
+  return binding ? `${page}:${binding.mtimeMs}` : page;
 }
 
 /** The app's entry module, from the `<script type="module" src>` of index.html. */
@@ -128,14 +133,13 @@ function appEntry(clientRoot: string): string | undefined {
 type ReportedError = { error: string };
 
 /**
- * Ready: a real (non-placeholder) `index.tsx` rendered since it last changed
- * (`paintedVersion` is its mtime at that report).
+ * Ready: a real `index.tsx` rendered since the page or its binding last changed.
  *
  * @internal
  */
 export function designStatus(
   clientRoot: string,
-  paintedVersion: number | undefined,
+  paintedVersion: ReturnType<typeof pageVersion>,
 ): { ready: boolean; placeholder: boolean; pages: DesignPageInfo[] } {
   const index = resolveDesignPage(clientRoot, "/design");
   const placeholder =
@@ -638,10 +642,13 @@ export function designVitePlugin({
   let root = process.cwd();
   // The app folder (the dev server's working directory).
   const projectRoot = process.cwd();
-  // Per design page, for one version of its file: rendered and errors.
   const pageReports = new Map<
     string,
-    { version: number | undefined; rendered: boolean; errors: ReportedError[] }
+    {
+      version: ReturnType<typeof pageVersion>;
+      rendered: boolean;
+      errors: ReportedError[];
+    }
   >();
   // The app's pages, per path, and the path reported last.
   const appReports = new Map<
@@ -955,7 +962,7 @@ export function designVitePlugin({
           -ENTRY_SUFFIX.length,
         );
         return /^[A-Za-z0-9_-]+$/.test(name)
-          ? streamHostModule(name)
+          ? streamHostModule(name, hasReactRouter(root))
           : undefined;
       }
       // A streamed page: its latest renderable version.
@@ -1074,6 +1081,13 @@ export function designVitePlugin({
           pathname.startsWith("/design/__fixtures/")
         ) {
           return serveFixture(server, projectRoot, req, res);
+        }
+
+        // A fresh preview can request the glob before Vite observes an add or unlink.
+        if (pathname === `/@id/__x00__${BINDINGS_ID}`) {
+          const graph = server.environments.client.moduleGraph;
+          const bindings = graph.getModuleById(`\0${BINDINGS_ID}`);
+          if (bindings) graph.invalidateModule(bindings);
         }
 
         // Deleted a moment ago: drop Vite's cached transform.
