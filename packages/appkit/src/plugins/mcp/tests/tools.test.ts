@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { QUERY_METADATA_FILE } from "../../../../../shared/src/schemas/query-metadata-bundle";
+import { getWorkspaceClient } from "../../../context";
 import {
   getCallerContext,
   runInCallerContext,
@@ -25,6 +26,7 @@ import { createMockWorkspaceClient } from "../../../testing/mock-workspace-clien
 import { createTestPluginContext } from "../../../testing/test-plugin-context";
 import { hashSQL } from "../../../type-generator/cache";
 import { buildQueryTools } from "../../analytics/query-tools";
+import { loadMcpDir } from "../discover";
 import { checkScopes, mapAnnotations, resolveTools } from "../tools";
 
 afterEach(() => vi.restoreAllMocks());
@@ -502,6 +504,139 @@ describe("MCP tools", () => {
       structuredContent: { count: 1 },
     });
     expect(plain).toEqual({ content: [{ type: "text", text: '{"count":1}' }] });
+  });
+
+  it("normalizes only schema positions identically for function and plugin output", async () => {
+    const fake = createTestPluginContext({ sample: { read: { items: {} } } });
+    const [definition] = fake.providers.get("sample")?.tools ?? [];
+    definition.annotations = { effect: "read" };
+    const schema = {
+      type: "object",
+      properties: { data: { type: "array", items: {} } },
+      additionalProperties: {},
+      default: { items: {} },
+      enum: [{ items: {} }],
+      const: { items: {} },
+      examples: [{ items: {} }],
+    };
+    definition.outputSchema = schema as never;
+    const local = tool({
+      description: "local",
+      schema: z.object({}),
+      runAs: "app",
+      execute: () => ({ items: {} }),
+    });
+    local.outputSchema = schema;
+    const entries = resolveTools(fake.ctx, (plugins) => ({
+      ...plugins.sample.toolkit({ runAs: "app" }),
+      local,
+    }));
+    for (const entry of entries) {
+      const json = entry.outputSchema?.["~standard"].jsonSchema.output({
+        target: "draft-2020-12",
+      });
+      expect(json).toMatchObject({
+        properties: { data: { items: true } },
+        additionalProperties: true,
+        default: { items: {} },
+        enum: [{ items: {} }],
+        const: { items: {} },
+        examples: [{ items: {} }],
+      });
+      const result = await entry.run(
+        createMockRequest(),
+        {},
+        new AbortController().signal,
+      );
+      expect(result.structuredContent).toEqual({ items: {} });
+    }
+  });
+
+  it("materializes user-run function output before leaving the caller scope", async () => {
+    const services = mockServiceContext({
+      serviceDatabricksClient: createMockWorkspaceClient(),
+      userDatabricksClient: createMockWorkspaceClient(),
+    });
+    try {
+      const fake = createTestPluginContext({});
+      const [entry] = resolveTools(fake.ctx, () => ({
+        lazy: tool({
+          description: "caller",
+          schema: z.object({}),
+          output: z.object({ user: z.string() }),
+          execute: () => ({
+            get user() {
+              return getCallerContext()?.principal.userId ?? "app";
+            },
+          }),
+        }),
+      }));
+      const result = await entry.run(
+        createMockRequest({ obo: { userId: "alice" } }),
+        {},
+        new AbortController().signal,
+      );
+      expect(result.structuredContent).toEqual({ user: "alice" });
+      expect(
+        Object.getOwnPropertyDescriptor(result.structuredContent, "user")?.get,
+      ).toBeUndefined();
+    } finally {
+      services.restore();
+    }
+  });
+
+  it("validates the single JSON snapshot shared by text and structured output", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const fake = createTestPluginContext({});
+    let reads = 0;
+    let serializations = 0;
+    const [getter, toJSON, invalid] = resolveTools(fake.ctx, () => ({
+      getter: tool({
+        description: "getter",
+        schema: z.object({}),
+        runAs: "app",
+        output: z.object({ value: z.number() }),
+        execute: () => ({
+          get value() {
+            return ++reads;
+          },
+        }),
+      }),
+      toJSON: tool({
+        description: "json",
+        schema: z.object({}),
+        runAs: "app",
+        output: z.object({ value: z.number() }),
+        execute: () =>
+          ({
+            toJSON() {
+              serializations++;
+              return { value: serializations };
+            },
+          }) as unknown as { value: number },
+      }),
+      invalid: tool({
+        description: "invalid",
+        schema: z.object({}),
+        runAs: "app",
+        output: z.object({ value: z.number() }),
+        execute: () => ({ value: NaN }),
+      }),
+    }));
+    const run = (entry: typeof getter) =>
+      entry.run(createMockRequest(), {}, new AbortController().signal);
+    expect(await run(getter)).toEqual({
+      content: [{ type: "text", text: '{"value":1}' }],
+      structuredContent: { value: 1 },
+    });
+    expect(reads).toBe(1);
+    expect(await run(toJSON)).toEqual({
+      content: [{ type: "text", text: '{"value":1}' }],
+      structuredContent: { value: 1 },
+    });
+    expect(serializations).toBe(1);
+    expect((await run(invalid)).isError).toBe(true);
+    expect(error).toHaveBeenCalled();
   });
 
   it("lets a legacy not-read-only flag win over effect", () => {
@@ -1037,6 +1172,129 @@ describe("MCP tools", () => {
     }
   });
 
+  it("serves discovered tool() files whose ctx.plugins calls run as the tool's identity", async () => {
+    const sp = createMockWorkspaceClient();
+    const user = createMockWorkspaceClient();
+    const services = mockServiceContext({
+      serviceDatabricksClient: sp,
+      userDatabricksClient: user,
+    });
+    const dir = mkdtempSync(join(tmpdir(), "mcp-plugin-files-"));
+    // A temp file cannot import this source tree, so the bridge gives it the same tool() module.
+    const key = Symbol.for("appkit.mcp.test.tool");
+    Object.defineProperty(globalThis, key, {
+      value: { tool, z },
+      configurable: true,
+    });
+    try {
+      const source = join(dir, "server/mcp/tools");
+      const compiled = join(dir, "dist/mcp/tools");
+      mkdirSync(source, { recursive: true });
+      mkdirSync(compiled, { recursive: true });
+      for (const runAs of ["user", "app"]) {
+        const code = `const { tool, z } = globalThis[Symbol.for("appkit.mcp.test.tool")];
+export default tool({ description: "whoami", schema: z.object({}), runAs: "${runAs}", execute: async (_args, ctx) => (await ctx.plugins.identity.whoami({})).content[0].text });`;
+        writeFileSync(join(source, `${runAs}.ts`), code);
+        writeFileSync(join(compiled, `${runAs}.mjs`), code);
+      }
+      const fake = createTestPluginContext({
+        identity: {
+          whoami: () =>
+            getWorkspaceClient() === user
+              ? "user"
+              : getWorkspaceClient() === sp
+                ? "sp"
+                : "other",
+        },
+      });
+      const discovered = await loadMcpDir(dir);
+      if (!discovered) throw new Error("MCP tools not discovered");
+      const tools = resolveTools(fake.ctx, discovered.tools);
+      const req = createMockRequest({ obo: true });
+      const signal = new AbortController().signal;
+      const results = await Promise.all(
+        tools.map(async (entry) => [
+          entry.name,
+          (await entry.run(req, {}, signal)).content[0].text,
+        ]),
+      );
+      expect(Object.fromEntries(results)).toEqual({ user: "user", app: "sp" });
+    } finally {
+      Reflect.deleteProperty(globalThis, key);
+      rmSync(dir, { recursive: true, force: true });
+      services.restore();
+    }
+  });
+
+  it("gives tools(plugins) tools ctx.plugins as their own identity, with the result mcp() serves", async () => {
+    const sp = createMockWorkspaceClient();
+    const user = createMockWorkspaceClient();
+    const services = mockServiceContext({
+      serviceDatabricksClient: sp,
+      userDatabricksClient: user,
+    });
+    try {
+      const fake = createTestPluginContext({
+        identity: {
+          whoami: () => (getCallerContext() ? "user" : "sp"),
+        },
+      });
+      const probe = (runAs: "user" | "app") =>
+        tool({
+          description: "calls identity.whoami",
+          schema: z.object({}),
+          runAs,
+          execute: (_args, ctx) => ctx.plugins.identity.whoami({}),
+        });
+      const tools = resolveTools(fake.ctx, (plugins) => ({
+        ...plugins.identity.toolkit({ only: ["whoami"] }),
+        caller: probe("user"),
+        app: probe("app"),
+      }));
+      const req = createMockRequest({ obo: true });
+      const signal = new AbortController().signal;
+      const run = async (name: string) => {
+        const served = tools.find((entry) => entry.name === name);
+        if (!served) throw new Error(`no tool ${name}`);
+        return served.run(req, {}, signal);
+      };
+      const direct = await run("identity.whoami");
+      const viaCaller = JSON.parse((await run("caller")).content[0].text);
+      const viaApp = JSON.parse((await run("app")).content[0].text);
+      expect(direct).toEqual({ content: [{ type: "text", text: "user" }] });
+      expect(viaCaller).toEqual(direct);
+      expect(viaApp).toEqual({ content: [{ type: "text", text: "sp" }] });
+    } finally {
+      services.restore();
+    }
+  });
+
+  it("serves a tool error when ctx.plugins names an unregistered plugin", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const fake = createTestPluginContext({ registered: { ping: "pong" } });
+    const [entry] = resolveTools(fake.ctx, () => ({
+      broken: tool({
+        name: "broken",
+        description: "unknown plugin",
+        schema: z.object({}),
+        runAs: "app",
+        execute: (_args, ctx) => ctx.plugins.missing,
+      }),
+    }));
+    const result = await entry.run(
+      createMockRequest({ obo: true }),
+      {},
+      new AbortController().signal,
+    );
+    expect(result).toMatchObject({
+      isError: true,
+      content: [{ text: 'Tool "broken" failed.' }],
+    });
+    expect(error.mock.calls.flat().join(" ")).toContain(
+      "Tool \"broken\": ctx.plugins referenced plugin 'missing', but it is not registered. Available: registered.",
+    );
+  });
+
   it("rejects a runAs other than user or app", () => {
     const fake = createTestPluginContext({ sample: { read: "" } });
     expect(() =>
@@ -1369,6 +1627,7 @@ describe("MCP tools", () => {
         "query.user",
         {},
         signal,
+        300_000,
       );
     } finally {
       rmSync(dir, { recursive: true, force: true });

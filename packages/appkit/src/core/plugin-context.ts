@@ -288,13 +288,20 @@ export class PluginContext {
         }
       });
 
-    // Inherit the caller or establish request user scope before the span and tool run.
+    return this.runToolInScope(req, pluginName, executeInCurrentScope);
+  }
+
+  /** @internal Keep toolkit result serialization in the identity used for execution. */
+  runToolInScope<T>(req: express.Request, pluginName: string, fn: () => T): T {
+    const provider = this.toolProviders.get(pluginName);
+    if (!provider)
+      throw new Error(`PluginContext: unknown plugin "${pluginName}".`);
     return getCallerContext()
-      ? executeInCurrentScope()
+      ? fn()
       : createRequestScope(req, getPluginResourceTypes(provider), {
           createCaller: this.createCallerContext,
           legacy: true,
-        }).run(executeInCurrentScope);
+        }).run(fn);
   }
 
   /**

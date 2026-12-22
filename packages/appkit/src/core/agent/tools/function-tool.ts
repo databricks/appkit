@@ -1,5 +1,7 @@
 import type { AgentToolDefinition, ToolAnnotations } from "shared";
 
+import type { ToolPlugins, ToolPluginsCaller } from "../tool-plugins";
+
 export interface FunctionTool {
   type: "function";
   /**
@@ -42,8 +44,13 @@ export interface FunctionTool {
   /**
    * Returns any shape; downstream `normalizeToolResult` serializes to a
    * string before handing the value to the LLM.
+   * The server running the tool (`mcp()` or the agents plugin) passes `host`,
+   * which builds the tool's `ctx.plugins`.
    */
-  execute: (args: Record<string, unknown>) => unknown | Promise<unknown>;
+  execute: (
+    args: Record<string, unknown>,
+    host?: { plugins?: (caller: ToolPluginsCaller) => ToolPlugins },
+  ) => unknown | Promise<unknown>;
 }
 
 export function isFunctionTool(value: unknown): value is FunctionTool {
