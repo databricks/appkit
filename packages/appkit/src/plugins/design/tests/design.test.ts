@@ -461,9 +461,10 @@ test.each([true, false])(
       if (!address || typeof address === "string")
         throw new Error("Missing port");
       const base = `http://127.0.0.1:${address.port}`;
-      const url = `${base}/design/__fixtures/v1/orders`;
+      const fixtures = `${base}/design/__fixtures/`;
+      const url = "v1/orders";
       const post = (target = url, body: unknown = { format: "JSON_ARRAY" }) =>
-        fetch(target, {
+        fetch(new URL(target, fixtures), {
           method: "POST",
           headers: {
             "content-type": "application/json",
@@ -511,27 +512,29 @@ test.each([true, false])(
       expect(await response.text()).toBe(
         'data: {"type":"result","data":[]}\n\n',
       );
-      const pending = await post(url.replace("orders", "pending"));
+      const pending = await post("v1/pending");
       const reader = pending.body?.getReader();
       expect((await reader?.read())?.done).toBe(false);
       await reader?.cancel();
-      await expect
-        .poll(async () => (await post(url.replace("orders", "closed"))).status)
-        .toBe(200);
-      expect((await fetch(url)).status).toBe(405);
+      await expect.poll(async () => (await post("v1/closed")).status).toBe(200);
+      expect((await fetch(fixtures + url)).status).toBe(405);
       expect((await post(url, { format: "ARROW_STREAM" })).status).toBe(400);
       expect(
-        (await post(url, { format: "JSON_ARRAY", parameters: { id: 1 } }))
-          .status,
+        (
+          await post(url, {
+            format: "JSON_ARRAY",
+            parameters: { id: 1 },
+          })
+        ).status,
       ).toBe(400);
       expect((await post(url + "?revision=other")).status).toBe(400);
-      expect((await post(url.replace("v1/", "v2/"))).status).toBe(404);
-      expect((await post(url.replace("orders", "redirect"))).status).toBe(502);
+      expect((await post("v2/orders")).status).toBe(404);
+      expect((await post("v1/redirect")).status).toBe(502);
       const errors = vi
         .spyOn(vite.config.logger, "error")
         .mockImplementation(() => {});
-      expect((await post(url.replace("orders", "wrong"))).status).toBe(502);
-      expect((await post(url.replace("orders", "broken"))).status).toBe(500);
+      expect((await post("v1/wrong")).status).toBe(502);
+      expect((await post("v1/broken")).status).toBe(500);
       expect(errors).toHaveBeenCalledWith(
         expect.stringMatching(/\/v1\/wrong: .*cleanup failed/),
       );
@@ -539,9 +542,7 @@ test.each([true, false])(
         expect.stringMatching(/\/v1\/broken: .*failed/),
       );
       errors.mockRestore();
-      expect((await post(`${base}/api/analytics/query/orders`)).status).toBe(
-        418,
-      );
+      expect((await post("/api/analytics/query/orders")).status).toBe(418);
       fs.writeFileSync(
         file,
         `
@@ -552,7 +553,7 @@ test.each([true, false])(
       `,
       );
       await expect
-        .poll(async () => (await post(url.replace("v1/", "v2/"))).text())
+        .poll(async () => (await post("v2/orders")).text())
         .toContain("Paris");
     } finally {
       server.close();

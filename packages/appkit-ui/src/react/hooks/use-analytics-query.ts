@@ -123,26 +123,24 @@ export function useAnalyticsQuery<
   let scopeError: string | null = null;
   if (!fixture) {
     urlSuffix = `/api/analytics/query/${encodeURIComponent(queryKey)}${getDevMode()}`;
-  } else if (import.meta.env.DEV) {
-    if (
-      typeof revision !== "string" ||
-      !/^[A-Za-z0-9_~-][A-Za-z0-9_.~-]*$/.test(revision) ||
-      !queryKey.trim() ||
-      queryKey === "." ||
-      queryKey === ".." ||
-      /[\\/]/.test(queryKey)
-    ) {
-      scopeError = "Invalid design revision or query name";
-    } else if (
-      format !== "JSON_ARRAY" ||
-      (parameters != null && Object.keys(parameters).length > 0)
-    ) {
-      scopeError = "Design fixtures require a parameterless JSON_ARRAY query";
-    } else {
-      urlSuffix = `/design/__fixtures/${encodeURIComponent(revision)}/${encodeURIComponent(queryKey)}`;
-    }
-  } else {
+  } else if (!import.meta.env.DEV) {
     scopeError = "Design fixtures are only available in development";
+  } else if (
+    typeof revision !== "string" ||
+    !/^[A-Za-z0-9_~-][A-Za-z0-9_.~-]*$/.test(revision) ||
+    !queryKey.trim() ||
+    queryKey === "." ||
+    queryKey === ".." ||
+    /[\\/]/.test(queryKey)
+  ) {
+    scopeError = "Invalid design revision or query name";
+  } else if (
+    format !== "JSON_ARRAY" ||
+    (parameters != null && Object.keys(parameters).length > 0)
+  ) {
+    scopeError = "Design fixtures require a parameterless JSON_ARRAY query";
+  } else {
+    urlSuffix = `/design/__fixtures/${revision}/${encodeURIComponent(queryKey)}`;
   }
 
   type ResultType = InferResultByFormat<T, K, F>;

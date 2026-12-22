@@ -18,6 +18,7 @@ export async function connectSSE<Payload = unknown>(
     lastEventId: initialLastEventId = null,
     retryDelay = 2000,
     maxRetries = 3,
+    strictTransport,
     // Matches the server's `streamDefaults.maxEventSize`: a smaller buffer here
     // turns a legal server event into "Buffer size exceeded" plus retries.
     maxBufferSize = 5 * 1024 * 1024,
@@ -71,17 +72,17 @@ export async function connectSSE<Payload = unknown>(
       method,
       body,
       signal: combinedSignal,
-      ...(options.strictTransport && { redirect: "error" }),
+      ...(strictTransport && { redirect: "error" }),
     });
 
-    if (!options.strictTransport) clearTimeout(timeoutId);
+    if (!strictTransport) clearTimeout(timeoutId);
 
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}`);
     }
 
     if (
-      options.strictTransport &&
+      strictTransport &&
       response.headers
         .get("content-type")
         ?.split(";")[0]
@@ -99,7 +100,7 @@ export async function connectSSE<Payload = unknown>(
     }
 
     const reader = response.body.getReader();
-    if (options.strictTransport) {
+    if (strictTransport) {
       // A synthetic response body need not observe the fetch signal.
       combinedSignal.addEventListener(
         "abort",
@@ -117,7 +118,7 @@ export async function connectSSE<Payload = unknown>(
     let buffer = "";
     while (true) {
       const { done, value } = await reader.read();
-      if (options.strictTransport) timeoutController.signal.throwIfAborted();
+      if (strictTransport) timeoutController.signal.throwIfAborted();
       if (done) break;
 
       const decoded = decoder.decode(value, { stream: true });

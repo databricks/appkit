@@ -282,8 +282,7 @@ test("partial edits and one subscriber leaving preserve the split result and the
   await write('data: {"type":"result","data":[{"destination":"Slo');
   other.unmount();
   rerender(<Preview revision="slow" generation={1} />);
-  await write('w"}]}\n');
-  await new Promise((resolve) => setTimeout(resolve, 10));
+  await act(() => write('w"}]}\n'));
   expect(screen.getByText("Loading")).toBeTruthy();
   expect(signal).not.toHaveBeenCalled();
   await act(async () => {

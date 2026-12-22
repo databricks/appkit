@@ -22,7 +22,7 @@ export interface ConnectSSEOptions<Payload = unknown> {
   retryDelay?: number;
   /** Maximum number of retry attempts */
   maxRetries?: number;
-  /** Reject redirects and non-SSE responses, and apply the timeout through the body. */
+  /** Reject redirects and non-SSE responses; time out the full stream. */
   strictTransport?: boolean;
   /** Request timeout in ms */
   timeout?: number;
