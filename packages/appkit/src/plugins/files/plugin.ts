@@ -35,6 +35,7 @@ import {
   type ToolRegistry,
   toolsFromRegistry,
 } from "../../core/agent/tools/define-tool";
+import { toOutputJSONSchema } from "../../core/agent/tools/json-schema";
 import { AuthenticationError } from "../../errors";
 import { createLogger } from "../../logging/logger";
 import { Plugin, toPlugin } from "../../plugin";
@@ -65,6 +66,22 @@ import type {
 } from "./types";
 
 const logger = createLogger("files");
+
+// What the `<volume>.list` and `.metadata` tools return (DirectoryEntry[], FileMetadata).
+const filesListOutput = z.array(
+  z.looseObject({
+    file_size: z.number().optional(),
+    is_directory: z.boolean().optional(),
+    last_modified: z.number().optional(),
+    name: z.string().optional(),
+    path: z.string().optional(),
+  }),
+);
+const filesMetadataOutput = z.looseObject({
+  contentLength: z.number().optional(),
+  contentType: z.string().optional(),
+  lastModified: z.string().optional(),
+});
 
 export class FilesPlugin extends Plugin implements ToolProvider {
   name = "files";
@@ -1703,6 +1720,7 @@ export class FilesPlugin extends Plugin implements ToolProvider {
             .optional()
             .describe("Directory path to list (optional, defaults to root)"),
         }),
+        outputSchema: toOutputJSONSchema(filesListOutput),
         annotations: { effect: "read", requiresUserContext: true },
         autoInheritable: true,
         execute: (args, signal) => {
@@ -1727,6 +1745,7 @@ export class FilesPlugin extends Plugin implements ToolProvider {
         schema: z.object({
           path: z.string().describe("Path to check"),
         }),
+        outputSchema: toOutputJSONSchema(z.boolean()),
         annotations: { effect: "read", requiresUserContext: true },
         autoInheritable: true,
         execute: (args, signal) => {
@@ -1739,6 +1758,7 @@ export class FilesPlugin extends Plugin implements ToolProvider {
         schema: z.object({
           path: z.string().describe("File path"),
         }),
+        outputSchema: toOutputJSONSchema(filesMetadataOutput),
         annotations: { effect: "read", requiresUserContext: true },
         autoInheritable: true,
         execute: (args, signal) => {

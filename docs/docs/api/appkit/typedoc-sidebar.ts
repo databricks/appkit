@@ -456,6 +456,11 @@ const typedocSidebar: SidebarsConfig = {
         },
         {
           type: "doc",
+          id: "api/appkit/Interface.QueryRegistry",
+          label: "QueryRegistry"
+        },
+        {
+          type: "doc",
           id: "api/appkit/Interface.ReadEvalDatasetOptions",
           label: "ReadEvalDatasetOptions"
         },
@@ -682,6 +687,11 @@ const typedocSidebar: SidebarsConfig = {
         },
         {
           type: "doc",
+          id: "api/appkit/TypeAlias.CallToolResult",
+          label: "CallToolResult"
+        },
+        {
+          type: "doc",
           id: "api/appkit/TypeAlias.ConfigSchema",
           label: "ConfigSchema"
         },
@@ -829,6 +839,16 @@ const typedocSidebar: SidebarsConfig = {
           type: "doc",
           id: "api/appkit/TypeAlias.SupervisorTool",
           label: "SupervisorTool"
+        },
+        {
+          type: "doc",
+          id: "api/appkit/TypeAlias.ToolMethod",
+          label: "ToolMethod"
+        },
+        {
+          type: "doc",
+          id: "api/appkit/TypeAlias.ToolPlugins",
+          label: "ToolPlugins"
         },
         {
           type: "doc",

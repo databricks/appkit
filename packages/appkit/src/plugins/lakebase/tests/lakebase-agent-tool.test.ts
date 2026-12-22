@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
  * (SP or per-user via RoutingPool).
  */
 
+import { servedOutput } from "../../../core/agent/tool-plugins";
 import { useTestCache } from "../../../testing/test-cache";
 
 // Boot AppKit's real in-memory cache so the base Plugin constructor's
@@ -223,6 +224,22 @@ describe("LakebasePlugin - readOnly enforcement", () => {
     ]);
     // Client must be released exactly once, regardless of outcome.
     expect(clientReleases).toHaveLength(1);
+  });
+
+  test("the query tool's output schema accepts the rows it returns", async () => {
+    const rows = await plugin.executeAgentTool("query", {
+      text: "SELECT * FROM users",
+    });
+    const def = plugin.getAgentTools().find((tool) => tool.name === "query");
+    const output = servedOutput(
+      def?.outputSchema as Record<string, unknown> | undefined,
+    );
+    if (!output) throw new Error("query has no output schema");
+    expect(output.wrapped).toBe(true);
+    const checked = await output.schema["~standard"].validate({
+      result: rows,
+    });
+    expect(checked.issues).toBeUndefined();
   });
 
   test("forwards parameter values to the user statement only (the regression fix)", async () => {

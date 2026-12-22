@@ -66,6 +66,12 @@ export {
   tool,
   toolsFromRegistry,
 } from "./core/agent/tools";
+export type {
+  CallToolResult,
+  QueryRegistry,
+  ToolMethod,
+  ToolPlugins,
+} from "./core/agent/tool-plugins";
 
 // Agent types
 export type {

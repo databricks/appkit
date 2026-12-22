@@ -71,7 +71,29 @@ The agent starts with **no tools**. Tools are opt-in — declare them in frontma
 Earlier versions kept markdown agents under `config/agents/<id>/agent.md`. That location is still read as a deprecated fallback (one-time warning on boot); move each folder to `server/agents/<id>/agent.md` so every agent — markdown and code — lives in one place.
 :::
 
-Requests land at `POST /invocations` (or its alias `POST /responses`) with an OpenAI Responses-compatible body. These endpoints run the agent to completion and return a single JSON response — no SSE. Streaming clients should use `POST /chat`. Every tool call is traced automatically. Plugin-toolkit tool calls (the `plugin:<name>` entries / `plugins.<name>.toolkit()`) additionally run through `asUser(req)`, so their SQL executes as the requesting user and file access respects Unity Catalog ACLs. A hand-rolled `tool({ execute })` is **not** wrapped: its `execute(args, ctx)` receives the validated tool arguments (no `req`) and a `ctx` whose `ctx.client` is the `WorkspaceClient` of the identity the agent runs it under: the app's service principal by default, the requesting user in an `auth: "on-behalf-of-user"` agent (see [Execution identity](#execution-identity)). A tool that declares `runAs: "user"` never falls back to the service principal: reading `ctx.client` without a caller in scope throws, except for a development request without a forwarded token. If a tool in a mixed agent must act as the requesting user, expose it as a plugin tool rather than a hand-rolled `execute`. See [Execution context](./execution-context.md).
+Requests land at `POST /invocations` (or its alias `POST /responses`) with an OpenAI Responses-compatible body. These endpoints run the agent to completion and return a single JSON response — no SSE. Streaming clients should use `POST /chat`. Every tool call is traced automatically. Plugin-toolkit tool calls (the `plugin:<name>` entries / `plugins.<name>.toolkit()`) additionally run through `asUser(req)`, so their SQL executes as the requesting user and file access respects Unity Catalog ACLs. A hand-rolled `tool({ execute })` is **not** wrapped: its `execute(args, ctx)` receives the validated tool arguments (no `req`) and a `ctx` whose `ctx.client` is the `WorkspaceClient` of the identity the agent runs it under: the app's service principal by default, the requesting user in an `auth: "on-behalf-of-user"` agent (see [Execution identity](#execution-identity)). Its `ctx.plugins` calls other plugins' toolkit tools as that same identity, for example `await ctx.plugins.files["uploads.read"]({ path })`, and each call returns the MCP `CallToolResult` for that tool (see [MCP](./mcp.md)). In an agent that isn't on-behalf-of-user that identity is the service principal, while the same plugin's tools listed as `plugin:<name>` run as the requesting user, so don't forward model-chosen arguments through `ctx.plugins` to tools that read per-user data there. Each `ctx.plugins` call is bounded by `limits.toolCallTimeoutMs`. A tool that declares `runAs: "user"` never falls back to the service principal: reading `ctx.client` or `ctx.plugins` without a caller in scope throws, except for a development request without a forwarded token. If a tool in a mixed agent must act as the requesting user, expose it as a plugin tool rather than a hand-rolled `execute`. See [Execution context](./execution-context.md).
+
+Standalone `runAgent()` and its subagents have no AppKit plugin host, so `ctx.plugins` is unavailable there.
+
+A tool file under `server/mcp/tools/` works in an agent's `tools` too, and its `ctx.plugins` calls run as the agent's identity:
+
+```ts
+// server/mcp/tools/read_notes.ts
+import { tool } from "@databricks/appkit";
+import { z } from "zod";
+
+export default tool({
+  description: "Reads the uploaded notes file.",
+  schema: z.object({}),
+  annotations: { effect: "read" },
+  execute: async (_args, ctx) => {
+    const notes = await ctx.plugins.files["uploads.read"]({ path: "notes.md" });
+    // A failed call doesn't throw: throw here, so this tool fails too.
+    if (notes.isError) throw new Error(notes.content[0].text);
+    return notes.content[0].text;
+  },
+});
+```
 
 :::warning No HITL on `/invocations` and `/responses`
 The non-streaming invoke surface has no way to surface a mid-call approval prompt back to the caller. When `approval.requireForDestructive` is enabled (default) and the resolved agent has any tool annotated with a mutating effect (`effect: "write" | "update" | "destructive"`, or the legacy `destructive: true`), `POST /invocations` and `POST /responses` reject the request with HTTP 400 before the adapter runs. Move HITL-capable agents to `POST /chat`, or disable approval via `agents({ approval: { requireForDestructive: false } })` for autonomous back-office agents.

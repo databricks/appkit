@@ -11,11 +11,13 @@ import {
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { genieConnectorDefaults } from "../../../connectors/genie/defaults";
+import type { GenieConversationHistoryResponse } from "../../../connectors/genie/types";
 import { ServiceContext } from "../../../context/service-context";
+import { servedOutput } from "../../../core/agent/tool-plugins";
 import { Plugin } from "../../../plugin";
 import { useTestCache } from "../../../testing/test-cache";
 import { GeniePlugin, genie } from "../genie";
-import type { IGenieConfig } from "../types";
+import type { GenieStreamEvent, IGenieConfig } from "../types";
 
 // Boots AppKit's real in-memory cache (no cache-module mock needed).
 useTestCache();
@@ -91,6 +93,20 @@ function createMockGenieService() {
     downloadMessageAttachmentVisualization,
     register,
   };
+}
+
+async function acceptsOutput(
+  def: { outputSchema?: unknown } | undefined,
+  value: unknown,
+): Promise<{ wrapped: boolean; issues: unknown }> {
+  const output = servedOutput(
+    def?.outputSchema as Record<string, unknown> | undefined,
+  );
+  if (!output) throw new Error("the tool has no output schema");
+  const checked = await output.schema["~standard"].validate(
+    output.wrapped ? { result: value } : value,
+  );
+  return { wrapped: output.wrapped, issues: checked.issues };
 }
 
 describe("Genie Plugin", () => {
@@ -186,6 +202,32 @@ describe("Genie Plugin", () => {
   });
 
   describe("getAgentTools / executeAgentTool", () => {
+    test("sendMessage and getConversation publish output schemas that accept their results", async () => {
+      const tools = new GeniePlugin(config).getAgentTools();
+      const def = (name: string) => tools.find((tool) => tool.name === name);
+      const events: GenieStreamEvent[] = [
+        {
+          type: "message_start",
+          conversationId: "c1",
+          messageId: "m1",
+          spaceId: "s1",
+        },
+        { type: "status", status: "COMPLETED" },
+      ];
+      const conversation: GenieConversationHistoryResponse = {
+        conversationId: "c1",
+        spaceId: "s1",
+        messages: [],
+      };
+      expect(await acceptsOutput(def("myspace.sendMessage"), events)).toEqual({
+        wrapped: true,
+        issues: undefined,
+      });
+      expect(
+        await acceptsOutput(def("myspace.getConversation"), conversation),
+      ).toEqual({ wrapped: false, issues: undefined });
+    });
+
     test("produces independent tool entries per configured space", () => {
       const plugin = new GeniePlugin(config);
       const names = plugin.getAgentTools().map((t) => t.name);
