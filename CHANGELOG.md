@@ -286,6 +286,15 @@ All notable changes to this project will be documented in this file.
 
 # Changelog
 
+# Changelog
+
+## [0.117.0](https://github.com/databricks/appkit/compare/v0.116.0...v0.117.0) (2026-12-22)
+
+### appkit
+
+* **appkit:** pass plugins to mcp() tools as ctx.plugins ([#797](https://github.com/databricks/appkit/issues/797)) ([1ec8230](https://github.com/databricks/appkit/commit/1ec8230fe981c9a9d689174a4d54d5f5a180568e))
+
+
 ## [0.116.0](https://github.com/databricks/appkit/compare/v0.115.3...v0.116.0) (2026-12-22)
 
 ### appkit-ui
