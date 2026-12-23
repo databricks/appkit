@@ -84,6 +84,16 @@ optional parameters: Record<string, unknown> | null;
 
 ***
 
+### path?
+
+```ts
+optional path: string;
+```
+
+Honoured by mcp() only: also served at `POST <path>`, set by `endpoint()`.
+
+***
+
 ### runAs?
 
 ```ts

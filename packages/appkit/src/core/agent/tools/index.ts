@@ -20,4 +20,5 @@ export {
   mcpServer,
   resolveHostedTools,
 } from "./hosted-tools";
+export { type ToolEndpointConfig, endpoint } from "./endpoint";
 export { type ToolConfig, type ToolContext, tool } from "./tool";

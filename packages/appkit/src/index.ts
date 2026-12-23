@@ -50,6 +50,7 @@ export {
 export {
   AppKitMcpClient,
   defineTool,
+  endpoint,
   executeFromRegistry,
   type FunctionTool,
   functionToolToDefinition,
@@ -61,6 +62,7 @@ export {
   resolveHostedTools,
   type ToolConfig,
   type ToolContext,
+  type ToolEndpointConfig,
   type ToolEntry,
   type ToolRegistry,
   tool,

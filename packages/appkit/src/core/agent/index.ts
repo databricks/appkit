@@ -22,6 +22,8 @@ export { buildBaseSystemPrompt, composeSystemPrompt } from "./system-prompt";
 export { resolveToolkitFromProvider } from "./toolkit-resolver";
 export {
   defineTool,
+  type ToolEndpointConfig,
+  endpoint,
   executeFromRegistry,
   type FunctionTool,
   functionToolToDefinition,

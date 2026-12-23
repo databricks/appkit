@@ -18,6 +18,7 @@ import type { Request, RequestHandler } from "express";
 import type { BasePluginConfig } from "shared";
 
 import packageJson from "../../../package.json";
+import { captureToolInputError } from "../../core/agent/tools/tool-input-error";
 import { createLogger } from "../../logging/logger";
 import { Plugin, toPlugin } from "../../plugin";
 import { defineManifest } from "../../registry";
@@ -159,6 +160,41 @@ export class McpPlugin extends Plugin {
       "/mcp",
       mcpErrorHandler(allowedOrigins) as unknown as RequestHandler,
     );
+    const served = new Map<string, string>();
+    for (const tool of tools) {
+      if (tool.path === undefined) continue;
+      // Express matches paths case-insensitively and ignores a trailing slash.
+      const key = tool.path.toLowerCase().replace(/(.)\/+$/, "$1");
+      if (key === "/mcp")
+        throw new Error(
+          `MCP tool "${tool.name}": path "${tool.path}" is the MCP endpoint`,
+        );
+      const other = served.get(key);
+      if (other !== undefined)
+        throw new Error(
+          `MCP tools "${other}" and "${tool.name}" both serve ${tool.path}`,
+        );
+      served.set(key, tool.name);
+      logger.info('Tool "%s" is also served at POST %s', tool.name, tool.path);
+      this.context.addRoute(
+        "post",
+        tool.path,
+        originGuard(allowedOrigins),
+        (req, res, next) => {
+          const controller = new AbortController();
+          res.on("close", () => controller.abort());
+          captureToolInputError(() =>
+            tool.call(req, req.body ?? {}, controller.signal),
+          )
+            .then(({ result, inputError }) =>
+              inputError === undefined
+                ? res.json(result ?? null)
+                : res.status(400).json({ error: inputError }),
+            )
+            .catch(next);
+        },
+      );
+    }
   }
 }
 

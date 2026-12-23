@@ -287,6 +287,64 @@ legacy `destructive: true`, or `readOnly: false` on a `read` tool, gives
 explicit `destructive: false` gives `destructiveHint: false`), and a legacy
 `readOnly: true` never softens a `destructive` effect.
 
+## Serve a tool as a REST route too
+
+`endpoint()` takes one definition and serves it both as an MCP tool and at
+`POST <path>`, so the two cannot drift. It takes the same options as `tool()`
+(`description`, `schema`, `annotations`, `runAs`, `scopes`, `view`,
+`visibility`) plus `path`:
+
+```ts
+// server/mcp/tools/weather.ts
+import { endpoint } from "@databricks/appkit";
+import { z } from "zod";
+
+export default endpoint({
+  path: "/api/weather",
+  description: "Current weather for a city",
+  schema: z.object({ city: z.string() }),
+  annotations: { effect: "read" },
+  runAs: "user",
+  execute: async ({ city }) => ({ city, temp: 21 }),
+});
+```
+
+In code, the definition is served the same way from `tools(plugins)`:
+
+```ts
+import { endpoint } from "@databricks/appkit";
+import { mcp } from "@databricks/appkit/beta";
+import { z } from "zod";
+
+mcp({
+  name: "sales",
+  tools: () => ({
+    get_weather: endpoint({
+      path: "/api/weather",
+      description: "Current weather for a city",
+      schema: z.object({ city: z.string() }),
+      annotations: { effect: "read" },
+      runAs: "app",
+      execute: ({ city }) => ({ city, temp: 21 }),
+    }),
+  }),
+});
+```
+
+The route `POST /api/weather` takes the arguments as its JSON body. A 200 response
+is the `execute()` result as JSON, and invalid arguments get a 400 `{ error }`
+with the same message the tool returns as `isError`. The route runs with the same
+identity as the tool: a `runAs: "user"` route without a user token fails with 401,
+and `ctx.client` and `ctx.plugins` behave as they do for the tool. The route
+accepts the same origins as `/mcp`. Other failures go to the server's error
+handler.
+
+`output` and `text` are not supported by `endpoint()`: the response body is the
+raw result, so use `tool()` for a tool that needs them. The route is served only
+when the definition is given to `mcp()`, either in `tools` or from
+`server/mcp/tools/`. A path must start with `/`, may not be `/mcp`, and may be
+used by one tool only; otherwise startup fails.
+
 ## Views and structured output
 
 A tool can declare the shape of its result, and a host that supports

@@ -13,9 +13,11 @@ import {
   defineTool,
   executeFromRegistry,
 } from "../../../core/agent/tools/define-tool";
+import { endpoint } from "../../../core/agent/tools/endpoint";
 import { tool } from "../../../core/agent/tools/tool";
 import { AuthenticationError } from "../../../errors";
 import { createTestPluginContext } from "../../../testing/test-plugin-context";
+import { errorHandlerMiddleware } from "../../server";
 import { McpPlugin } from "../mcp";
 
 // A plugin tool registry whose schema check fails only in zod (the JSON Schema allows odd numbers).
@@ -933,5 +935,249 @@ describe("MCP through AppKit", () => {
         await app.close();
       }
     });
+  });
+});
+
+describe("endpoint(): one definition as a REST route and an MCP tool", () => {
+  let server: Server;
+  let base: string;
+  let fake: ReturnType<typeof createTestPluginContext>;
+  const endpoints = {
+    weather: endpoint({
+      path: "/api/weather",
+      description: "weather",
+      schema: z.object({ city: z.string() }),
+      runAs: "app",
+      annotations: { effect: "read" },
+      execute: ({ city }) => ({ city, temp: 21 }),
+    }),
+    even: endpoint({
+      path: "/api/even",
+      description: "even",
+      schema: z.object({ n: z.number().refine((n) => n % 2 === 0) }),
+      runAs: "app",
+      annotations: { effect: "read" },
+      execute: ({ n }) => ({ n }),
+    }),
+    who: endpoint({
+      path: "/api/who",
+      description: "who",
+      schema: z.object({}),
+      runAs: "user",
+      annotations: { effect: "read" },
+      execute: () => ({ user: getCallerContext()?.principal.userId ?? "app" }),
+    }),
+    appWho: endpoint({
+      path: "/api/app-who",
+      description: "app who",
+      schema: z.object({}),
+      runAs: "app",
+      annotations: { effect: "read" },
+      execute: () => ({ user: getCallerContext()?.principal.userId ?? "app" }),
+    }),
+    count: endpoint({
+      path: "/api/count",
+      description: "count through ctx.plugins",
+      schema: z.object({ n: z.number() }),
+      runAs: "app",
+      annotations: { effect: "read" },
+      execute: ({ n }, ctx) => ctx.plugins.reports.count({ n }),
+    }),
+  };
+  beforeEach(async () => {
+    fake = createTestPluginContext(
+      {
+        reports: {
+          count: (args: unknown) =>
+            executeFromRegistry(reportsRegistry, "count", args),
+        },
+      },
+      {
+        env: { NODE_ENV: "test", DATABRICKS_HOST: "https://workspace.example" },
+      },
+    );
+    const count = fake.providers.get("reports")?.tools[0];
+    if (!count) throw new Error("Missing reports definition");
+    count.annotations = { effect: "read" };
+    const app = express();
+    app.use(express.json({ limit: "1kb" }));
+    fake.ctx.registerAsRouteTarget({ addExtension: (fn) => fn(app) });
+    const plugin = new McpPlugin({
+      name: "mcp",
+      serverName: "test",
+      context: fake.ctx,
+      allowedOrigins: ["https://allowed.example"],
+      tools: (plugins: any) => ({
+        ...plugins.reports.toolkit({ only: ["count"], runAs: "app" }),
+        ...endpoints,
+      }),
+    });
+    await plugin.setup();
+    app.use(errorHandlerMiddleware);
+    server = await new Promise((resolve) => {
+      const s = app.listen(0, "127.0.0.1", () => resolve(s));
+    });
+    base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  });
+  afterEach(async () => {
+    await new Promise<void>((resolve, reject) =>
+      server.close((err) => (err ? reject(err) : resolve())),
+    );
+    fake.restore?.();
+    vi.restoreAllMocks();
+  });
+  function postRoute(
+    path: string,
+    body: unknown,
+    extra: Record<string, string> = {},
+  ) {
+    return fetch(`${base}${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...extra },
+      body: JSON.stringify(body),
+    });
+  }
+  async function callMcp(
+    name: string,
+    args: object,
+    extra: Record<string, string> = {},
+  ) {
+    const response = await fetch(`${base}/mcp`, {
+      method: "POST",
+      headers: { ...headers, ...extra },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name, arguments: args },
+      }),
+    });
+    const text = await response.text();
+    const payload = text.startsWith("event:")
+      ? (
+          text.split("\n").find((line) => line.startsWith("data: ")) ?? ""
+        ).slice(6)
+      : text;
+    return JSON.parse(payload).result as {
+      isError?: boolean;
+      content: { type: "text"; text: string }[];
+    };
+  }
+
+  it("returns the same result on the route and as a tool", async () => {
+    const route = await postRoute("/api/weather", { city: "Lisbon" });
+    expect(route.status).toBe(200);
+    const body = await route.json();
+    const mcpResult = await callMcp("weather", { city: "Lisbon" });
+    expect(mcpResult.isError).toBeUndefined();
+    expect(body).toEqual(JSON.parse(mcpResult.content[0].text));
+    expect(body).toEqual({ city: "Lisbon", temp: 21 });
+  });
+
+  it("rejects invalid arguments with the same message on both paths", async () => {
+    const route = await postRoute("/api/even", { n: 3 });
+    expect(route.status).toBe(400);
+    const mcpResult = await callMcp("even", { n: 3 });
+    expect(mcpResult.isError).toBe(true);
+    expect(((await route.json()) as { error: string }).error).toBe(
+      mcpResult.content[0].text,
+    );
+    expect(mcpResult.content[0].text).toContain(
+      "Invalid arguments for tool: n",
+    );
+    // A wrong type is rejected by the route's own validation too.
+    const wrongType = await postRoute("/api/even", { n: "3" });
+    expect(wrongType.status).toBe(400);
+    expect(((await wrongType.json()) as { error: string }).error).toContain(
+      "Invalid arguments for tool: n",
+    );
+  });
+
+  it("uses the same identity on both paths", async () => {
+    const user = await postRoute("/api/who", {}, token);
+    expect(await user.json()).toEqual({ user: "alice" });
+    expect(
+      JSON.parse((await callMcp("who", {}, token)).content[0].text),
+    ).toEqual({
+      user: "alice",
+    });
+    const app = await postRoute("/api/app-who", {}, token);
+    expect(await app.json()).toEqual({ user: "app" });
+    expect(
+      JSON.parse((await callMcp("appWho", {}, token)).content[0].text),
+    ).toEqual({ user: "app" });
+    // runAs "user" without a forwarded token is refused, as an HTTP 401 and as isError.
+    const anonymous = await postRoute("/api/who", {});
+    expect(anonymous.status).toBe(401);
+    const mcpAnonymous = await callMcp("who", {});
+    expect(mcpAnonymous.isError).toBe(true);
+    expect(mcpAnonymous.content[0].text).toContain("requires a user token");
+  });
+
+  it("gives ctx.plugins the same results on the route", async () => {
+    const route = await postRoute("/api/count", { n: 2 });
+    expect(route.status).toBe(200);
+    const body = await route.json();
+    const mcpResult = await callMcp("count", { n: 2 });
+    expect(body).toEqual(JSON.parse(mcpResult.content[0].text));
+    expect(body).toEqual({
+      content: [{ type: "text", text: "even 2" }],
+    });
+  });
+
+  it("applies the MCP Origin policy to the route", async () => {
+    const foreign = await postRoute(
+      "/api/weather",
+      { city: "x" },
+      {
+        origin: "https://foreign.example",
+      },
+    );
+    expect(foreign.status).toBe(403);
+    const listed = await postRoute(
+      "/api/weather",
+      { city: "x" },
+      {
+        origin: "https://allowed.example",
+      },
+    );
+    expect(listed.status).toBe(200);
+    expect(listed.headers.get("access-control-allow-origin")).toBe(
+      "https://allowed.example",
+    );
+  });
+
+  it("refuses at setup a duplicate path, /mcp, or a path without a leading slash", async () => {
+    const setupWith = async (tools: Record<string, unknown>) => {
+      const other = createTestPluginContext({}, { env: { NODE_ENV: "test" } });
+      const plugin = new McpPlugin({
+        name: "mcp",
+        serverName: "test",
+        context: other.ctx,
+        tools: () => tools as any,
+      });
+      try {
+        await plugin.setup();
+      } finally {
+        other.restore?.();
+      }
+    };
+    const twin = (path: string) =>
+      endpoint({
+        path,
+        description: "twin",
+        schema: z.object({}),
+        runAs: "app",
+        execute: () => "ok",
+      });
+    await expect(
+      setupWith({ a: twin("/api/dup"), b: twin("/API/dup/") }),
+    ).rejects.toThrow('MCP tools "a" and "b" both serve /API/dup/');
+    await expect(setupWith({ a: twin("/mcp/") })).rejects.toThrow(
+      'path "/mcp/" is the MCP endpoint',
+    );
+    await expect(setupWith({ a: twin("api/x") })).rejects.toThrow(
+      'path must start with "/" (got "api/x")',
+    );
   });
 });

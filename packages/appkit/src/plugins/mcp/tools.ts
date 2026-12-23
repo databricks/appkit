@@ -53,11 +53,19 @@ interface ServedTool {
   outputSchema?: StandardSchemaWithJSON;
   view?: string;
   visibility?: "app";
+  /** Set by `endpoint()`: the tool is also served at `POST <path>`. */
+  path?: string;
   run(
     req: Request,
     args: Record<string, unknown>,
     signal: AbortSignal,
   ): Promise<CallToolResult>;
+  /** One call's raw result in the tool's identity; errors reject (no `isError`). */
+  call(
+    req: Request,
+    args: Record<string, unknown>,
+    signal: AbortSignal,
+  ): Promise<unknown>;
 }
 
 export function mapAnnotations(annotations?: ToolAnnotations) {
@@ -216,6 +224,13 @@ export function resolveTools(
           : [...new Set(entry.scopes ?? [])];
     const definition = toolkit ? entry.def : entry;
     const fn = isFunctionTool(entry) ? entry : undefined;
+    if (
+      fn?.path !== undefined &&
+      (typeof fn.path !== "string" || !fn.path.startsWith("/"))
+    )
+      throw new Error(
+        `MCP tool "${name}": path must start with "/" (got ${JSON.stringify(fn.path)})`,
+      );
     const output = servedOutput(
       definition.outputSchema as Record<string, unknown> | undefined,
     );
@@ -243,6 +258,35 @@ export function resolveTools(
         name,
         toolkit && entry.pluginName === "lakebase" ? ` ${lakebaseReason}` : "",
       );
+    // The raw call and its identity scope, shared by `run` (MCP) and `call` (REST route).
+    const invoke = async (
+      req: Request,
+      args: Record<string, unknown>,
+      signal: AbortSignal,
+    ): Promise<unknown> => {
+      if (toolkit)
+        return runToolkitTool(
+          context,
+          req,
+          provider as ToolProvider,
+          entry.pluginName,
+          entry.localName,
+          runAs,
+          args,
+          signal,
+        );
+      const host = {
+        plugins: (caller: ToolPluginsCaller) =>
+          createToolPlugins(context, req, signal, caller),
+      };
+      return entry.execute(args, host);
+    };
+    const inScope = <T>(req: Request, fn: () => T): T =>
+      runAs === "app"
+        ? runOutsideCallerScope(fn)
+        : toolkit
+          ? context.runToolInScope(req, entry.pluginName, fn)
+          : createRequestScope(req).run(fn);
     tools.push({
       name,
       description: definition.description ?? name,
@@ -253,6 +297,10 @@ export function resolveTools(
       outputSchema: output?.schema,
       view: fn?.view,
       visibility: fn?.visibility,
+      path: fn?.path,
+      async call(req, args, signal) {
+        return inScope(req, () => invoke(req, args, signal));
+      },
       run(req, args, signal) {
         const options = {
           name,
@@ -262,31 +310,10 @@ export function resolveTools(
           req,
           logger,
         };
-        const execute = () =>
-          toCallToolResult(async (): Promise<unknown> => {
-            if (toolkit)
-              return runToolkitTool(
-                context,
-                req,
-                provider as ToolProvider,
-                entry.pluginName,
-                entry.localName,
-                runAs,
-                args,
-                signal,
-              );
-            const host = {
-              plugins: (caller: ToolPluginsCaller) =>
-                createToolPlugins(context, req, signal, caller),
-            };
-            return entry.execute(args, host);
-          }, options);
         try {
-          return runAs === "app"
-            ? runOutsideCallerScope(execute)
-            : toolkit
-              ? context.runToolInScope(req, entry.pluginName, execute)
-              : createRequestScope(req).run(execute);
+          return inScope(req, () =>
+            toCallToolResult(() => invoke(req, args, signal), options),
+          );
         } catch (error) {
           return toCallToolResult(async () => {
             throw error;

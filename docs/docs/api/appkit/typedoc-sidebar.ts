@@ -606,6 +606,11 @@ const typedocSidebar: SidebarsConfig = {
         },
         {
           type: "doc",
+          id: "api/appkit/Interface.ToolEndpointConfig",
+          label: "ToolEndpointConfig"
+        },
+        {
+          type: "doc",
           id: "api/appkit/Interface.ToolEntry",
           label: "ToolEntry"
         },
@@ -1057,6 +1062,11 @@ const typedocSidebar: SidebarsConfig = {
           type: "doc",
           id: "api/appkit/Function.discoverEvalFiles",
           label: "discoverEvalFiles"
+        },
+        {
+          type: "doc",
+          id: "api/appkit/Function.endpoint",
+          label: "endpoint"
         },
         {
           type: "doc",
