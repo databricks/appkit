@@ -119,7 +119,7 @@ Omit.name
 path: string;
 ```
 
-Path of the REST route, e.g. `/api/weather`: `POST <path>` with the arguments as its JSON body.
+Literal path of the REST route, e.g. `/api/weather`: `POST <path>` with the arguments as its JSON body.
 
 ***
 

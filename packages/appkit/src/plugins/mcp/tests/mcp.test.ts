@@ -558,6 +558,67 @@ describe("MCP through AppKit", () => {
       'export default { type: "function", description: "hello", runAs: "app", execute: () => "world" };\n',
   };
 
+  it("serves an endpoint() route through the server, and refuses one an earlier route answers", async () => {
+    const { createTestApp } = await import("../../../testing/create-test-app");
+    const { mcp } = await import("../mcp");
+    const weather = (path: string) =>
+      endpoint({
+        path,
+        description: "weather",
+        schema: z.object({ city: z.string() }),
+        runAs: "app",
+        annotations: { effect: "read" },
+        execute: ({ city }) => ({ city, temp: 21 }),
+      });
+    const app = await createTestApp({
+      plugins: [
+        mcp({
+          name: "weather",
+          allowedOrigins: ["https://allowed.example"],
+          tools: () => ({ get_weather: weather("/api/weather") }),
+        }),
+      ],
+    });
+    try {
+      const route = await app.post("/api/weather", {
+        body: { city: "Lisbon" },
+      });
+      expect(await route.json()).toEqual({ city: "Lisbon", temp: 21 });
+      const { result } = await rpc(app, "tools/call", {
+        name: "get_weather",
+        arguments: { city: "Lisbon" },
+      });
+      expect(JSON.parse(result.content[0].text)).toEqual({
+        city: "Lisbon",
+        temp: 21,
+      });
+      const preflight = await fetch(new URL("/api/weather", app.baseUrl), {
+        method: "OPTIONS",
+        headers: {
+          origin: "https://allowed.example",
+          "access-control-request-method": "POST",
+        },
+      });
+      expect(preflight.status).toBe(204);
+      expect(preflight.headers.get("access-control-allow-origin")).toBe(
+        "https://allowed.example",
+      );
+    } finally {
+      await app.close();
+    }
+    // /mcp answers every method, so an endpoint can't take it.
+    await expect(
+      createTestApp({
+        plugins: [
+          mcp({
+            name: "weather",
+            tools: () => ({ mcp_route: weather("/mcp") }),
+          }),
+        ],
+      }),
+    ).rejects.toThrow("POST /mcp is already served by the route /mcp");
+  });
+
   it("discovers server/mcp/: name, instructions, app-name description and file tools", async () => {
     chdirWithMcp(discovered);
     const { createTestApp } = await import("../../../testing/create-test-app");
@@ -1025,6 +1086,10 @@ describe("endpoint(): one definition as a REST route and an MCP tool", () => {
     count.annotations = { effect: "read" };
     const app = express();
     app.use(express.json({ limit: "1kb" }));
+    // Another route below an endpoint's path, whose errors aren't the endpoint's to share.
+    app.get("/api/weather/private", (_req, _res, next) =>
+      next(Object.assign(new Error("private detail"), { statusCode: 403 })),
+    );
     fake.ctx.registerAsRouteTarget({ addExtension: (fn) => fn(app) });
     const plugin = new McpPlugin({
       name: "mcp",
@@ -1217,6 +1282,11 @@ describe("endpoint(): one definition as a REST route and an MCP tool", () => {
     expect(malformed.headers.get("access-control-allow-origin")).toBe(
       "https://allowed.example",
     );
+    const below = await fetch(`${base}/api/weather/private`, {
+      headers: { origin: "https://allowed.example" },
+    });
+    expect(below.status).toBe(403);
+    expect(below.headers.get("access-control-allow-origin")).toBeNull();
   });
 
   it("refuses a path another route already answers, or a pattern", async () => {
@@ -1269,10 +1339,29 @@ describe("endpoint(): one definition as a REST route and an MCP tool", () => {
         app.use("/api/reports", router);
       }),
     ).rejects.toThrow("already served by the route /api/reports/:item");
+    // Middleware mounted at a path covering the endpoint may answer it, so it counts too.
     await expect(
-      mount({ a: twin("/api/reports/example") }, (app) =>
-        app.get("/api/reports/example", (_req, res) => res.json("get")),
+      mount({ a: twin("/api/who") }, (app) =>
+        app.use("/api/who", (_req, res) => res.json("earlier")),
       ),
+    ).rejects.toThrow(
+      "POST /api/who is already served by the middleware at /api/who",
+    );
+    await expect(
+      mount({ a: twin("/api/reports/example") }, (app) => {
+        const router = express.Router();
+        router.use((_req, res) => res.json("plugin"));
+        app.use("/api/reports", router);
+      }),
+    ).rejects.toThrow("already served by the middleware at /api/reports");
+    // A GET route, app-wide middleware and error handlers leave POST <path> to the endpoint.
+    await expect(
+      mount({ a: twin("/api/reports/example") }, (app) => {
+        app.get("/api/reports/example", (_req, res) => res.json("get"));
+        app.use((_req, _res, next) => next());
+        app.use("/api/reports", ((_error, _req, _res, next) =>
+          next()) as express.ErrorRequestHandler);
+      }),
     ).resolves.toBeUndefined();
     for (const path of ["api/x", "/api/:item", "/api/x/", "/api/*"])
       await expect(mount({ a: twin(path) })).rejects.toThrow(

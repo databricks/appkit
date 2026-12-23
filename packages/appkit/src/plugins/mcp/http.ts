@@ -71,11 +71,15 @@ export function originGuard(allowedOrigins: string[] = []): RequestHandler {
   };
 }
 
-/** Let a listed origin read an error raised before a route's origin guard ran, e.g. malformed JSON. */
+/**
+ * Let a listed origin read the error of a `POST` to exactly the path this is mounted at, raised
+ * before the route's origin guard ran (e.g. malformed JSON); errors of paths below it are left alone.
+ */
 export const allowOriginOnError =
   (allowedOrigins: string[] = []): ErrorRequestHandler =>
   (error, req, res, next) => {
-    if (!res.headersSent) allowListedOrigin(req, res, allowedOrigins);
+    if (!res.headersSent && req.method === "POST" && req.path === "/")
+      allowListedOrigin(req, res, allowedOrigins);
     next(error);
   };
 
@@ -124,29 +128,45 @@ export function formatIssue(issue: {
 interface Layer {
   path?: string;
   route?: { path: string; _handles_method(method: string): boolean };
-  handle: { stack?: Layer[] };
+  handle: { length: number; stack?: Layer[] };
   match(path: string): boolean;
 }
 
 /**
- * The route mounted so far that would answer `POST <path>`, looking into routers.
+ * What mounted so far would take `POST <path>` first, looking into routers: a route that answers
+ * POST, or middleware mounted at a path covering it. App-wide middleware (mounted at the root, such
+ * as the body parser) and error handlers pass requests on, so they don't count.
  *
  * shortcut: reads Express 4's router internals (`_router.stack`); revisit on an Express upgrade.
  */
-export function postRouteFor(
+export function earlierHandlerFor(
   app: Application,
   path: string,
 ): string | undefined {
-  const find = (stack: Layer[], rest: string): string | undefined => {
+  const find = (
+    stack: Layer[],
+    rest: string,
+    base: string,
+  ): string | undefined => {
     for (const layer of stack) {
       if (!layer.match(rest)) continue;
-      if (layer.route?._handles_method("post")) return layer.route.path;
-      if (layer.route || !layer.handle.stack) continue;
-      const base = layer.path ?? "";
-      const inner = find(layer.handle.stack, rest.slice(base.length) || "/");
-      if (inner) return `${base}${inner}`;
+      if (layer.route) {
+        if (layer.route._handles_method("post"))
+          return `the route ${base}${layer.route.path}`;
+        continue;
+      }
+      if (layer.handle.length === 4) continue;
+      const at = `${base}${layer.path ?? ""}`;
+      if (layer.handle.stack) {
+        const inner = find(
+          layer.handle.stack,
+          rest.slice(layer.path?.length ?? 0) || "/",
+          at,
+        );
+        if (inner) return inner;
+      } else if (at) return `the middleware at ${at}`;
     }
   };
   const router = (app as unknown as { _router?: { stack: Layer[] } })._router;
-  return router && find(router.stack, path);
+  return router && find(router.stack, path, "");
 }

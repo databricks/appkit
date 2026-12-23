@@ -30,7 +30,7 @@ import {
   formatIssue,
   mcpErrorHandler,
   originGuard,
-  postRouteFor,
+  earlierHandlerFor,
 } from "./http";
 import manifest from "./manifest.json";
 import { checkScopes, resolveTools } from "./tools";
@@ -174,10 +174,10 @@ export class McpPlugin extends Plugin {
       logger.info('Tool "%s" is also served at POST %s', tool.name, route);
       const guard = originGuard(allowedOrigins);
       this.context.addExtension((app) => {
-        const earlier = postRouteFor(app, route);
+        const earlier = earlierHandlerFor(app, route);
         if (earlier)
           throw new Error(
-            `MCP tool "${tool.name}": POST ${route} is already served by the route ${earlier}`,
+            `MCP tool "${tool.name}": POST ${route} is already served by ${earlier}`,
           );
       });
       this.context.addMiddleware(

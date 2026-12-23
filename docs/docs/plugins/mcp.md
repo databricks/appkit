@@ -350,9 +350,11 @@ just as the tool does:
 raw result, so use `tool()` for a tool that needs them. The route is served only
 when the definition is given to `mcp()`, either in `tools` or from
 `server/mcp/tools/`. A path must be a literal path such as `/api/weather` (no
-`:params` or wildcards), and startup fails if a route mounted before it, such as
-a plugin's `/api/<plugin>/...` route, `/mcp` or another endpoint, already answers
-`POST` on it.
+`:params` or wildcards), and startup fails if something mounted before it would
+take `POST` on it first: a route that answers `POST` (such as a plugin's
+`/api/<plugin>/...` route, `/mcp` or another endpoint), or middleware mounted at
+a path that covers it. Middleware mounted for the whole app, such as the body
+parser, does not count.
 
 ## Views and structured output
 
