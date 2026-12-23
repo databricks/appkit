@@ -314,7 +314,7 @@ export async function toCallToolResult(
     rethrowIdentityExpired?: boolean;
   },
 ): Promise<CallToolResult> {
-  const { name, scopes, output, text, req, logger } = options;
+  const { name, output, text, logger } = options;
   try {
     // A tool that rejects its arguments still returns text (agents show it to the model);
     // it reports the failure explicitly, so over MCP it becomes isError.
@@ -373,18 +373,28 @@ export async function toCallToolResult(
     const error = normalizeIdentityError(caught);
     if (options.rethrowIdentityExpired && error instanceof IdentityExpiredError)
       throw error;
-    logger.error('Tool "%s" failed: %O', name, error);
-    const missing = missingScopes(error, scopes);
-    const message =
-      error instanceof AuthenticationError
-        ? req.header("x-forwarded-access-token")
-          ? `Tool "${name}" received a user token without a user ID (x-forwarded-user).`
-          : `Tool "${name}" requires a user token. Declare user_api_scopes: ${scopes.join(", ") || "(none specified)"}.`
-        : missing.length
-          ? `Tool "${name}" requires user_api_scopes: ${missing.join(", ")}.`
-          : `Tool "${name}" failed.`;
-    return { isError: true, content: [{ type: "text", text: message }] };
+    return {
+      isError: true,
+      content: [{ type: "text", text: toolFailureMessage(error, options) }],
+    };
   }
+}
+
+/** Log a failed tool call and return the message its caller gets, which hides the error's own text. */
+export function toolFailureMessage(
+  error: unknown,
+  options: { name: string; scopes: string[]; req: Request; logger: Logger },
+): string {
+  const { name, scopes, req, logger } = options;
+  logger.error('Tool "%s" failed: %O', name, error);
+  const missing = missingScopes(error, scopes);
+  return error instanceof AuthenticationError
+    ? req.header("x-forwarded-access-token")
+      ? `Tool "${name}" received a user token without a user ID (x-forwarded-user).`
+      : `Tool "${name}" requires a user token. Declare user_api_scopes: ${scopes.join(", ") || "(none specified)"}.`
+    : missing.length
+      ? `Tool "${name}" requires user_api_scopes: ${missing.join(", ")}.`
+      : `Tool "${name}" failed.`;
 }
 
 /**

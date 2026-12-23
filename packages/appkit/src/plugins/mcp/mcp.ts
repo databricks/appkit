@@ -18,12 +18,20 @@ import type { Request, RequestHandler } from "express";
 import type { BasePluginConfig } from "shared";
 
 import packageJson from "../../../package.json";
+import { toolFailureMessage } from "../../core/agent/tool-plugins";
 import { captureToolInputError } from "../../core/agent/tools/tool-input-error";
+import { httpStatusOf } from "../../errors/http-status";
 import { createLogger } from "../../logging/logger";
 import { Plugin, toPlugin } from "../../plugin";
 import { defineManifest } from "../../registry";
 import { loadMcpDir } from "./discover";
-import { mcpErrorHandler, originGuard } from "./http";
+import {
+  allowOriginOnError,
+  formatIssue,
+  mcpErrorHandler,
+  originGuard,
+  postRouteFor,
+} from "./http";
 import manifest from "./manifest.json";
 import { checkScopes, resolveTools } from "./tools";
 import type { McpPluginConfig } from "./types";
@@ -160,40 +168,54 @@ export class McpPlugin extends Plugin {
       "/mcp",
       mcpErrorHandler(allowedOrigins) as unknown as RequestHandler,
     );
-    const served = new Map<string, string>();
-    for (const tool of tools) {
-      if (tool.path === undefined) continue;
-      // Express matches paths case-insensitively and ignores a trailing slash.
-      const key = tool.path.toLowerCase().replace(/(.)\/+$/, "$1");
-      if (key === "/mcp")
-        throw new Error(
-          `MCP tool "${tool.name}": path "${tool.path}" is the MCP endpoint`,
-        );
-      const other = served.get(key);
-      if (other !== undefined)
-        throw new Error(
-          `MCP tools "${other}" and "${tool.name}" both serve ${tool.path}`,
-        );
-      served.set(key, tool.name);
-      logger.info('Tool "%s" is also served at POST %s', tool.name, tool.path);
-      this.context.addRoute(
-        "post",
-        tool.path,
-        originGuard(allowedOrigins),
-        (req, res, next) => {
-          const controller = new AbortController();
-          res.on("close", () => controller.abort());
-          captureToolInputError(() =>
-            tool.call(req, req.body ?? {}, controller.signal),
-          )
-            .then(({ result, inputError }) =>
-              inputError === undefined
-                ? res.json(result ?? null)
-                : res.status(400).json({ error: inputError }),
-            )
-            .catch(next);
-        },
+    for (const { tool, schema } of descriptors) {
+      const route = tool.path;
+      if (route === undefined) continue;
+      logger.info('Tool "%s" is also served at POST %s', tool.name, route);
+      const guard = originGuard(allowedOrigins);
+      this.context.addExtension((app) => {
+        const earlier = postRouteFor(app, route);
+        if (earlier)
+          throw new Error(
+            `MCP tool "${tool.name}": POST ${route} is already served by the route ${earlier}`,
+          );
+      });
+      this.context.addMiddleware(
+        route,
+        allowOriginOnError(allowedOrigins) as unknown as RequestHandler,
       );
+      this.context.addRoute("options", route, guard);
+      this.context.addRoute("post", route, guard, (req, res) => {
+        const controller = new AbortController();
+        res.on("close", () => controller.abort());
+        const reply = (status: number, body: unknown) =>
+          res.status(status).json(body);
+        return Promise.resolve(schema["~standard"].validate(req.body ?? {}))
+          .then(async (checked) => {
+            // The same check and message as the MCP SDK's, which validates the advertised JSON Schema first.
+            if (checked.issues)
+              return reply(400, {
+                error: `Input validation error: Invalid arguments for tool ${tool.name}: ${checked.issues.map(formatIssue).join(", ")}`,
+              });
+            const { result, inputError } = await captureToolInputError(() =>
+              tool.call(req, checked.value, controller.signal),
+            );
+            if (inputError !== undefined)
+              return reply(400, { error: inputError });
+            reply(200, result ?? null);
+          })
+          .catch((error: unknown) => {
+            const status = httpStatusOf(error) ?? 500;
+            reply(status >= 400 ? status : 500, {
+              error: toolFailureMessage(error, {
+                name: tool.name,
+                scopes: tool.scopes,
+                req,
+                logger,
+              }),
+            });
+          });
+      });
     }
   }
 }

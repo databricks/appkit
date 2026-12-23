@@ -983,6 +983,30 @@ describe("endpoint(): one definition as a REST route and an MCP tool", () => {
       annotations: { effect: "read" },
       execute: ({ n }, ctx) => ctx.plugins.reports.count({ n }),
     }),
+    boom: endpoint({
+      path: "/api/boom",
+      description: "fails",
+      schema: z.object({}),
+      runAs: "app",
+      annotations: { effect: "read" },
+      execute: () => {
+        throw Object.assign(new Error("secret detail"), { statusCode: 403 });
+      },
+    }),
+    // A hand-built function tool: nothing but its JSON Schema checks the arguments.
+    raw: {
+      type: "function" as const,
+      description: "raw",
+      path: "/api/raw",
+      runAs: "app" as const,
+      annotations: { effect: "read" as const },
+      parameters: {
+        type: "object",
+        properties: { id: { type: "string", pattern: "^[a-z]+$" } },
+        additionalProperties: false,
+      },
+      execute: (args: Record<string, unknown>) => ({ got: args }),
+    },
   };
   beforeEach(async () => {
     fake = createTestPluginContext(
@@ -1085,12 +1109,30 @@ describe("endpoint(): one definition as a REST route and an MCP tool", () => {
     expect(mcpResult.content[0].text).toContain(
       "Invalid arguments for tool: n",
     );
-    // A wrong type is rejected by the route's own validation too.
-    const wrongType = await postRoute("/api/even", { n: "3" });
-    expect(wrongType.status).toBe(400);
-    expect(((await wrongType.json()) as { error: string }).error).toContain(
-      "Invalid arguments for tool: n",
-    );
+    // The JSON Schema check runs on the route too: a wrong type, an extra property, a pattern.
+    for (const [path, name, args] of [
+      ["/api/even", "even", { n: "3" }],
+      ["/api/weather", "weather", { city: "x", extra: 1 }],
+      ["/api/raw", "raw", { id: "1; x", extra: { nested: true } }],
+    ] as const) {
+      const rejected = await postRoute(path, args);
+      expect(rejected.status).toBe(400);
+      const mcpRejected = await callMcp(name, args);
+      expect(mcpRejected.isError).toBe(true);
+      expect(mcpRejected.content[0].text).toContain("Input validation error");
+      expect(((await rejected.json()) as { error: string }).error).toBe(
+        mcpRejected.content[0].text,
+      );
+    }
+  });
+
+  it("hides a failure's own message on both paths", async () => {
+    const route = await postRoute("/api/boom", {});
+    expect(route.status).toBe(403);
+    const mcpResult = await callMcp("boom", {});
+    expect(mcpResult.isError).toBe(true);
+    expect(await route.json()).toEqual({ error: mcpResult.content[0].text });
+    expect(mcpResult.content[0].text).toBe('Tool "boom" failed.');
   });
 
   it("uses the same identity on both paths", async () => {
@@ -1145,11 +1187,47 @@ describe("endpoint(): one definition as a REST route and an MCP tool", () => {
     expect(listed.headers.get("access-control-allow-origin")).toBe(
       "https://allowed.example",
     );
+    const preflight = await fetch(`${base}/api/weather`, {
+      method: "OPTIONS",
+      headers: {
+        origin: "https://allowed.example",
+        "access-control-request-method": "POST",
+        "access-control-request-headers": "content-type",
+      },
+    });
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get("access-control-allow-origin")).toBe(
+      "https://allowed.example",
+    );
+    expect(preflight.headers.get("access-control-allow-methods")).toBe("POST");
+    const foreignPreflight = await fetch(`${base}/api/weather`, {
+      method: "OPTIONS",
+      headers: { origin: "https://foreign.example" },
+    });
+    expect(foreignPreflight.status).toBe(403);
+    const malformed = await fetch(`${base}/api/weather`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: "https://allowed.example",
+      },
+      body: "{",
+    });
+    expect(malformed.status).toBe(400);
+    expect(malformed.headers.get("access-control-allow-origin")).toBe(
+      "https://allowed.example",
+    );
   });
 
-  it("refuses at setup a duplicate path, /mcp, or a path without a leading slash", async () => {
-    const setupWith = async (tools: Record<string, unknown>) => {
+  it("refuses a path another route already answers, or a pattern", async () => {
+    const mount = async (
+      tools: Record<string, unknown>,
+      before: (app: express.Express) => void = () => {},
+    ) => {
       const other = createTestPluginContext({}, { env: { NODE_ENV: "test" } });
+      const app = express();
+      before(app);
+      other.ctx.registerAsRouteTarget({ addExtension: (fn) => fn(app) });
       const plugin = new McpPlugin({
         name: "mcp",
         serverName: "test",
@@ -1171,13 +1249,34 @@ describe("endpoint(): one definition as a REST route and an MCP tool", () => {
         execute: () => "ok",
       });
     await expect(
-      setupWith({ a: twin("/api/dup"), b: twin("/API/dup/") }),
-    ).rejects.toThrow('MCP tools "a" and "b" both serve /API/dup/');
-    await expect(setupWith({ a: twin("/mcp/") })).rejects.toThrow(
-      'path "/mcp/" is the MCP endpoint',
+      mount({ a: twin("/api/dup"), b: twin("/API/dup") }),
+    ).rejects.toThrow(
+      'MCP tool "b": POST /API/dup is already served by the route /api/dup',
     );
-    await expect(setupWith({ a: twin("api/x") })).rejects.toThrow(
-      'path must start with "/" (got "api/x")',
+    await expect(mount({ a: twin("/mcp") })).rejects.toThrow(
+      "already served by the route /mcp",
     );
+    await expect(
+      mount({ a: twin("/api/existing") }, (app) =>
+        app.post("/api/existing", (_req, res) => res.json("earlier")),
+      ),
+    ).rejects.toThrow("already served by the route /api/existing");
+    // A plugin's router, mounted under /api/<plugin>, with a pattern route.
+    await expect(
+      mount({ a: twin("/api/reports/example") }, (app) => {
+        const router = express.Router();
+        router.post("/:item", (_req, res) => res.json("plugin"));
+        app.use("/api/reports", router);
+      }),
+    ).rejects.toThrow("already served by the route /api/reports/:item");
+    await expect(
+      mount({ a: twin("/api/reports/example") }, (app) =>
+        app.get("/api/reports/example", (_req, res) => res.json("get")),
+      ),
+    ).resolves.toBeUndefined();
+    for (const path of ["api/x", "/api/:item", "/api/x/", "/api/*"])
+      await expect(mount({ a: twin(path) })).rejects.toThrow(
+        `path must be a literal path such as "/api/weather" (got ${JSON.stringify(path)})`,
+      );
   });
 });

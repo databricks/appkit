@@ -331,19 +331,28 @@ mcp({
 });
 ```
 
-The route `POST /api/weather` takes the arguments as its JSON body. A 200 response
-is the `execute()` result as JSON, and invalid arguments get a 400 `{ error }`
-with the same message the tool returns as `isError`. The route runs with the same
-identity as the tool: a `runAs: "user"` route without a user token fails with 401,
-and `ctx.client` and `ctx.plugins` behave as they do for the tool. The route
-accepts the same origins as `/mcp`. Other failures go to the server's error
-handler.
+The route `POST /api/weather` takes the arguments as its JSON body and answers
+just as the tool does:
+
+- A 200 response is the `execute()` result as JSON.
+- Invalid arguments get a 400 `{ error }` with the same message the tool returns
+  as `isError`: the body is checked against the tool's JSON Schema, as MCP checks
+  it (extra properties are rejected), and then against its Zod schema.
+- The route runs with the same identity as the tool: a `runAs: "user"` route
+  without a user token fails with 401, and `ctx.client` and `ctx.plugins` behave
+  as they do for the tool.
+- Any other failure gets the message the tool gives, such as
+  `Tool "get_weather" failed.`, with the error's HTTP status (else 500).
+- The route accepts the same origins as `/mcp`, and answers CORS preflight
+  requests from `allowedOrigins`.
 
 `output` and `text` are not supported by `endpoint()`: the response body is the
 raw result, so use `tool()` for a tool that needs them. The route is served only
 when the definition is given to `mcp()`, either in `tools` or from
-`server/mcp/tools/`. A path must start with `/`, may not be `/mcp`, and may be
-used by one tool only; otherwise startup fails.
+`server/mcp/tools/`. A path must be a literal path such as `/api/weather` (no
+`:params` or wildcards), and startup fails if a route mounted before it, such as
+a plugin's `/api/<plugin>/...` route, `/mcp` or another endpoint, already answers
+`POST` on it.
 
 ## Views and structured output
 

@@ -4,6 +4,7 @@ import type { ToolAnnotations, ToolProvider } from "shared";
 
 import {
   getWorkspaceClient,
+  normalizeIdentityError,
   runOutsideCallerScope,
 } from "../../context/execution-context";
 import { createRequestScope } from "../../context/request-scope";
@@ -224,12 +225,13 @@ export function resolveTools(
           : [...new Set(entry.scopes ?? [])];
     const definition = toolkit ? entry.def : entry;
     const fn = isFunctionTool(entry) ? entry : undefined;
+    // A literal path only: a pattern such as /api/:id could take another route's requests.
     if (
       fn?.path !== undefined &&
-      (typeof fn.path !== "string" || !fn.path.startsWith("/"))
+      (typeof fn.path !== "string" || !/^(\/[\w.~-]+)+$/.test(fn.path))
     )
       throw new Error(
-        `MCP tool "${name}": path must start with "/" (got ${JSON.stringify(fn.path)})`,
+        `MCP tool "${name}": path must be a literal path such as "/api/weather" (got ${JSON.stringify(fn.path)})`,
       );
     const output = servedOutput(
       definition.outputSchema as Record<string, unknown> | undefined,
@@ -299,7 +301,11 @@ export function resolveTools(
       visibility: fn?.visibility,
       path: fn?.path,
       async call(req, args, signal) {
-        return inScope(req, () => invoke(req, args, signal));
+        return inScope(req, () =>
+          invoke(req, args, signal).catch((error: unknown) => {
+            throw normalizeIdentityError(error);
+          }),
+        );
       },
       run(req, args, signal) {
         const options = {

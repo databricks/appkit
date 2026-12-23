@@ -1,4 +1,5 @@
 import type {
+  Application,
   ErrorRequestHandler,
   Request,
   RequestHandler,
@@ -70,6 +71,14 @@ export function originGuard(allowedOrigins: string[] = []): RequestHandler {
   };
 }
 
+/** Let a listed origin read an error raised before a route's origin guard ran, e.g. malformed JSON. */
+export const allowOriginOnError =
+  (allowedOrigins: string[] = []): ErrorRequestHandler =>
+  (error, req, res, next) => {
+    if (!res.headersSent) allowListedOrigin(req, res, allowedOrigins);
+    next(error);
+  };
+
 export const mcpErrorHandler =
   (allowedOrigins: string[] = []): ErrorRequestHandler =>
   (error, req, res, next) => {
@@ -102,3 +111,42 @@ export const mcpErrorHandler =
       .status(status)
       .json({ jsonrpc: "2.0", id: null, error: { code, message } });
   };
+
+/** An argument problem as the MCP SDK words it (its formatter isn't exported). */
+export function formatIssue(issue: {
+  message: string;
+  path?: readonly (PropertyKey | { key: PropertyKey })[];
+}): string {
+  if (!issue.path?.length) return issue.message;
+  return `${issue.path.map((p) => String(typeof p === "object" ? p.key : p)).join(".")}: ${issue.message}`;
+}
+
+interface Layer {
+  path?: string;
+  route?: { path: string; _handles_method(method: string): boolean };
+  handle: { stack?: Layer[] };
+  match(path: string): boolean;
+}
+
+/**
+ * The route mounted so far that would answer `POST <path>`, looking into routers.
+ *
+ * shortcut: reads Express 4's router internals (`_router.stack`); revisit on an Express upgrade.
+ */
+export function postRouteFor(
+  app: Application,
+  path: string,
+): string | undefined {
+  const find = (stack: Layer[], rest: string): string | undefined => {
+    for (const layer of stack) {
+      if (!layer.match(rest)) continue;
+      if (layer.route?._handles_method("post")) return layer.route.path;
+      if (layer.route || !layer.handle.stack) continue;
+      const base = layer.path ?? "";
+      const inner = find(layer.handle.stack, rest.slice(base.length) || "/");
+      if (inner) return `${base}${inner}`;
+    }
+  };
+  const router = (app as unknown as { _router?: { stack: Layer[] } })._router;
+  return router && find(router.stack, path);
+}
