@@ -233,8 +233,14 @@ export function printNextSteps({
   const gatewayUrl = `${host}/ai-gateway/mcp-services/${encodeFqn(fqn)}`;
   const loginUrl = `${host}/mcp-service-login?name=${encodeURIComponent(fqn)}${workspaceId ? `&o=${encodeURIComponent(workspaceId)}` : ""}`;
   console.log(`\n${c.bold("Next steps")}\n`);
+  // The sign-in page takes credentials: like step 3, only over TLS or on this machine.
+  const plainHttp = safeForCredentials(host)
+    ? undefined
+    : `${host} isn't served over https, so it would get your credentials unencrypted.`;
   step(1, "Sign in", "(each user, once)");
-  console.log(`     ${loginUrl}\n`);
+  console.log(
+    plainHttp ? `     Not printed: ${plainHttp}\n` : `     ${loginUrl}\n`,
+  );
   step(2, "Use it from Genie One or a connector");
   console.log(`     ${gatewayUrl}\n`);
   step(3, "Add it to Claude Code");
@@ -281,8 +287,8 @@ export function printNextSteps({
       "--profile",
       profile,
     ]);
-  const withheld = !safeForCredentials(host)
-    ? `${host} isn't served over https, so it would get your credentials unencrypted.`
+  const withheld = plainHttp
+    ? plainHttp
     : !selector && hostType !== "single"
       ? `the workspace id could not be read and ${host} may serve several workspaces, so the setup could reach another one. Set DATABRICKS_WORKSPACE_ID, or workspace_id in your profile, and run the command again.`
       : envCredentials?.length

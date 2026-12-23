@@ -56,6 +56,8 @@ Step 3 is replaced by `Not printed: <reason>` when its commands could expose cre
 - the profile names no workspace id on a host that may serve several workspaces;
 - the service name has a comma, which `ug mcp add --names` reads as a list.
 
+A host that isn't served over https (other than this machine) gets no sign-in link in step 1 either, since that page takes credentials too; step 1 then says `Not printed` and why.
+
 If the workspace host cannot be determined, the command prints a warning instead of next steps.
 
 A new service is created without `include_tool_selectors`. Re-registering an existing service only changes its source to the app and keeps every other field of its config, such as tool selectors, rate limits and policy attachments (`service_policies`). A connection-backed service's `source_connection` is replaced by the app source. If the service changes between the command reading it and updating it, the update fails instead of overwriting that change: run the command again. If its current config or etag can't be read, the service is left unchanged.

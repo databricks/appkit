@@ -628,7 +628,7 @@ describe("appkit mcp", () => {
     },
   );
 
-  it("prints no Claude Code setup for a host without TLS, except this machine", async () => {
+  it("prints no sign-in link or Claude Code setup for a host without TLS, except this machine", async () => {
     const base = respond;
     const at = (host: string) => (args: string[]) =>
       args[1] === "profiles"
@@ -652,13 +652,24 @@ describe("appkit mcp", () => {
     expect(hostConfig).not.toHaveBeenCalled();
     const out = log.mock.calls.flat().join("\n");
     expect(out).not.toContain("ug mcp add");
+    // Nor the sign-in page, which takes credentials too; the gateway URL is still printed.
+    expect(out).not.toContain("mcp-service-login");
+    expect(log).toHaveBeenCalledWith(
+      "     Not printed: http://ws.example.com isn't served over https, so it would get your credentials unencrypted.\n",
+    );
+    expect(log).toHaveBeenCalledWith(
+      "     Not printed: http://ws.example.com isn't served over https, so it would get your credentials unencrypted.",
+    );
     expect(out).toContain(
-      "     Not printed: http://ws.example.com isn't served over https",
+      `http://ws.example.com/ai-gateway/mcp-services/${FQN}`,
     );
 
     respond = at("http://localhost:8080");
     log.mockClear();
     await run("register", FQN, "--app", "my-app");
+    expect(log).toHaveBeenCalledWith(
+      `     http://localhost:8080/mcp-service-login?name=${FQN}&o=123\n`,
+    );
     expect(addedProfile()).toBe("DEFAULT");
     expect(log.mock.calls.flat().join("\n")).toContain(
       'Run first: ug configure --workspace "http://localhost:8080?o=123"',
