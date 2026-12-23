@@ -1,3 +1,5 @@
+import type { Server as HTTPServer } from "node:http";
+
 import type express from "express";
 
 import {
@@ -28,7 +30,7 @@ export abstract class BaseServer {
     this.pluginConfigs = pluginConfigs;
   }
 
-  abstract setup(): void | Promise<void>;
+  abstract setup(server: HTTPServer): void | Promise<void>;
 
   async close(): Promise<void> {}
 

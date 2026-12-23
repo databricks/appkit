@@ -1,3 +1,5 @@
+import { createServer } from "node:http";
+
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 // Use vi.hoisted to define mock functions that can be used in vi.mock
@@ -54,6 +56,7 @@ import { mergeConfigDedup } from "@/utils";
 import { ViteDevServer } from "../vite-dev-server";
 
 describe("ViteDevServer", () => {
+  const httpServer = createServer();
   let mockApp: any;
   let mockRes: any;
   let mockNext: any;
@@ -93,6 +96,7 @@ describe("ViteDevServer", () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     vi.clearAllMocks();
   });
 
@@ -105,23 +109,47 @@ describe("ViteDevServer", () => {
 
   describe("setup", () => {
     test("should create Vite server with middleware mode", async () => {
+      vi.stubEnv("VITE_CLIENT_PORT", undefined);
       const server = new ViteDevServer(mockApp);
 
-      await server.setup();
+      await server.setup(httpServer);
 
       expect(mockCreateServer).toHaveBeenCalledWith(
         expect.objectContaining({
           server: expect.objectContaining({
             middlewareMode: true,
+            hmr: { server: httpServer },
           }),
         }),
+      );
+    });
+
+    test("attaches HMR to each HTTP server and preserves the client port", async () => {
+      vi.stubEnv("VITE_CLIENT_PORT", "8443");
+      const otherHttpServer = createServer();
+
+      await new ViteDevServer(mockApp).setup(httpServer);
+      await new ViteDevServer(mockApp).setup(otherHttpServer);
+
+      expect(mockCreateServer).toHaveBeenCalledTimes(2);
+      expect(mockCreateServer.mock.calls[0][0].server.hmr.server).toBe(
+        httpServer,
+      );
+      expect(mockCreateServer.mock.calls[1][0].server.hmr.server).toBe(
+        otherHttpServer,
+      );
+      expect(mockCreateServer.mock.calls[0][0].server.hmr.clientPort).toBe(
+        "8443",
+      );
+      expect(mockCreateServer.mock.calls[1][0].server.hmr.clientPort).toBe(
+        "8443",
       );
     });
 
     test("should load user vite config", async () => {
       const server = new ViteDevServer(mockApp);
 
-      await server.setup();
+      await server.setup(httpServer);
 
       expect(mockLoadConfigFromFile).toHaveBeenCalledWith(
         { mode: "development", command: "serve" },
@@ -137,7 +165,7 @@ describe("ViteDevServer", () => {
       mockLoadConfigFromFile.mockResolvedValue({ config: userConfig });
       const server = new ViteDevServer(mockApp);
 
-      await server.setup();
+      await server.setup(httpServer);
 
       expect(mergeConfigDedup).toHaveBeenCalledWith(
         userConfig,
@@ -149,7 +177,7 @@ describe("ViteDevServer", () => {
     test("should register Vite middlewares", async () => {
       const server = new ViteDevServer(mockApp);
 
-      await server.setup();
+      await server.setup(httpServer);
 
       expect(mockApp.use).toHaveBeenCalledWith(mockViteMiddlewares);
     });
@@ -157,7 +185,7 @@ describe("ViteDevServer", () => {
     test("should register SPA fallback handler", async () => {
       const server = new ViteDevServer(mockApp);
 
-      await server.setup();
+      await server.setup(httpServer);
 
       expect(mockApp.use).toHaveBeenCalledWith("*", expect.any(Function));
     });
@@ -166,7 +194,7 @@ describe("ViteDevServer", () => {
   describe("SPA fallback handler", () => {
     test("should skip API routes", async () => {
       const server = new ViteDevServer(mockApp);
-      await server.setup();
+      await server.setup(httpServer);
 
       const fallbackHandler = mockApp.use.mock.calls.find(
         (call: any[]) => call[0] === "*",
@@ -180,7 +208,7 @@ describe("ViteDevServer", () => {
 
     test("should skip query routes", async () => {
       const server = new ViteDevServer(mockApp);
-      await server.setup();
+      await server.setup(httpServer);
 
       const fallbackHandler = mockApp.use.mock.calls.find(
         (call: any[]) => call[0] === "*",
@@ -193,7 +221,7 @@ describe("ViteDevServer", () => {
 
     test("should serve transformed index.html for non-API routes", async () => {
       const server = new ViteDevServer(mockApp);
-      await server.setup();
+      await server.setup(httpServer);
 
       const fallbackHandler = mockApp.use.mock.calls.find(
         (call: any[]) => call[0] === "*",
@@ -215,7 +243,7 @@ describe("ViteDevServer", () => {
       mockTransformIndexHtml.mockRejectedValueOnce(error);
 
       const server = new ViteDevServer(mockApp);
-      await server.setup();
+      await server.setup(httpServer);
 
       const fallbackHandler = mockApp.use.mock.calls.find(
         (call: any[]) => call[0] === "*",
@@ -237,7 +265,7 @@ describe("ViteDevServer", () => {
       });
 
       const server = new ViteDevServer(mockApp);
-      await server.setup();
+      await server.setup(httpServer);
 
       expect(mockCreateServer).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -252,7 +280,7 @@ describe("ViteDevServer", () => {
       });
 
       const server = new ViteDevServer(mockApp);
-      await server.setup();
+      await server.setup(httpServer);
 
       expect(mockCreateServer).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -266,7 +294,7 @@ describe("ViteDevServer", () => {
 
       const server = new ViteDevServer(mockApp);
 
-      await expect(server.setup()).rejects.toThrow(
+      await expect(server.setup(httpServer)).rejects.toThrow(
         "Could not find client directory",
       );
     });
@@ -275,7 +303,7 @@ describe("ViteDevServer", () => {
   describe("close", () => {
     test("should close Vite server", async () => {
       const server = new ViteDevServer(mockApp);
-      await server.setup();
+      await server.setup(httpServer);
 
       await server.close();
 
