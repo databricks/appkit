@@ -436,7 +436,7 @@ describe("page entry", () => {
       expect(await load(file, routerAt("7.18.0"), kind)).toContain(
         'from "react-router"',
       );
-      // An older react-router (e.g. hoisted by pnpm) has no createBrowserRouter.
+      // pnpm can hoist an incompatible router.
       expect(await load(file, routerAt("5.3.4"), kind)).not.toContain(
         "react-router",
       );

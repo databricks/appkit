@@ -214,18 +214,12 @@ test.each(["pages/deliveries.tsx", "index.tsx"])(
     const container = document.body.appendChild(document.createElement("div"));
     container.id = "root";
     function open(selected: react.ComponentProps<typeof Binding>["source"]) {
-      let page: react.ReactElement | undefined;
+      const renderPage = vi.fn<(page: react.ReactElement) => void>();
       mount(
         {
           react,
           initial,
-          "react-dom/client": {
-            createRoot: () => ({
-              render: (element: react.ReactElement) => {
-                page = element;
-              },
-            }),
-          },
+          "react-dom/client": { createRoot: () => ({ render: renderPage }) },
           "@databricks/appkit-ui/react/beta": { DesignPage },
           "virtual:appkit-design-bindings.mjs": {
             initialBindings: {
@@ -239,8 +233,8 @@ test.each(["pages/deliveries.tsx", "index.tsx"])(
         { fetch: async () => new Response() },
         () => {},
       );
-      if (!page) throw new Error("Design host did not mount");
-      return page;
+      expect(renderPage).toHaveBeenCalledOnce();
+      return renderPage.mock.calls[0][0];
     }
     const preview = open({ kind: "fixture", revision: "slow" });
     const { rerender } = render(preview, { container });

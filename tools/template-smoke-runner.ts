@@ -103,37 +103,33 @@ async function withInstalledApp(
   const guardDir = mkdtempSync(join(tmpdir(), "appkit-smoke-pm-"));
   const unexpectedRequests: string[] = [];
   const statements: unknown[] = [];
+  const warehouse = { id: "smoke", state: "RUNNING" };
   const workspace = createHttpServer(async (request, response) => {
+    const sendJson = (body: unknown) => {
+      response.setHeader("Content-Type", "application/json");
+      response.end(JSON.stringify(body));
+    };
     if (
       request.method === "GET" &&
       request.url === "/api/2.0/preview/scim/v2/Me"
     ) {
-      response.setHeader("Content-Type", "application/json");
-      response.end(
-        JSON.stringify({
-          id: "smoke-test",
-          userName: "smoke@example.invalid",
-          active: true,
-        }),
-      );
+      sendJson({
+        id: "smoke-test",
+        userName: "smoke@example.invalid",
+        active: true,
+      });
     } else if (
       request.method === "GET" &&
       localSdk &&
       request.url?.startsWith("/api/2.0/sql/warehouses?")
     ) {
-      response
-        .writeHead(200, { "Content-Type": "application/json" })
-        .end(
-          JSON.stringify({ warehouses: [{ id: "smoke", state: "RUNNING" }] }),
-        );
+      sendJson({ warehouses: [warehouse] });
     } else if (
       request.method === "GET" &&
       localSdk &&
       request.url === "/api/2.0/sql/warehouses/smoke"
     ) {
-      response
-        .writeHead(200, { "Content-Type": "application/json" })
-        .end(JSON.stringify({ id: "smoke", state: "RUNNING" }));
+      sendJson(warehouse);
     } else if (
       request.method === "POST" &&
       localSdk &&
@@ -146,29 +142,27 @@ async function withInstalledApp(
         response.writeHead(400).end();
         return;
       }
-      response.writeHead(200, { "Content-Type": "application/json" }).end(
-        JSON.stringify({
-          statement_id: "smoke-query",
-          status: { state: "SUCCEEDED" },
-          manifest: {
-            format: "JSON_ARRAY",
-            schema: {
-              column_count: 1,
-              columns: [
-                { name: "destination", type_name: "STRING", position: 0 },
-              ],
-            },
-            total_row_count: 1,
-            total_chunk_count: 1,
+      sendJson({
+        statement_id: "smoke-query",
+        status: { state: "SUCCEEDED" },
+        manifest: {
+          format: "JSON_ARRAY",
+          schema: {
+            column_count: 1,
+            columns: [
+              { name: "destination", type_name: "STRING", position: 0 },
+            ],
           },
-          result: {
-            chunk_index: 0,
-            row_offset: 0,
-            row_count: 1,
-            data_array: [["Tokyo"]],
-          },
-        }),
-      );
+          total_row_count: 1,
+          total_chunk_count: 1,
+        },
+        result: {
+          chunk_index: 0,
+          row_offset: 0,
+          row_count: 1,
+          data_array: [["Tokyo"]],
+        },
+      });
     } else {
       unexpectedRequests.push(`${request.method} ${request.url}`);
       response.writeHead(500).end("Unexpected workspace request");

@@ -413,7 +413,7 @@ export function streamHostModule(name: string, router: boolean): string {
   const routing = router
     ? `
 import { Router, createPath } from "react-router";
-// A stream hosts one draft. Follow links by loading the destination's own entry.
+// A stream host can only render its own draft.
 const navigation = {
   createHref: createPath,
   push: (to) => location.assign(createPath(to)),

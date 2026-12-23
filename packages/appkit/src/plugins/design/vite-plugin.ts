@@ -1083,7 +1083,7 @@ export function designVitePlugin({
           return serveFixture(server, projectRoot, req, res);
         }
 
-        // A fresh preview can request the glob before Vite observes an add or unlink.
+        // A preview can load before Vite sees binding changes.
         if (pathname === `/@id/__x00__${BINDINGS_ID}`) {
           const graph = server.environments.client.moduleGraph;
           const bindings = graph.getModuleById(`\0${BINDINGS_ID}`);
@@ -1265,7 +1265,7 @@ export function designVitePlugin({
           res.end(
             JSON.stringify({
               ...status,
-              ready: compiled && status.ready,
+              ready: waitingFor === null,
               pages,
               compiled,
               ...(compileError ? { compileError } : {}),
