@@ -41,22 +41,23 @@ const headers = {
   "mcp-protocol-version": "2025-03-26",
 };
 
-// A plugin whose middleware answers every request under /api, set up before mcp().
-class GreedyPlugin extends Plugin {
+// A plugin set up before mcp() whose middleware denies requests that carry x-deny: an access check.
+class GatePlugin extends Plugin {
   static manifest = {
-    name: "greedy",
-    displayName: "greedy",
+    name: "gate",
+    displayName: "gate",
     version: "0.0.0",
-    description: "answers every request under /api",
+    description: "denies requests that carry x-deny",
     resources: { required: [] },
   } as unknown as PluginManifest;
   async setup(): Promise<void> {
-    this.context?.addMiddleware("/api", (_req, res) => {
-      res.json("earlier");
+    this.context?.addMiddleware("/", (req, res, next) => {
+      if (req.header("x-deny")) res.status(403).json({ error: "denied" });
+      else next();
     });
   }
 }
-const greedy = toPlugin(GreedyPlugin);
+const gate = toPlugin(GatePlugin);
 
 describe("MCP HTTP", () => {
   let server: Server;
@@ -577,12 +578,12 @@ describe("MCP through AppKit", () => {
       'export default { type: "function", description: "hello", runAs: "app", execute: () => "world" };\n',
   };
 
-  it("serves an endpoint() route through the server, ahead of middleware other plugins add", async () => {
+  it("serves an endpoint() route through the server, behind the same middleware as /mcp", async () => {
     const { createTestApp } = await import("../../../testing/create-test-app");
     const { mcp } = await import("../mcp");
     const app = await createTestApp({
       plugins: [
-        greedy(),
+        gate(),
         mcp({
           name: "weather",
           allowedOrigins: ["https://allowed.example"],
@@ -625,8 +626,17 @@ describe("MCP through AppKit", () => {
       expect(preflight.headers.get("access-control-allow-origin")).toBe(
         "https://allowed.example",
       );
-      // The other plugin's middleware does answer what isn't an endpoint.
-      expect(await (await app.post("/api/elsewhere")).json()).toBe("earlier");
+      // The other plugin's access check runs first on both paths.
+      const denied = await app.post("/api/mcp/get_weather", {
+        headers: { "x-deny": "1" },
+        body: { city: "Lisbon" },
+      });
+      expect(denied.status).toBe(403);
+      const mcpDenied = await app.post("/mcp", {
+        headers: { ...headers, "x-deny": "1" },
+        body: { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} },
+      });
+      expect(mcpDenied.status).toBe(403);
     } finally {
       await app.close();
     }
@@ -1101,10 +1111,6 @@ describe("endpoint(): one definition as a REST route and an MCP tool", () => {
     fake.ctx.registerAsRouteTarget({
       addExtension: (fn) => extensions.push(fn),
     });
-    // Middleware another plugin added first, covering every endpoint's route.
-    fake.ctx.addMiddleware("/api", (_req, res) => {
-      res.json("earlier");
-    });
     const plugin = new McpPlugin({
       name: "mcp",
       serverName: "test",
@@ -1306,6 +1312,68 @@ describe("endpoint(): one definition as a REST route and an MCP tool", () => {
     });
     expect(below.status).toBe(403);
     expect(below.headers.get("access-control-allow-origin")).toBeNull();
+  });
+
+  it("warns once when middleware mounted before the route answers it in the tool's place", async () => {
+    const warn = vi.spyOn(console, "warn");
+    const other = createTestPluginContext({}, { env: { NODE_ENV: "test" } });
+    const app = express();
+    app.use(express.json());
+    const extensions: ((app: express.Application) => void)[] = [];
+    other.ctx.registerAsRouteTarget({
+      addExtension: (fn) => extensions.push(fn),
+    });
+    // Middleware another plugin added before mcp(): it denies some requests and answers others itself.
+    other.ctx.addMiddleware("/api", (req, res, next) => {
+      if (req.header("x-deny")) res.status(403).json({ error: "denied" });
+      else if (req.header("x-answer")) res.json("earlier");
+      else next();
+    });
+    const plugin = new McpPlugin({
+      name: "mcp",
+      serverName: "test",
+      context: other.ctx,
+      tools: () => ({ weather: endpoints.weather }),
+    });
+    let listening: Server | undefined;
+    try {
+      await plugin.setup();
+      // The server's order: plugin routers, then what plugins add with addRoute and addMiddleware.
+      const router = express.Router();
+      plugin.injectRoutes(router);
+      app.use("/api/mcp", router);
+      for (const extension of extensions) extension(app);
+      listening = await new Promise<Server>((resolve) => {
+        const s = app.listen(0, "127.0.0.1", () => resolve(s));
+      });
+      const at = `http://127.0.0.1:${(listening.address() as { port: number }).port}/api/mcp/weather`;
+      const post = (extra: Record<string, string> = {}) =>
+        fetch(at, {
+          method: "POST",
+          headers: { "content-type": "application/json", ...extra },
+          body: JSON.stringify({ city: "Lisbon" }),
+        });
+      const shadowWarnings = () =>
+        warn.mock.calls
+          .flat()
+          .filter((part) =>
+            String(part).includes("before the endpoint() tool"),
+          );
+      expect(await (await post()).json()).toEqual({ city: "Lisbon", temp: 21 });
+      expect((await post({ "x-deny": "1" })).status).toBe(403);
+      // finish fires once the client has the response.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(shadowWarnings()).toHaveLength(0);
+      expect(await (await post({ "x-answer": "1" })).json()).toBe("earlier");
+      expect(await (await post({ "x-answer": "1" })).json()).toBe("earlier");
+      // The first answer in the tool's place is reported, once.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(shadowWarnings()).toHaveLength(1);
+      expect(warn.mock.calls.flat().join(" ")).toContain("status 200");
+    } finally {
+      await new Promise((resolve) => listening?.close(resolve));
+      other.restore?.();
+    }
   });
 
   it("refuses at setup a name that can't be a route, names that differ only in case, and output or text", async () => {

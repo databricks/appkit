@@ -13,7 +13,6 @@ import {
   fromJsonSchema,
   McpServer,
   type ServerContext,
-  type StandardSchemaWithJSON,
 } from "@modelcontextprotocol/server";
 import type express from "express";
 import type { Request, RequestHandler } from "express";
@@ -21,7 +20,6 @@ import { type BasePluginConfig, camelToKebab } from "shared";
 
 import packageJson from "../../../package.json";
 import { toolFailureMessage } from "../../core/agent/tool-plugins";
-import { captureToolInputError } from "../../core/agent/tools/tool-input-error";
 import { httpStatusOf } from "../../errors/http-status";
 import { createLogger } from "../../logging/logger";
 import { Plugin, toPlugin } from "../../plugin";
@@ -34,7 +32,7 @@ import {
   originGuard,
 } from "./http";
 import manifest from "./manifest.json";
-import { checkScopes, resolveTools, type ServedTool } from "./tools";
+import { checkScopes, resolveTools } from "./tools";
 import type { McpPluginConfig } from "./types";
 import { checkViews, readView, viewUri } from "./views";
 
@@ -43,11 +41,12 @@ const MCP_MD = "server/mcp/mcp.md";
 type InternalConfig = McpPluginConfig & { serverName?: string };
 export class McpPlugin extends Plugin {
   declare protected config: InternalConfig;
-  private endpoints: {
-    tool: ServedTool;
-    schema: StandardSchemaWithJSON<Record<string, unknown>>;
-  }[] = [];
-  private guard: RequestHandler = originGuard();
+  /** Lowercase name to name of the tools `endpoint()` serves as routes. */
+  private endpoints = new Map<string, string>();
+  /** Requests that reached an `endpoint()` route's handler. */
+  private reached = new WeakSet<Request>();
+  /** Tools already reported as answered by something mounted before them. */
+  private shadowed = new Set<string>();
 
   constructor(config: BasePluginConfig) {
     super(config);
@@ -174,58 +173,49 @@ export class McpPlugin extends Plugin {
       "/mcp",
       mcpErrorHandler(allowedOrigins) as unknown as RequestHandler,
     );
-    this.guard = originGuard(allowedOrigins);
-    this.endpoints = descriptors.filter(({ tool }) => tool.route);
-    const routes = new Map<string, string>();
-    for (const { tool } of this.endpoints) {
+    const guard = originGuard(allowedOrigins);
+    for (const { tool, schema } of descriptors) {
+      if (!tool.route) continue;
+      const route = this.routeOf(tool.name);
       // Express matches routes case-insensitively.
-      const other = routes.get(tool.name.toLowerCase());
+      const key = tool.name.toLowerCase();
+      const other = this.endpoints.get(key);
       if (other !== undefined)
         throw new Error(
-          `MCP tools "${other}" and "${tool.name}" would share the route ${this.routeOf(tool.name)}`,
+          `MCP tools "${other}" and "${tool.name}" would share the route ${route}`,
         );
-      routes.set(tool.name.toLowerCase(), tool.name);
-      logger.info(
-        'Tool "%s" is also served at POST %s',
-        tool.name,
-        this.routeOf(tool.name),
-      );
+      this.endpoints.set(key, tool.name);
+      logger.info('Tool "%s" is also served at POST %s', tool.name, route);
       this.context.addMiddleware(
-        this.routeOf(tool.name),
+        route,
         allowOriginOnError(allowedOrigins) as unknown as RequestHandler,
       );
-    }
-  }
-
-  private routeOf(name: string): string {
-    return `/api/${camelToKebab(this.name)}/${name}`;
-  }
-
-  /**
-   * The `endpoint()` tools' routes, in this plugin's router like any plugin route: the server mounts
-   * it after only its own app-wide middleware, so nothing a plugin or the app adds can answer first.
-   */
-  injectRoutes(router: express.Router): void {
-    for (const { tool, schema } of this.endpoints) {
-      router.options(`/${tool.name}`, this.guard);
-      router.post(`/${tool.name}`, this.guard, (req, res, next) => {
+      // Mounted as /mcp is, so whatever runs before /mcp (such as an access check) runs before it too.
+      this.context.addRoute("options", route, guard);
+      this.context.addRoute("post", route, guard, (req, res) => {
+        this.reached.add(req);
         const controller = new AbortController();
         res.on("close", () => controller.abort());
         const reply = (status: number, body: unknown) =>
           res.status(status).json(body);
-        Promise.resolve(schema["~standard"].validate(req.body ?? {}))
-          .then(async (checked) => {
+        return Promise.resolve(schema["~standard"].validate(req.body ?? {}))
+          .then((checked) => {
             // The same check and message as the MCP SDK's, which validates the advertised JSON Schema first.
-            if (checked.issues)
-              return reply(400, {
+            if (checked.issues) {
+              reply(400, {
                 error: `Input validation error: Invalid arguments for tool ${tool.name}: ${checked.issues.map(formatIssue).join(", ")}`,
               });
-            const { result, inputError } = await captureToolInputError(() =>
-              tool.call(req, checked.value, controller.signal),
+              return;
+            }
+            return tool.call(
+              req,
+              checked.value,
+              controller.signal,
+              ({ result, inputError }) =>
+                inputError === undefined
+                  ? reply(200, result ?? null)
+                  : reply(400, { error: inputError }),
             );
-            if (inputError !== undefined)
-              return reply(400, { error: inputError });
-            res.type("json").send(result);
           })
           .catch((error: unknown) => {
             const status = httpStatusOf(error) ?? 500;
@@ -237,10 +227,47 @@ export class McpPlugin extends Plugin {
                 logger,
               }),
             });
-          })
-          .catch(next);
+          });
       });
     }
+  }
+
+  private routeOf(name: string): string {
+    return `/api/${camelToKebab(this.name)}/${name}`;
+  }
+
+  /**
+   * Warn, once per tool, when something mounted before an `endpoint()` route answered a request
+   * for it with a success status, so the tool never ran. The server mounts this router ahead of
+   * what plugins and the app mount at the root, so it sees every such request.
+   */
+  injectRoutes(router: express.Router): void {
+    if (this.endpoints.size === 0) return;
+    router.use((req, res, next) => {
+      const name =
+        req.method === "POST"
+          ? this.endpoints.get(
+              req.path.slice(1).replace(/\/+$/, "").toLowerCase(),
+            )
+          : undefined;
+      if (name !== undefined)
+        res.on("finish", () => {
+          if (
+            this.reached.has(req) ||
+            res.statusCode >= 400 ||
+            this.shadowed.has(name)
+          )
+            return;
+          this.shadowed.add(name);
+          logger.warn(
+            'POST %s was answered (status %d) before the endpoint() tool "%s" ran: a handler mounted before it serves this route',
+            req.originalUrl,
+            res.statusCode,
+            name,
+          );
+        });
+      next();
+    });
   }
 }
 

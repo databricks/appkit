@@ -344,9 +344,11 @@ answers just as the tool does:
 - The route accepts the same origins as `/mcp`, and answers CORS preflight
   requests from `allowedOrigins`.
 
-The route is in the MCP plugin's own router, which the server mounts like every
-plugin's `/api/<plugin>` routes: after only its own app-wide middleware, so a
-route or middleware that another plugin or the app adds can't answer it first.
+The route is mounted the way `/mcp` is, so the middleware that runs before
+`/mcp`, such as an access check another plugin adds, runs before the route too.
+Middleware that answers a request itself ends it there, for the route as for
+`/mcp`; when that happens with a success status, `mcp()` logs a warning once per
+tool, since the tool never ran.
 
 `output` and `text` are not supported by `endpoint()`: the response body is the
 raw result, so use `tool()` for a tool that needs them. The route is served only

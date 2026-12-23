@@ -25,6 +25,7 @@ import {
 } from "../../core/agent/tool-plugins";
 import { resolveToolkitFromProvider } from "../../core/agent/toolkit-resolver";
 import { isFunctionTool } from "../../core/agent/tools/function-tool";
+import { captureToolInputError } from "../../core/agent/tools/tool-input-error";
 import {
   isToolkitEntry,
   type AgentTools,
@@ -43,7 +44,7 @@ type Identity = "user" | "app";
 // The identity a toolkit() call chose, kept on the entry it returns so a copy of that entry keeps it.
 const identityKey = Symbol("mcp.runAs");
 type ServedEntry = ToolkitEntry & { [identityKey]?: Identity };
-export interface ServedTool {
+interface ServedTool {
   name: string;
   description: string;
   parameters: Record<string, unknown>;
@@ -61,12 +62,16 @@ export interface ServedTool {
     args: Record<string, unknown>,
     signal: AbortSignal,
   ): Promise<CallToolResult>;
-  /** One call's result as JSON, made and serialized in the tool's identity; errors reject (no `isError`). */
+  /**
+   * One call in the tool's identity, handing `respond` its result or its argument rejection inside
+   * that identity's scope (so the response is serialized there, as over MCP); errors reject.
+   */
   call(
     req: Request,
     args: Record<string, unknown>,
     signal: AbortSignal,
-  ): Promise<string>;
+    respond: (outcome: { result: unknown; inputError?: string }) => void,
+  ): Promise<void>;
 }
 
 export function mapAnnotations(annotations?: ToolAnnotations) {
@@ -303,13 +308,17 @@ export function resolveTools(
       view: fn?.view,
       visibility: fn?.visibility,
       route: fn?.route,
-      call(req, args, signal) {
+      async call(req, args, signal, respond) {
         return inScope(req, async () => {
+          let outcome;
           try {
-            return JSON.stringify((await invoke(req, args, signal)) ?? null);
+            outcome = await captureToolInputError(() =>
+              invoke(req, args, signal),
+            );
           } catch (error) {
             throw normalizeIdentityError(error);
           }
+          respond(outcome);
         });
       },
       run(req, args, signal) {
