@@ -606,11 +606,6 @@ const typedocSidebar: SidebarsConfig = {
         },
         {
           type: "doc",
-          id: "api/appkit/Interface.ToolEndpointConfig",
-          label: "ToolEndpointConfig"
-        },
-        {
-          type: "doc",
           id: "api/appkit/Interface.ToolEntry",
           label: "ToolEntry"
         },
@@ -844,6 +839,11 @@ const typedocSidebar: SidebarsConfig = {
           type: "doc",
           id: "api/appkit/TypeAlias.SupervisorTool",
           label: "SupervisorTool"
+        },
+        {
+          type: "doc",
+          id: "api/appkit/TypeAlias.ToolEndpointConfig",
+          label: "ToolEndpointConfig"
         },
         {
           type: "doc",

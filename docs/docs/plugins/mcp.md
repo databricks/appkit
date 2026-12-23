@@ -289,18 +289,17 @@ explicit `destructive: false` gives `destructiveHint: false`), and a legacy
 
 ## Serve a tool as a REST route too
 
-`endpoint()` takes one definition and serves it both as an MCP tool and at
-`POST <path>`, so the two cannot drift. It takes the same options as `tool()`
-(`description`, `schema`, `annotations`, `runAs`, `scopes`, `view`,
-`visibility`) plus `path`:
+`endpoint()` takes one definition and serves it both as the MCP tool `<name>`
+and at `POST /api/mcp/<name>`, so the two cannot drift. It takes the same
+options as `tool()` (`description`, `schema`, `annotations`, `runAs`, `scopes`,
+`view`, `visibility`):
 
 ```ts
-// server/mcp/tools/weather.ts
+// server/mcp/tools/get_weather.ts
 import { endpoint } from "@databricks/appkit";
 import { z } from "zod";
 
 export default endpoint({
-  path: "/api/weather",
   description: "Current weather for a city",
   schema: z.object({ city: z.string() }),
   annotations: { effect: "read" },
@@ -320,7 +319,6 @@ mcp({
   name: "sales",
   tools: () => ({
     get_weather: endpoint({
-      path: "/api/weather",
       description: "Current weather for a city",
       schema: z.object({ city: z.string() }),
       annotations: { effect: "read" },
@@ -331,8 +329,8 @@ mcp({
 });
 ```
 
-The route `POST /api/weather` takes the arguments as its JSON body and answers
-just as the tool does:
+The route `POST /api/mcp/get_weather` takes the arguments as its JSON body and
+answers just as the tool does:
 
 - A 200 response is the `execute()` result as JSON.
 - Invalid arguments get a 400 `{ error }` with the same message the tool returns
@@ -346,15 +344,16 @@ just as the tool does:
 - The route accepts the same origins as `/mcp`, and answers CORS preflight
   requests from `allowedOrigins`.
 
+The route is in the MCP plugin's own router, which the server mounts like every
+plugin's `/api/<plugin>` routes: after only its own app-wide middleware, so a
+route or middleware that another plugin or the app adds can't answer it first.
+
 `output` and `text` are not supported by `endpoint()`: the response body is the
 raw result, so use `tool()` for a tool that needs them. The route is served only
 when the definition is given to `mcp()`, either in `tools` or from
-`server/mcp/tools/`. A path must be a literal path such as `/api/weather` (no
-`:params` or wildcards), and startup fails if something mounted before it would
-take `POST` on it first: a route that answers `POST` (such as a plugin's
-`/api/<plugin>/...` route, `/mcp` or another endpoint), or middleware mounted at
-a path that covers it. Middleware mounted for the whole app, such as the body
-parser, does not count.
+`server/mcp/tools/`. Its name is the last segment of the route, so it may use
+only letters, digits, `_`, `.`, `~` and `-`, and two endpoint tools may not have
+names that differ only in case; otherwise startup fails.
 
 ## Views and structured output
 

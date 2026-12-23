@@ -84,13 +84,13 @@ optional parameters: Record<string, unknown> | null;
 
 ***
 
-### path?
+### route?
 
 ```ts
-optional path: string;
+optional route: boolean;
 ```
 
-Honoured by mcp() only: also served at `POST <path>`, set by `endpoint()`.
+Honoured by mcp() only: also served at `POST /api/mcp/<name>`; set by `endpoint()`.
 
 ***
 

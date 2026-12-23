@@ -4,12 +4,13 @@
 function endpoint<S>(config: ToolEndpointConfig<S>): FunctionTool;
 ```
 
-One definition served by `mcp()` as a tool and at `POST <path>`, with the same
-validation, identity and `ctx`. The JSON body is the arguments; a 200 response is
-the `execute()` result as JSON; invalid arguments get a 400 `{ error }` with the
-tool's message, and other failures the tool's failure message with the error's
-HTTP status (e.g. 401 without a user token for `runAs: "user"`). `output` and
-`text` are not supported: use `tool()` for those.
+One definition served by `mcp()` as the tool `<name>` and at
+`POST /api/mcp/<name>`, with the same validation, identity and `ctx`. The JSON
+body is the arguments; a 200 response is the `execute()` result as JSON;
+invalid arguments get a 400 `{ error }` with the tool's message, and other
+failures the tool's failure message with the error's HTTP status (e.g. 401
+without a user token for `runAs: "user"`). `output` and `text` are not
+supported: use `tool()` for those.
 
 ## Type Parameters
 
@@ -21,7 +22,7 @@ HTTP status (e.g. 401 without a user token for `runAs: "user"`). `output` and
 
 | Parameter | Type |
 | ------ | ------ |
-| `config` | [`ToolEndpointConfig`](Interface.ToolEndpointConfig.md)\<`S`\> |
+| `config` | [`ToolEndpointConfig`](TypeAlias.ToolEndpointConfig.md)\<`S`\> |
 
 ## Returns
 

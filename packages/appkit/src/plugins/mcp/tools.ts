@@ -43,7 +43,7 @@ type Identity = "user" | "app";
 // The identity a toolkit() call chose, kept on the entry it returns so a copy of that entry keeps it.
 const identityKey = Symbol("mcp.runAs");
 type ServedEntry = ToolkitEntry & { [identityKey]?: Identity };
-interface ServedTool {
+export interface ServedTool {
   name: string;
   description: string;
   parameters: Record<string, unknown>;
@@ -54,19 +54,19 @@ interface ServedTool {
   outputSchema?: StandardSchemaWithJSON;
   view?: string;
   visibility?: "app";
-  /** Set by `endpoint()`: the tool is also served at `POST <path>`. */
-  path?: string;
+  /** Set by `endpoint()`: the tool is also served at `POST /api/mcp/<name>`. */
+  route?: boolean;
   run(
     req: Request,
     args: Record<string, unknown>,
     signal: AbortSignal,
   ): Promise<CallToolResult>;
-  /** One call's raw result in the tool's identity; errors reject (no `isError`). */
+  /** One call's result as JSON, made and serialized in the tool's identity; errors reject (no `isError`). */
   call(
     req: Request,
     args: Record<string, unknown>,
     signal: AbortSignal,
-  ): Promise<unknown>;
+  ): Promise<string>;
 }
 
 export function mapAnnotations(annotations?: ToolAnnotations) {
@@ -225,14 +225,17 @@ export function resolveTools(
           : [...new Set(entry.scopes ?? [])];
     const definition = toolkit ? entry.def : entry;
     const fn = isFunctionTool(entry) ? entry : undefined;
-    // A literal path only: a pattern such as /api/:id could take another route's requests.
-    if (
-      fn?.path !== undefined &&
-      (typeof fn.path !== "string" || !/^(\/[\w.~-]+)+$/.test(fn.path))
-    )
-      throw new Error(
-        `MCP tool "${name}": path must be a literal path such as "/api/weather" (got ${JSON.stringify(fn.path)})`,
-      );
+    if (fn?.route) {
+      if (!/^(?!\.\.?$)[\w.~-]+$/.test(name))
+        throw new Error(
+          `MCP tool "${name}": an endpoint() tool is served at /api/mcp/<name>, so its name may use only letters, digits, "_", ".", "~" and "-"`,
+        );
+      // The route answers with the raw result: there is no output check or text to apply.
+      if (fn.outputSchema || fn.text)
+        throw new Error(
+          `MCP tool "${name}": an endpoint() tool can't declare output or text; use tool() for those`,
+        );
+    }
     const output = servedOutput(
       definition.outputSchema as Record<string, unknown> | undefined,
     );
@@ -299,13 +302,15 @@ export function resolveTools(
       outputSchema: output?.schema,
       view: fn?.view,
       visibility: fn?.visibility,
-      path: fn?.path,
-      async call(req, args, signal) {
-        return inScope(req, () =>
-          invoke(req, args, signal).catch((error: unknown) => {
+      route: fn?.route,
+      call(req, args, signal) {
+        return inScope(req, async () => {
+          try {
+            return JSON.stringify((await invoke(req, args, signal)) ?? null);
+          } catch (error) {
             throw normalizeIdentityError(error);
-          }),
-        );
+          }
+        });
       },
       run(req, args, signal) {
         const options = {

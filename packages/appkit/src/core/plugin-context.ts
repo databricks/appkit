@@ -27,10 +27,8 @@ interface BufferedRoute {
   handlers: express.RequestHandler[];
 }
 
-type Extension = (app: express.Application) => void;
-
 interface RouteTarget {
-  addExtension(fn: Extension): void;
+  addExtension(fn: (app: express.Application) => void): void;
 }
 
 /**
@@ -67,7 +65,7 @@ type LifecycleEvent = "setup:complete" | "server:ready" | "shutdown";
  * - Lifecycle hooks for plugin coordination
  */
 export class PluginContext {
-  private routeBuffer: (BufferedRoute | Extension)[] = [];
+  private routeBuffer: BufferedRoute[] = [];
   private routeTarget: RouteTarget | null = null;
   private toolProviders = new Map<string, ToolProviderPlugin>();
   private plugins = new Map<string, BasePlugin>();
@@ -135,18 +133,6 @@ export class PluginContext {
   }
 
   /**
-   * Run `fn` with the root Express application, in order with `addRoute` and
-   * `addMiddleware` (same buffering), e.g. to inspect the routes mounted before.
-   */
-  addExtension(fn: Extension): void {
-    if (this.routeTarget) {
-      this.routeTarget.addExtension(fn);
-    } else {
-      this.routeBuffer.push(fn);
-    }
-  }
-
-  /**
    * Called by the server plugin to opt in as the route target.
    * Flushes all buffered routes via the server's `addExtension`.
    *
@@ -165,9 +151,7 @@ export class PluginContext {
     this.routeTarget = target;
 
     for (const route of this.routeBuffer) {
-      if (typeof route === "function") {
-        target.addExtension(route);
-      } else if (route.method === "use") {
+      if (route.method === "use") {
         this.applyMiddleware(route.path, route.handlers);
       } else {
         this.applyRoute(route);

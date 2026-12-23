@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import express from "express";
+import type { PluginManifest } from "shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -16,6 +17,7 @@ import {
 import { endpoint } from "../../../core/agent/tools/endpoint";
 import { tool } from "../../../core/agent/tools/tool";
 import { AuthenticationError } from "../../../errors";
+import { Plugin, toPlugin } from "../../../plugin";
 import { createTestPluginContext } from "../../../testing/test-plugin-context";
 import { errorHandlerMiddleware } from "../../server";
 import { McpPlugin } from "../mcp";
@@ -38,6 +40,23 @@ const headers = {
   accept: "application/json, text/event-stream",
   "mcp-protocol-version": "2025-03-26",
 };
+
+// A plugin whose middleware answers every request under /api, set up before mcp().
+class GreedyPlugin extends Plugin {
+  static manifest = {
+    name: "greedy",
+    displayName: "greedy",
+    version: "0.0.0",
+    description: "answers every request under /api",
+    resources: { required: [] },
+  } as unknown as PluginManifest;
+  async setup(): Promise<void> {
+    this.context?.addMiddleware("/api", (_req, res) => {
+      res.json("earlier");
+    });
+  }
+}
+const greedy = toPlugin(GreedyPlugin);
 
 describe("MCP HTTP", () => {
   let server: Server;
@@ -558,29 +577,29 @@ describe("MCP through AppKit", () => {
       'export default { type: "function", description: "hello", runAs: "app", execute: () => "world" };\n',
   };
 
-  it("serves an endpoint() route through the server, and refuses one an earlier route answers", async () => {
+  it("serves an endpoint() route through the server, ahead of middleware other plugins add", async () => {
     const { createTestApp } = await import("../../../testing/create-test-app");
     const { mcp } = await import("../mcp");
-    const weather = (path: string) =>
-      endpoint({
-        path,
-        description: "weather",
-        schema: z.object({ city: z.string() }),
-        runAs: "app",
-        annotations: { effect: "read" },
-        execute: ({ city }) => ({ city, temp: 21 }),
-      });
     const app = await createTestApp({
       plugins: [
+        greedy(),
         mcp({
           name: "weather",
           allowedOrigins: ["https://allowed.example"],
-          tools: () => ({ get_weather: weather("/api/weather") }),
+          tools: () => ({
+            get_weather: endpoint({
+              description: "weather",
+              schema: z.object({ city: z.string() }),
+              runAs: "app",
+              annotations: { effect: "read" },
+              execute: ({ city }) => ({ city, temp: 21 }),
+            }),
+          }),
         }),
       ],
     });
     try {
-      const route = await app.post("/api/weather", {
+      const route = await app.post("/api/mcp/get_weather", {
         body: { city: "Lisbon" },
       });
       expect(await route.json()).toEqual({ city: "Lisbon", temp: 21 });
@@ -592,31 +611,25 @@ describe("MCP through AppKit", () => {
         city: "Lisbon",
         temp: 21,
       });
-      const preflight = await fetch(new URL("/api/weather", app.baseUrl), {
-        method: "OPTIONS",
-        headers: {
-          origin: "https://allowed.example",
-          "access-control-request-method": "POST",
+      const preflight = await fetch(
+        new URL("/api/mcp/get_weather", app.baseUrl),
+        {
+          method: "OPTIONS",
+          headers: {
+            origin: "https://allowed.example",
+            "access-control-request-method": "POST",
+          },
         },
-      });
+      );
       expect(preflight.status).toBe(204);
       expect(preflight.headers.get("access-control-allow-origin")).toBe(
         "https://allowed.example",
       );
+      // The other plugin's middleware does answer what isn't an endpoint.
+      expect(await (await app.post("/api/elsewhere")).json()).toBe("earlier");
     } finally {
       await app.close();
     }
-    // /mcp answers every method, so an endpoint can't take it.
-    await expect(
-      createTestApp({
-        plugins: [
-          mcp({
-            name: "weather",
-            tools: () => ({ mcp_route: weather("/mcp") }),
-          }),
-        ],
-      }),
-    ).rejects.toThrow("POST /mcp is already served by the route /mcp");
   });
 
   it("discovers server/mcp/: name, instructions, app-name description and file tools", async () => {
@@ -1005,7 +1018,6 @@ describe("endpoint(): one definition as a REST route and an MCP tool", () => {
   let fake: ReturnType<typeof createTestPluginContext>;
   const endpoints = {
     weather: endpoint({
-      path: "/api/weather",
       description: "weather",
       schema: z.object({ city: z.string() }),
       runAs: "app",
@@ -1013,7 +1025,6 @@ describe("endpoint(): one definition as a REST route and an MCP tool", () => {
       execute: ({ city }) => ({ city, temp: 21 }),
     }),
     even: endpoint({
-      path: "/api/even",
       description: "even",
       schema: z.object({ n: z.number().refine((n) => n % 2 === 0) }),
       runAs: "app",
@@ -1021,7 +1032,6 @@ describe("endpoint(): one definition as a REST route and an MCP tool", () => {
       execute: ({ n }) => ({ n }),
     }),
     who: endpoint({
-      path: "/api/who",
       description: "who",
       schema: z.object({}),
       runAs: "user",
@@ -1029,7 +1039,6 @@ describe("endpoint(): one definition as a REST route and an MCP tool", () => {
       execute: () => ({ user: getCallerContext()?.principal.userId ?? "app" }),
     }),
     appWho: endpoint({
-      path: "/api/app-who",
       description: "app who",
       schema: z.object({}),
       runAs: "app",
@@ -1037,7 +1046,6 @@ describe("endpoint(): one definition as a REST route and an MCP tool", () => {
       execute: () => ({ user: getCallerContext()?.principal.userId ?? "app" }),
     }),
     count: endpoint({
-      path: "/api/count",
       description: "count through ctx.plugins",
       schema: z.object({ n: z.number() }),
       runAs: "app",
@@ -1045,7 +1053,6 @@ describe("endpoint(): one definition as a REST route and an MCP tool", () => {
       execute: ({ n }, ctx) => ctx.plugins.reports.count({ n }),
     }),
     boom: endpoint({
-      path: "/api/boom",
       description: "fails",
       schema: z.object({}),
       runAs: "app",
@@ -1058,7 +1065,7 @@ describe("endpoint(): one definition as a REST route and an MCP tool", () => {
     raw: {
       type: "function" as const,
       description: "raw",
-      path: "/api/raw",
+      route: true,
       runAs: "app" as const,
       annotations: { effect: "read" as const },
       parameters: {
@@ -1087,10 +1094,17 @@ describe("endpoint(): one definition as a REST route and an MCP tool", () => {
     const app = express();
     app.use(express.json({ limit: "1kb" }));
     // Another route below an endpoint's path, whose errors aren't the endpoint's to share.
-    app.get("/api/weather/private", (_req, _res, next) =>
+    app.get("/api/mcp/weather/private", (_req, _res, next) =>
       next(Object.assign(new Error("private detail"), { statusCode: 403 })),
     );
-    fake.ctx.registerAsRouteTarget({ addExtension: (fn) => fn(app) });
+    const extensions: ((app: express.Application) => void)[] = [];
+    fake.ctx.registerAsRouteTarget({
+      addExtension: (fn) => extensions.push(fn),
+    });
+    // Middleware another plugin added first, covering every endpoint's route.
+    fake.ctx.addMiddleware("/api", (_req, res) => {
+      res.json("earlier");
+    });
     const plugin = new McpPlugin({
       name: "mcp",
       serverName: "test",
@@ -1102,6 +1116,11 @@ describe("endpoint(): one definition as a REST route and an MCP tool", () => {
       }),
     });
     await plugin.setup();
+    // The server's order: plugin routers, then what plugins add with addRoute and addMiddleware.
+    const router = express.Router();
+    plugin.injectRoutes(router);
+    app.use("/api/mcp", router);
+    for (const extension of extensions) extension(app);
     app.use(errorHandlerMiddleware);
     server = await new Promise((resolve) => {
       const s = app.listen(0, "127.0.0.1", () => resolve(s));
@@ -1154,7 +1173,7 @@ describe("endpoint(): one definition as a REST route and an MCP tool", () => {
   }
 
   it("returns the same result on the route and as a tool", async () => {
-    const route = await postRoute("/api/weather", { city: "Lisbon" });
+    const route = await postRoute("/api/mcp/weather", { city: "Lisbon" });
     expect(route.status).toBe(200);
     const body = await route.json();
     const mcpResult = await callMcp("weather", { city: "Lisbon" });
@@ -1164,7 +1183,7 @@ describe("endpoint(): one definition as a REST route and an MCP tool", () => {
   });
 
   it("rejects invalid arguments with the same message on both paths", async () => {
-    const route = await postRoute("/api/even", { n: 3 });
+    const route = await postRoute("/api/mcp/even", { n: 3 });
     expect(route.status).toBe(400);
     const mcpResult = await callMcp("even", { n: 3 });
     expect(mcpResult.isError).toBe(true);
@@ -1176,9 +1195,9 @@ describe("endpoint(): one definition as a REST route and an MCP tool", () => {
     );
     // The JSON Schema check runs on the route too: a wrong type, an extra property, a pattern.
     for (const [path, name, args] of [
-      ["/api/even", "even", { n: "3" }],
-      ["/api/weather", "weather", { city: "x", extra: 1 }],
-      ["/api/raw", "raw", { id: "1; x", extra: { nested: true } }],
+      ["/api/mcp/even", "even", { n: "3" }],
+      ["/api/mcp/weather", "weather", { city: "x", extra: 1 }],
+      ["/api/mcp/raw", "raw", { id: "1; x", extra: { nested: true } }],
     ] as const) {
       const rejected = await postRoute(path, args);
       expect(rejected.status).toBe(400);
@@ -1192,7 +1211,7 @@ describe("endpoint(): one definition as a REST route and an MCP tool", () => {
   });
 
   it("hides a failure's own message on both paths", async () => {
-    const route = await postRoute("/api/boom", {});
+    const route = await postRoute("/api/mcp/boom", {});
     expect(route.status).toBe(403);
     const mcpResult = await callMcp("boom", {});
     expect(mcpResult.isError).toBe(true);
@@ -1201,20 +1220,20 @@ describe("endpoint(): one definition as a REST route and an MCP tool", () => {
   });
 
   it("uses the same identity on both paths", async () => {
-    const user = await postRoute("/api/who", {}, token);
+    const user = await postRoute("/api/mcp/who", {}, token);
     expect(await user.json()).toEqual({ user: "alice" });
     expect(
       JSON.parse((await callMcp("who", {}, token)).content[0].text),
     ).toEqual({
       user: "alice",
     });
-    const app = await postRoute("/api/app-who", {}, token);
+    const app = await postRoute("/api/mcp/appWho", {}, token);
     expect(await app.json()).toEqual({ user: "app" });
     expect(
       JSON.parse((await callMcp("appWho", {}, token)).content[0].text),
     ).toEqual({ user: "app" });
     // runAs "user" without a forwarded token is refused, as an HTTP 401 and as isError.
-    const anonymous = await postRoute("/api/who", {});
+    const anonymous = await postRoute("/api/mcp/who", {});
     expect(anonymous.status).toBe(401);
     const mcpAnonymous = await callMcp("who", {});
     expect(mcpAnonymous.isError).toBe(true);
@@ -1222,7 +1241,7 @@ describe("endpoint(): one definition as a REST route and an MCP tool", () => {
   });
 
   it("gives ctx.plugins the same results on the route", async () => {
-    const route = await postRoute("/api/count", { n: 2 });
+    const route = await postRoute("/api/mcp/count", { n: 2 });
     expect(route.status).toBe(200);
     const body = await route.json();
     const mcpResult = await callMcp("count", { n: 2 });
@@ -1234,7 +1253,7 @@ describe("endpoint(): one definition as a REST route and an MCP tool", () => {
 
   it("applies the MCP Origin policy to the route", async () => {
     const foreign = await postRoute(
-      "/api/weather",
+      "/api/mcp/weather",
       { city: "x" },
       {
         origin: "https://foreign.example",
@@ -1242,7 +1261,7 @@ describe("endpoint(): one definition as a REST route and an MCP tool", () => {
     );
     expect(foreign.status).toBe(403);
     const listed = await postRoute(
-      "/api/weather",
+      "/api/mcp/weather",
       { city: "x" },
       {
         origin: "https://allowed.example",
@@ -1252,7 +1271,7 @@ describe("endpoint(): one definition as a REST route and an MCP tool", () => {
     expect(listed.headers.get("access-control-allow-origin")).toBe(
       "https://allowed.example",
     );
-    const preflight = await fetch(`${base}/api/weather`, {
+    const preflight = await fetch(`${base}/api/mcp/weather`, {
       method: "OPTIONS",
       headers: {
         origin: "https://allowed.example",
@@ -1265,12 +1284,12 @@ describe("endpoint(): one definition as a REST route and an MCP tool", () => {
       "https://allowed.example",
     );
     expect(preflight.headers.get("access-control-allow-methods")).toBe("POST");
-    const foreignPreflight = await fetch(`${base}/api/weather`, {
+    const foreignPreflight = await fetch(`${base}/api/mcp/weather`, {
       method: "OPTIONS",
       headers: { origin: "https://foreign.example" },
     });
     expect(foreignPreflight.status).toBe(403);
-    const malformed = await fetch(`${base}/api/weather`, {
+    const malformed = await fetch(`${base}/api/mcp/weather`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -1282,22 +1301,16 @@ describe("endpoint(): one definition as a REST route and an MCP tool", () => {
     expect(malformed.headers.get("access-control-allow-origin")).toBe(
       "https://allowed.example",
     );
-    const below = await fetch(`${base}/api/weather/private`, {
+    const below = await fetch(`${base}/api/mcp/weather/private`, {
       headers: { origin: "https://allowed.example" },
     });
     expect(below.status).toBe(403);
     expect(below.headers.get("access-control-allow-origin")).toBeNull();
   });
 
-  it("refuses a path another route already answers, or a pattern", async () => {
-    const mount = async (
-      tools: Record<string, unknown>,
-      before: (app: express.Express) => void = () => {},
-    ) => {
+  it("refuses at setup a name that can't be a route, names that differ only in case, and output or text", async () => {
+    const setupWith = async (tools: Record<string, unknown>) => {
       const other = createTestPluginContext({}, { env: { NODE_ENV: "test" } });
-      const app = express();
-      before(app);
-      other.ctx.registerAsRouteTarget({ addExtension: (fn) => fn(app) });
       const plugin = new McpPlugin({
         name: "mcp",
         serverName: "test",
@@ -1310,62 +1323,27 @@ describe("endpoint(): one definition as a REST route and an MCP tool", () => {
         other.restore?.();
       }
     };
-    const twin = (path: string) =>
+    const twin = () =>
       endpoint({
-        path,
         description: "twin",
         schema: z.object({}),
         runAs: "app",
         execute: () => "ok",
       });
-    await expect(
-      mount({ a: twin("/api/dup"), b: twin("/API/dup") }),
-    ).rejects.toThrow(
-      'MCP tool "b": POST /API/dup is already served by the route /api/dup',
-    );
-    await expect(mount({ a: twin("/mcp") })).rejects.toThrow(
-      "already served by the route /mcp",
-    );
-    await expect(
-      mount({ a: twin("/api/existing") }, (app) =>
-        app.post("/api/existing", (_req, res) => res.json("earlier")),
-      ),
-    ).rejects.toThrow("already served by the route /api/existing");
-    // A plugin's router, mounted under /api/<plugin>, with a pattern route.
-    await expect(
-      mount({ a: twin("/api/reports/example") }, (app) => {
-        const router = express.Router();
-        router.post("/:item", (_req, res) => res.json("plugin"));
-        app.use("/api/reports", router);
-      }),
-    ).rejects.toThrow("already served by the route /api/reports/:item");
-    // Middleware mounted at a path covering the endpoint may answer it, so it counts too.
-    await expect(
-      mount({ a: twin("/api/who") }, (app) =>
-        app.use("/api/who", (_req, res) => res.json("earlier")),
-      ),
-    ).rejects.toThrow(
-      "POST /api/who is already served by the middleware at /api/who",
-    );
-    await expect(
-      mount({ a: twin("/api/reports/example") }, (app) => {
-        const router = express.Router();
-        router.use((_req, res) => res.json("plugin"));
-        app.use("/api/reports", router);
-      }),
-    ).rejects.toThrow("already served by the middleware at /api/reports");
-    // A GET route, app-wide middleware and error handlers leave POST <path> to the endpoint.
-    await expect(
-      mount({ a: twin("/api/reports/example") }, (app) => {
-        app.get("/api/reports/example", (_req, res) => res.json("get"));
-        app.use((_req, _res, next) => next());
-        app.use("/api/reports", ((_error, _req, _res, next) =>
-          next()) as express.ErrorRequestHandler);
-      }),
-    ).resolves.toBeUndefined();
-    for (const path of ["api/x", "/api/:item", "/api/x/", "/api/*"])
-      await expect(mount({ a: twin(path) })).rejects.toThrow(
-        `path must be a literal path such as "/api/weather" (got ${JSON.stringify(path)})`,
+    for (const name of ["a/b", "a b", "..", "a:b"])
+      await expect(setupWith({ [name]: twin() })).rejects.toThrow(
+        `MCP tool "${name}": an endpoint() tool is served at /api/mcp/<name>`,
       );
+    await expect(
+      setupWith({ Weather: twin(), weather: twin() }),
+    ).rejects.toThrow(
+      'MCP tools "Weather" and "weather" would share the route /api/mcp/weather',
+    );
+    await expect(
+      setupWith({ shaped: { ...twin(), outputSchema: { type: "object" } } }),
+    ).rejects.toThrow("can't declare output or text");
+    await expect(
+      setupWith({ texted: { ...twin(), text: () => "x" } }),
+    ).rejects.toThrow("can't declare output or text");
   });
 });

@@ -35,8 +35,8 @@ export interface FunctionTool {
   text?: (result: unknown) => string;
   /** Honoured by mcp() only: name of a `client/mcp/views/<name>.tsx` MCP App. */
   view?: string;
-  /** Honoured by mcp() only: also served at `POST <path>`, set by `endpoint()`. */
-  path?: string;
+  /** Honoured by mcp() only: also served at `POST /api/mcp/<name>`; set by `endpoint()`. */
+  route?: boolean;
   /**
    * Honoured by mcp() only. `"app"` asks MCP Apps hosts to hide the tool from
    * the model so views call it. This is a hint, not access control: any MCP

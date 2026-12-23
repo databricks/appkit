@@ -134,7 +134,6 @@ surface with `@databricks/appkit/beta`. Not meant for application imports.
 | [ToolAnnotations](Interface.ToolAnnotations.md) | - |
 | [ToolConfig](Interface.ToolConfig.md) | - |
 | [ToolContext](Interface.ToolContext.md) | Second argument of a [ToolConfig.execute](Interface.ToolConfig.md#execute). |
-| [ToolEndpointConfig](Interface.ToolEndpointConfig.md) | - |
 | [ToolEntry](Interface.ToolEntry.md) | Single-tool entry for a plugin's internal tool registry. |
 | [ToolkitEntry](Interface.ToolkitEntry.md) | A tool reference produced by a plugin's `.toolkit()` call. The agents plugin recognizes the `__toolkitRef` brand and dispatches tool invocations through `PluginContext.executeTool(req, pluginName, localName, ...)`, preserving OBO (asUser) and telemetry spans. |
 | [ToolkitOptions](Interface.ToolkitOptions.md) | - |
@@ -186,6 +185,7 @@ surface with `@databricks/appkit/beta`. Not meant for application imports.
 | [ServingFactory](TypeAlias.ServingFactory.md) | Factory function returned by `AppKit.serving`. |
 | [Severity](TypeAlias.Severity.md) | Whether an assertion fails the eval (`gate`) or is tracked only (`soft`). |
 | [SupervisorTool](TypeAlias.SupervisorTool.md) | Tools supported by the Databricks AI Gateway Responses API. The shapes match the wire format the endpoint expects, so the adapter passes the array straight into the request body. |
+| [ToolEndpointConfig](TypeAlias.ToolEndpointConfig.md) | The options of `tool()` but `output` and `text`: the route's body is the raw result. |
 | [ToolMethod](TypeAlias.ToolMethod.md) | One toolkit tool of a plugin, called from a tool's `ctx.plugins`. |
 | [ToolPlugins](TypeAlias.ToolPlugins.md) | `ctx.plugins`: each registered plugin's toolkit tools, keyed by their exact local names. Files and Genie tools are keyed by volume and space, which the plugins' config doesn't carry as types, so they take untyped arguments. |
 | [ToolRegistry](TypeAlias.ToolRegistry.md) | - |
@@ -237,7 +237,7 @@ surface with `@databricks/appkit/beta`. Not meant for application imports.
 | [defineTool](Function.defineTool.md) | Defines a single tool entry for a plugin's internal registry. |
 | [discoverEvalConfigs](Function.discoverEvalConfigs.md) | Discover the per-agent `evals.config.ts` (from [defineEvalConfig](Function.defineEvalConfig.md)) at `<rootDir>/server/agents/<agent>/evals/evals.config.ts`. Config is per-agent: each agent's config applies only to that agent's evals. Agents without a config file are omitted. Returns a stable, sorted list. |
 | [discoverEvalFiles](Function.discoverEvalFiles.md) | Discover evals under `<rootDir>/server/agents/<agent>/evals/` — co-located with each agent's `agent.{md,ts}` (same folder-per-agent layout the agents plugin discovers). The agent id is the folder name; the eval id is the file path relative to that evals dir with `.eval.ts` stripped. Sorted + stable. |
-| [endpoint](Function.endpoint.md) | One definition served by `mcp()` as a tool and at `POST <path>`, with the same validation, identity and `ctx`. The JSON body is the arguments; a 200 response is the `execute()` result as JSON; invalid arguments get a 400 `{ error }` with the tool's message, and other failures the tool's failure message with the error's HTTP status (e.g. 401 without a user token for `runAs: "user"`). `output` and `text` are not supported: use `tool()` for those. |
+| [endpoint](Function.endpoint.md) | One definition served by `mcp()` as the tool `<name>` and at `POST /api/mcp/<name>`, with the same validation, identity and `ctx`. The JSON body is the arguments; a 200 response is the `execute()` result as JSON; invalid arguments get a 400 `{ error }` with the tool's message, and other failures the tool's failure message with the error's HTTP status (e.g. 401 without a user token for `runAs: "user"`). `output` and `text` are not supported: use `tool()` for those. |
 | [enumColumn](Function.enumColumn.md) | - |
 | [equals](Function.equals.md) | Passes when the value equals `expected` exactly. |
 | [evalGlyph](Function.evalGlyph.md) | Status glyph for a single eval result. |

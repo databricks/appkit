@@ -14,10 +14,10 @@ describe("endpoint()", () => {
     execute: ({ city }: { city: string }) => ({ city, temp: 21 }),
   };
 
-  test("is a tool() with the path added", () => {
-    const served = endpoint({ ...definition, path: "/api/weather" });
+  test("is a tool() marked to be served as a route too", () => {
+    const served = endpoint(definition);
     const plain = tool(definition);
-    expect(served.path).toBe("/api/weather");
+    expect(served.route).toBe(true);
     expect(served).toMatchObject({
       type: plain.type,
       description: plain.description,
@@ -35,7 +35,7 @@ describe("endpoint()", () => {
     });
   });
 
-  test("tool() has no path", () => {
-    expect(tool(definition).path).toBeUndefined();
+  test("tool() is not served as a route", () => {
+    expect(tool(definition).route).toBeUndefined();
   });
 });

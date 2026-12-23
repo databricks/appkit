@@ -1,5 +1,4 @@
 import type {
-  Application,
   ErrorRequestHandler,
   Request,
   RequestHandler,
@@ -123,50 +122,4 @@ export function formatIssue(issue: {
 }): string {
   if (!issue.path?.length) return issue.message;
   return `${issue.path.map((p) => String(typeof p === "object" ? p.key : p)).join(".")}: ${issue.message}`;
-}
-
-interface Layer {
-  path?: string;
-  route?: { path: string; _handles_method(method: string): boolean };
-  handle: { length: number; stack?: Layer[] };
-  match(path: string): boolean;
-}
-
-/**
- * What mounted so far would take `POST <path>` first, looking into routers: a route that answers
- * POST, or middleware mounted at a path covering it. App-wide middleware (mounted at the root, such
- * as the body parser) and error handlers pass requests on, so they don't count.
- *
- * shortcut: reads Express 4's router internals (`_router.stack`); revisit on an Express upgrade.
- */
-export function earlierHandlerFor(
-  app: Application,
-  path: string,
-): string | undefined {
-  const find = (
-    stack: Layer[],
-    rest: string,
-    base: string,
-  ): string | undefined => {
-    for (const layer of stack) {
-      if (!layer.match(rest)) continue;
-      if (layer.route) {
-        if (layer.route._handles_method("post"))
-          return `the route ${base}${layer.route.path}`;
-        continue;
-      }
-      if (layer.handle.length === 4) continue;
-      const at = `${base}${layer.path ?? ""}`;
-      if (layer.handle.stack) {
-        const inner = find(
-          layer.handle.stack,
-          rest.slice(layer.path?.length ?? 0) || "/",
-          at,
-        );
-        if (inner) return inner;
-      } else if (at) return `the middleware at ${at}`;
-    }
-  };
-  const router = (app as unknown as { _router?: { stack: Layer[] } })._router;
-  return router && find(router.stack, path, "");
 }

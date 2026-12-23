@@ -81,16 +81,6 @@ describe("PluginContext", () => {
       expect(ctx.getPluginNames()).toEqual([]);
     });
 
-    test("addExtension is buffered in order with addRoute", () => {
-      const order: string[] = [];
-      ctx.addRoute("post", "/a", vi.fn());
-      ctx.addExtension(() => order.push("extension"));
-      const app = { post: () => order.push("route") };
-      ctx.registerAsRouteTarget({ addExtension: (fn) => fn(app as never) });
-      ctx.addExtension(() => order.push("later"));
-      expect(order).toEqual(["route", "extension", "later"]);
-    });
-
     test("flushRoutes applies buffered routes via addExtension", async () => {
       const handler = vi.fn();
       ctx.addRoute("post", "/invocations", handler);

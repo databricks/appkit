@@ -13,9 +13,11 @@ import {
   fromJsonSchema,
   McpServer,
   type ServerContext,
+  type StandardSchemaWithJSON,
 } from "@modelcontextprotocol/server";
+import type express from "express";
 import type { Request, RequestHandler } from "express";
-import type { BasePluginConfig } from "shared";
+import { type BasePluginConfig, camelToKebab } from "shared";
 
 import packageJson from "../../../package.json";
 import { toolFailureMessage } from "../../core/agent/tool-plugins";
@@ -30,10 +32,9 @@ import {
   formatIssue,
   mcpErrorHandler,
   originGuard,
-  earlierHandlerFor,
 } from "./http";
 import manifest from "./manifest.json";
-import { checkScopes, resolveTools } from "./tools";
+import { checkScopes, resolveTools, type ServedTool } from "./tools";
 import type { McpPluginConfig } from "./types";
 import { checkViews, readView, viewUri } from "./views";
 
@@ -42,6 +43,11 @@ const MCP_MD = "server/mcp/mcp.md";
 type InternalConfig = McpPluginConfig & { serverName?: string };
 export class McpPlugin extends Plugin {
   declare protected config: InternalConfig;
+  private endpoints: {
+    tool: ServedTool;
+    schema: StandardSchemaWithJSON<Record<string, unknown>>;
+  }[] = [];
+  private guard: RequestHandler = originGuard();
 
   constructor(config: BasePluginConfig) {
     super(config);
@@ -168,29 +174,46 @@ export class McpPlugin extends Plugin {
       "/mcp",
       mcpErrorHandler(allowedOrigins) as unknown as RequestHandler,
     );
-    for (const { tool, schema } of descriptors) {
-      const route = tool.path;
-      if (route === undefined) continue;
-      logger.info('Tool "%s" is also served at POST %s', tool.name, route);
-      const guard = originGuard(allowedOrigins);
-      this.context.addExtension((app) => {
-        const earlier = earlierHandlerFor(app, route);
-        if (earlier)
-          throw new Error(
-            `MCP tool "${tool.name}": POST ${route} is already served by ${earlier}`,
-          );
-      });
+    this.guard = originGuard(allowedOrigins);
+    this.endpoints = descriptors.filter(({ tool }) => tool.route);
+    const routes = new Map<string, string>();
+    for (const { tool } of this.endpoints) {
+      // Express matches routes case-insensitively.
+      const other = routes.get(tool.name.toLowerCase());
+      if (other !== undefined)
+        throw new Error(
+          `MCP tools "${other}" and "${tool.name}" would share the route ${this.routeOf(tool.name)}`,
+        );
+      routes.set(tool.name.toLowerCase(), tool.name);
+      logger.info(
+        'Tool "%s" is also served at POST %s',
+        tool.name,
+        this.routeOf(tool.name),
+      );
       this.context.addMiddleware(
-        route,
+        this.routeOf(tool.name),
         allowOriginOnError(allowedOrigins) as unknown as RequestHandler,
       );
-      this.context.addRoute("options", route, guard);
-      this.context.addRoute("post", route, guard, (req, res) => {
+    }
+  }
+
+  private routeOf(name: string): string {
+    return `/api/${camelToKebab(this.name)}/${name}`;
+  }
+
+  /**
+   * The `endpoint()` tools' routes, in this plugin's router like any plugin route: the server mounts
+   * it after only its own app-wide middleware, so nothing a plugin or the app adds can answer first.
+   */
+  injectRoutes(router: express.Router): void {
+    for (const { tool, schema } of this.endpoints) {
+      router.options(`/${tool.name}`, this.guard);
+      router.post(`/${tool.name}`, this.guard, (req, res, next) => {
         const controller = new AbortController();
         res.on("close", () => controller.abort());
         const reply = (status: number, body: unknown) =>
           res.status(status).json(body);
-        return Promise.resolve(schema["~standard"].validate(req.body ?? {}))
+        Promise.resolve(schema["~standard"].validate(req.body ?? {}))
           .then(async (checked) => {
             // The same check and message as the MCP SDK's, which validates the advertised JSON Schema first.
             if (checked.issues)
@@ -202,7 +225,7 @@ export class McpPlugin extends Plugin {
             );
             if (inputError !== undefined)
               return reply(400, { error: inputError });
-            reply(200, result ?? null);
+            res.type("json").send(result);
           })
           .catch((error: unknown) => {
             const status = httpStatusOf(error) ?? 500;
@@ -214,7 +237,8 @@ export class McpPlugin extends Plugin {
                 logger,
               }),
             });
-          });
+          })
+          .catch(next);
       });
     }
   }
