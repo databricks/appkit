@@ -42,13 +42,14 @@ Re-registering an existing service prints `✔ Updated` instead. There is no Cla
 
 Claude Code signs in with the Databricks CLI profile the command ran with, and only when `databricks auth profiles` lists it for this workspace. The profile must sign in with OAuth from `databricks auth login` or with a personal access token, the two sign-ins `ug` can get a token for. If no such profile is found, step 3 says how to create one; run the command again with `--profile <its name>`.
 
-If `ug` is not on your PATH, step 3 also prints how to install it: `uv tool install git+https://github.com/databricks/unity-gateway@73e0d197d0f454dae0b65e02f9b2d12665acae9b` (the v0.2.8 release). The `ug configure` command selects the registered workspace (`?o=<workspace id>`) unless the host's public `/.well-known/databricks-config` shows that it serves only that workspace. When it keeps the selection on a host that may serve a single workspace, step 3 says how to remove it.
+If `ug` is not on your PATH, step 3 also prints how to install it, even when its commands are held back: `uv tool install git+https://github.com/databricks/unity-gateway@73e0d197d0f454dae0b65e02f9b2d12665acae9b` (the v0.2.8 release). The `ug configure` command selects the registered workspace (`?o=<workspace id>`) unless the host's public `/.well-known/databricks-config` shows that it serves only that workspace. When it keeps the selection on a host that may serve a single workspace, step 3 says how to remove it.
 
 Step 3 is replaced by `Not printed: <reason>` when its commands could expose credentials, reach another workspace, sign in as someone else or fail. That happens when:
 
 - the host isn't served over https;
 - the workspace id can't be read on a host that may serve several workspaces;
 - the run signed in with credentials from environment variables such as `DATABRICKS_TOKEN`, which Claude Code doesn't get;
+- the `databricks` CLI is only in a project's `node_modules/.bin` or a relative PATH entry, while `ug mcp-proxy`, which Claude Code runs, runs `databricks` from Claude Code's own PATH;
 - no profile for this workspace was found, or the profile signs in some other way, such as OAuth M2M with a client secret;
 - `ug`'s active workspace is set up with a personal access token (`ug configure --use-pat`) for an OAuth profile, because `ug mcp-proxy` would then sign in with that token. The reason gives the `ug configure` command that switches it;
 - the profile uses a personal access token (`ug mcp add` signs in with OAuth) or is in a custom `DATABRICKS_CONFIG_FILE`;

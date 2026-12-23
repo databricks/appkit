@@ -824,6 +824,37 @@ describe("appkit mcp", () => {
     fs.rmSync(other, { recursive: true, force: true });
   });
 
+  it("prints no Claude Code setup when the databricks CLI is only in a project's bin folder or a relative entry", async () => {
+    // Registration can run such a CLI (npx puts node_modules/.bin first on PATH), but `ug mcp-proxy`
+    // runs `databricks` from Claude Code's PATH, outside this project.
+    for (const folder of ["node_modules", "Node_Modules"]) {
+      const projectBin = path.join(binDir, "project", folder, ".bin");
+      fs.mkdirSync(projectBin, { recursive: true });
+      fs.renameSync(
+        path.join(binDir, "databricks"),
+        path.join(projectBin, "databricks"),
+      );
+      for (const entry of [
+        projectBin,
+        path.relative(process.cwd(), projectBin),
+      ]) {
+        vi.stubEnv("PATH", `${entry}${path.delimiter}${binDir}`);
+        log.mockClear();
+        await run("register", FQN, "--app", "my-app");
+        const out = log.mock.calls.flat().join("\n");
+        expect(out).not.toContain("ug mcp add");
+        expect(out).toContain(
+          "     Not printed: the `databricks` CLI was found only in a project's node_modules/.bin or a relative PATH entry, which Claude Code doesn't run.",
+        );
+        expect(process.exitCode).toBeUndefined();
+      }
+      fs.renameSync(
+        path.join(projectBin, "databricks"),
+        path.join(binDir, "databricks"),
+      );
+    }
+  });
+
   it.each([
     ["oauth-m2m", "oauth-m2m"],
     ["azure-cli", "azure-cli"],
@@ -1146,6 +1177,20 @@ describe("appkit mcp", () => {
     expect(log).toHaveBeenCalledWith(
       "     https://ws.example.com/ai-gateway/mcp-services/main.default.my%2Capp\n",
     );
+  });
+
+  it("prints the install hint when ug is missing even if step 3 is held back", async () => {
+    fs.rmSync(path.join(binDir, "ug"));
+    const base = respond;
+    respond = (args) =>
+      args[1] === "describe"
+        ? ok(
+            '{"details":{"host":"https://ws.example.com","configuration":{"workspace_id":{"value":"123"}}}}',
+          )
+        : base(args);
+    await run("register", FQN, "--app", "my-app");
+    expectNoProfile();
+    expect(log).toHaveBeenCalledWith(UG_HINT);
   });
 
   it.each(["node_modules", "Node_Modules"])(

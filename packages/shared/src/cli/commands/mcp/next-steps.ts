@@ -287,26 +287,34 @@ export function printNextSteps({
       ? `the workspace id could not be read and ${host} may serve several workspaces, so the setup could reach another one. Set DATABRICKS_WORKSPACE_ID, or workspace_id in your profile, and run the command again.`
       : envCredentials?.length
         ? `this run signed in with credentials from ${envCredentials.join(", ")}, which Claude Code doesn't get, so it would sign in as someone else. Unset ${envCredentials.length > 1 ? "them" : "it"} and run this command again with --profile <a profile for this workspace>.`
-        : !profile
-          ? `no Databricks CLI profile for this workspace was found, and ug signs in with one. Create it with \`${login ?? "databricks auth login"}\`${inConfigFile}, then run this command again with --profile <its name>.`
-          : !authType || !UG_AUTH_TYPES.has(authType)
-            ? `profile ${profile} signs in with ${authType ?? "an unknown auth type"}, and ug can get a token only for a profile from \`databricks auth login\` or one with a personal access token. Create one with \`${login ?? "databricks auth login"}\`${inConfigFile}, then run this command again with --profile <its name>.`
-            : !usePat && ugActiveWorkspaceUsesPat()
-              ? `ug's saved state (~/.ucode/state.json) sets its active workspace to sign in with a personal access token, or can't be read here, and \`ug mcp-proxy\`, which Claude Code runs, would sign in that way instead of with profile ${profile}. Switch ug with \`${configure || "ug configure --workspace <workspace URL> --profile <profile>"}\` (without --use-pat), then run this command again.`
-              : fqn.includes(",")
-                ? `\`ug mcp add --names\` reads the comma in ${fqn} as a list of names.`
-                : usePat
-                  ? `\`ug mcp add\` signs in with OAuth, and profile ${profile} uses a personal access token.`
-                  : configFile
-                    ? `\`ug mcp add\` reads the config file of the shell it runs in, and profile ${profile} is in ${configFile}.`
-                    : hostType !== "single" &&
-                        profileWorkspaceId !== workspaceId
-                      ? `profile ${profile} names no workspace id, so ug couldn't select workspace ${workspaceId} with it. Add workspace_id = ${workspaceId} to the profile and run this command again.`
-                      : !add || !configure
-                        ? "the profile or service name holds characters no quoting keeps literal in every shell. Run `ug mcp add --agents claude --profile <profile> --names <service name>` with both quoted for your shell."
-                        : undefined;
+        : // Claude Code runs `ug mcp-proxy`, which runs `databricks` from its own PATH, outside this project.
+          !findOnPath("databricks")
+          ? "the `databricks` CLI was found only in a project's node_modules/.bin or a relative PATH entry, which Claude Code doesn't run. Install it (https://docs.databricks.com/dev-tools/cli/install) and run this command again."
+          : !profile
+            ? `no Databricks CLI profile for this workspace was found, and ug signs in with one. Create it with \`${login ?? "databricks auth login"}\`${inConfigFile}, then run this command again with --profile <its name>.`
+            : !authType || !UG_AUTH_TYPES.has(authType)
+              ? `profile ${profile} signs in with ${authType ?? "an unknown auth type"}, and ug can get a token only for a profile from \`databricks auth login\` or one with a personal access token. Create one with \`${login ?? "databricks auth login"}\`${inConfigFile}, then run this command again with --profile <its name>.`
+              : !usePat && ugActiveWorkspaceUsesPat()
+                ? `ug's saved state (~/.ucode/state.json) sets its active workspace to sign in with a personal access token, or can't be read here, and \`ug mcp-proxy\`, which Claude Code runs, would sign in that way instead of with profile ${profile}. Switch ug with \`${configure || "ug configure --workspace <workspace URL> --profile <profile>"}\` (without --use-pat), then run this command again.`
+                : fqn.includes(",")
+                  ? `\`ug mcp add --names\` reads the comma in ${fqn} as a list of names.`
+                  : usePat
+                    ? `\`ug mcp add\` signs in with OAuth, and profile ${profile} uses a personal access token.`
+                    : configFile
+                      ? `\`ug mcp add\` reads the config file of the shell it runs in, and profile ${profile} is in ${configFile}.`
+                      : hostType !== "single" &&
+                          profileWorkspaceId !== workspaceId
+                        ? `profile ${profile} names no workspace id, so ug couldn't select workspace ${workspaceId} with it. Add workspace_id = ${workspaceId} to the profile and run this command again.`
+                        : !add || !configure
+                          ? "the profile or service name holds characters no quoting keeps literal in every shell. Run `ug mcp add --agents claude --profile <profile> --names <service name>` with both quoted for your shell."
+                          : undefined;
+  // Needed for step 3 whatever holds it back now.
+  const ugHint = findOnPath("ug")
+    ? undefined
+    : `     ${c.dim(`ug not on PATH? Install it with: uv tool install ${UG_INSTALL}`)}`;
   if (withheld || !add || !configure) {
     console.log(`     Not printed: ${withheld}`);
+    if (ugHint) console.log(ugHint);
     return;
   }
   console.log(`     ${c.dim("$")} ${add}`);
@@ -319,9 +327,5 @@ export function printNextSteps({
       `     ${c.dim(`Could not confirm that ${host} serves only workspace ${selector}; if it does, drop ?o=${selector} from that command.`)}`,
     );
   }
-  if (!findOnPath("ug")) {
-    console.log(
-      `     ${c.dim(`ug not on PATH? Install it with: uv tool install ${UG_INSTALL}`)}`,
-    );
-  }
+  if (ugHint) console.log(ugHint);
 }
