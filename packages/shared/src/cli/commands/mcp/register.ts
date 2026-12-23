@@ -14,7 +14,7 @@ import {
   servicePath,
   workspaceAuth,
 } from "./databricks-cli";
-import { printNextSteps, workspaceHostType } from "./next-steps";
+import { colors, printNextSteps, workspaceHostType } from "./next-steps";
 
 interface RegisterOptions {
   app?: string;
@@ -151,8 +151,9 @@ export const mcpRegisterCommand = new Command("register")
         }
         throw err;
       }
+      const c = colors();
       console.log(
-        `${exists ? "Updated" : "Created"} MCP Service ${fqn} -> app ${app}.`,
+        `${c.green("✔")} ${exists ? "Updated" : "Registered"} ${c.bold(fqn)} ${c.dim(`(app ${app})`)}`,
       );
 
       const appPermsPath = `/api/2.0/permissions/apps/${app}`;

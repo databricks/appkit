@@ -2,18 +2,16 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import pc from "picocolors";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Fake `databricks` CLI: each call is recorded; `respond` decides the outcome.
 const calls: string[][] = [];
 // The arguments exactly as passed to execFile, before the body file's content is recorded into `calls`.
 const rawCalls: string[][] = [];
-// The binary each call ran.
-const ran: string[] = [];
 let respond: (args: string[]) => { out?: string; err?: string; code?: string };
 vi.mock("node:child_process", () => ({
-  execFile: (bin: string, args: string[], cb: any) => {
-    ran.push(bin);
+  execFile: (_bin: string, args: string[], cb: any) => {
     rawCalls.push([...args]);
     // The body arrives as `--json @<file>`; the file is removed after the call, so read it now.
     const i = args.indexOf("--json") + 1;
@@ -85,19 +83,18 @@ describe("appkit mcp", () => {
   let binDir: string;
   // The unauthenticated /.well-known/databricks-config read that tells a unified host apart.
   let hostConfig: ReturnType<typeof vi.fn>;
-  const desktopEntry = (fqn = FQN) => {
-    const json = log.mock.calls.find(([msg]: string[]) =>
-      msg.trim().startsWith("{"),
-    )?.[0];
-    return JSON.parse(json).mcpServers[fqn];
-  };
-  // Without a profile checked for this workspace, both clients would sign in as whatever ug has saved.
+  // The profile step 3's `ug mcp add` signs in with, when that command is printed.
+  const addedProfile = () =>
+    log.mock.calls
+      .flat()
+      .find((msg: string) => msg.startsWith("     $ ug mcp add "))
+      ?.match(/--profile (\S+) --names/)?.[1];
+  // Without a profile checked for this workspace, Claude Code would sign in as whatever ug has saved.
   const expectNoProfile = () => {
     const out = log.mock.calls.flat().join("\n");
-    expect(out).not.toContain("mcpServers");
     expect(out).not.toContain("ug mcp add");
     expect(out).toContain(
-      "  3-4. The Claude Code and Claude Desktop setup is not printed: no Databricks CLI profile for this workspace was found",
+      "     Not printed: no Databricks CLI profile for this workspace was found",
     );
   };
   beforeEach(() => {
@@ -118,7 +115,6 @@ describe("appkit mcp", () => {
     vi.stubGlobal("fetch", hostConfig);
     calls.length = 0;
     rawCalls.length = 0;
-    ran.length = 0;
     process.exitCode = undefined;
     log = vi.spyOn(console, "log").mockImplementation(() => {});
     errLog = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -154,7 +150,7 @@ describe("appkit mcp", () => {
     process.exitCode = undefined;
   });
 
-  it("creates the service with source_app and no include_tool_selectors, then prints all four next steps", async () => {
+  it("creates the service with source_app and no include_tool_selectors, then prints the next steps", async () => {
     await run("register", FQN, "--app", "my-app");
     const [post] = api("post");
     expect(post[2]).toBe(
@@ -163,20 +159,19 @@ describe("appkit mcp", () => {
     expect(body(post)).toEqual({
       config: { source_app: { name: "my-app", mcp_path: "/mcp" } },
     });
-    expect(log).toHaveBeenCalledWith("\nNext steps:\n");
-    expect(log).toHaveBeenCalledWith(
-      "  1. Each user signs in once, by opening:",
-    );
+    expect(log).toHaveBeenCalledWith(`✔ Registered ${FQN} (app my-app)`);
+    expect(log).toHaveBeenCalledWith("\nNext steps\n");
+    expect(log).toHaveBeenCalledWith("  1  Sign in (each user, once)");
     expect(log).toHaveBeenCalledWith(
       `     https://ws.example.com/mcp-service-login?name=${FQN}&o=123\n`,
     );
     expect(log).toHaveBeenCalledWith(
-      "  2. Unity Gateway URL, for Genie One and connectors:",
+      "  2  Use it from Genie One or a connector",
     );
     expect(log).toHaveBeenCalledWith(
       `     https://ws.example.com/ai-gateway/mcp-services/${FQN}\n`,
     );
-    expect(log).toHaveBeenCalledWith("  3. Claude Code:");
+    expect(log).toHaveBeenCalledWith("  3  Add it to Claude Code");
     // A single-workspace host: the bare host, the workspace key ug already has for it. The profile
     // that registered the service is the one ug saves for it, not one ug had saved before.
     expect(hostConfig).toHaveBeenCalledWith(
@@ -184,32 +179,25 @@ describe("appkit mcp", () => {
       expect.objectContaining({ redirect: "error" }),
     );
     expect(log).toHaveBeenCalledWith(
-      `     ${path.join(binDir, "ug")} mcp add --agents claude --profile DEFAULT --names ${FQN}`,
+      `     $ ug mcp add --agents claude --profile DEFAULT --names ${FQN}`,
     );
     expect(log).toHaveBeenCalledWith(
-      `     ${path.join(binDir, "ug")} configure --workspace https://ws.example.com --profile DEFAULT\n`,
+      `     ug set up for another workspace? Run first: ug configure --workspace https://ws.example.com --profile DEFAULT`,
     );
-    expect(log).toHaveBeenCalledWith(
-      '  4. Claude Desktop: add to "mcpServers" in claude_desktop_config.json:',
-    );
-    expect(desktopEntry()).toEqual({
-      command: path.join(binDir, "ug"),
-      args: [
-        "mcp-proxy",
-        "--url",
-        `https://ws.example.com/ai-gateway/mcp-services/${FQN}`,
-        "--host",
-        "https://ws.example.com",
-        "--profile",
-        "DEFAULT",
-      ],
-      env: {
-        PATH: [
-          ...new Set([binDir, "/usr/bin", "/bin", "/usr/sbin", "/sbin"]),
-        ].join(path.delimiter),
-      },
-    });
-    expect(desktopEntry().env.PATH.split(path.delimiter)[0]).toBe(binDir);
+    // The whole output, as plain text: stdout here is not a terminal.
+    expect(log.mock.calls.map(([msg]: string[]) => msg)).toEqual([
+      `✔ Registered ${FQN} (app my-app)`,
+      "\nNext steps\n",
+      "  1  Sign in (each user, once)",
+      `     https://ws.example.com/mcp-service-login?name=${FQN}&o=123\n`,
+      "  2  Use it from Genie One or a connector",
+      `     https://ws.example.com/ai-gateway/mcp-services/${FQN}\n`,
+      "  3  Add it to Claude Code",
+      `     $ ug mcp add --agents claude --profile DEFAULT --names ${FQN}`,
+      "     ug set up for another workspace? Run first: ug configure --workspace https://ws.example.com --profile DEFAULT",
+    ]);
+    // ug sets up Claude Desktop itself, through its plugins.
+    expect(log.mock.calls.flat().join("\n")).not.toContain("Claude Desktop");
     expect(log.mock.calls.flat().join("\n")).not.toContain("uv tool install");
     expect(log.mock.calls.flat().join("\n")).not.toContain(
       "no Databricks CLI profile",
@@ -218,22 +206,53 @@ describe("appkit mcp", () => {
     expect(process.exitCode).toBeUndefined();
   });
 
-  it("prints an install hint and a placeholder command when ug is not on PATH", async () => {
+  it("colors the output on a terminal, and not with NO_COLOR", async () => {
+    const isTTY = Object.getOwnPropertyDescriptor(process.stdout, "isTTY");
+    Object.defineProperty(process.stdout, "isTTY", {
+      value: true,
+      configurable: true,
+    });
+    try {
+      vi.stubEnv("NO_COLOR", "");
+      await run("register", FQN, "--app", "my-app");
+      const c = pc.createColors(true);
+      expect(log).toHaveBeenCalledWith(
+        `${c.green("✔")} Registered ${c.bold(FQN)} ${c.dim("(app my-app)")}`,
+      );
+      expect(log).toHaveBeenCalledWith(`\n${c.bold("Next steps")}\n`);
+      expect(log).toHaveBeenCalledWith(
+        `  ${c.cyan("1")}  ${c.bold("Sign in")} ${c.dim("(each user, once)")}`,
+      );
+      expect(log).toHaveBeenCalledWith(
+        `     ${c.dim("$")} ug mcp add --agents claude --profile DEFAULT --names ${FQN}`,
+      );
+      expect(log).toHaveBeenCalledWith(
+        `     ${c.dim("ug set up for another workspace? Run first: ug configure --workspace https://ws.example.com --profile DEFAULT")}`,
+      );
+
+      vi.stubEnv("NO_COLOR", "1");
+      log.mockClear();
+      await run("register", FQN, "--app", "my-app");
+      expect(log.mock.calls.flat().join("\n")).not.toContain("\u001b[");
+      expect(log).toHaveBeenCalledWith(`✔ Registered ${FQN} (app my-app)`);
+    } finally {
+      if (isTTY) Object.defineProperty(process.stdout, "isTTY", isTTY);
+      else delete (process.stdout as { isTTY?: boolean }).isTTY;
+    }
+  });
+
+  const UG_HINT =
+    "     ug not on PATH? Install it with: uv tool install git+https://github.com/databricks/unity-gateway@73e0d197d0f454dae0b65e02f9b2d12665acae9b";
+  it("prints an install hint when ug is not on PATH", async () => {
     fs.rmSync(path.join(binDir, "ug"));
     await run("register", FQN, "--app", "my-app");
-    expect(desktopEntry().command).toBe("ug");
-    expect(log).toHaveBeenCalledWith(
-      "     uv tool install git+https://github.com/databricks/unity-gateway@73e0d197d0f454dae0b65e02f9b2d12665acae9b",
-    );
-    expect(log).toHaveBeenCalledWith(
-      '  then set "command" below to the path `which ug` (`where ug` on Windows) prints in a terminal outside any project.\n',
-    );
+    expect(addedProfile()).toBe("DEFAULT");
+    expect(log).toHaveBeenCalledWith(UG_HINT);
     expect(
       log.mock.calls.filter(([msg]: string[]) =>
         msg.includes("uv tool install"),
       ),
     ).toHaveLength(1);
-    expect(desktopEntry().env.PATH.split(path.delimiter)[0]).toBe(binDir);
   });
 
   it("prints no client setup without a profile for this workspace, and how to create one", async () => {
@@ -247,7 +266,7 @@ describe("appkit mcp", () => {
     await run("register", FQN, "--app", "my-app");
     expectNoProfile();
     expect(log).toHaveBeenCalledWith(
-      "  3-4. The Claude Code and Claude Desktop setup is not printed: no Databricks CLI profile for this workspace was found, and both clients sign in with one. Create it with `databricks auth login --host https://ws.example.com`, then run this command again with --profile <its name>.",
+      "     Not printed: no Databricks CLI profile for this workspace was found, and ug signs in with one. Create it with `databricks auth login --host https://ws.example.com`, then run this command again with --profile <its name>.",
     );
 
     // On a host that may serve several workspaces, the profile to create names this one.
@@ -315,7 +334,7 @@ describe("appkit mcp", () => {
     respond = (args) => (args[1] === "describe" ? ok(envProfile) : base(args));
     log.mockClear();
     await run("register", FQN, "--app", "my-app");
-    expect(desktopEntry().args.slice(-2)).toEqual(["--profile", "dev"]);
+    expect(addedProfile()).toBe("dev");
     expect(log.mock.calls.flat().join("\n")).not.toContain(
       "no Databricks CLI profile",
     );
@@ -333,7 +352,7 @@ describe("appkit mcp", () => {
     await run("register", FQN, "--app", "my-app");
     expectNoProfile();
 
-    // A listed profile of the same name that points elsewhere would give Desktop another
+    // A listed profile of the same name that points elsewhere would give Claude Code another
     // workspace's credentials: environment variables overrode its host, or it names another id.
     for (const other of [
       { name: "dev", host: "https://other.example.com", workspace_id: "123" },
@@ -369,7 +388,7 @@ describe("appkit mcp", () => {
           : base(args);
     log.mockClear();
     await run("register", FQN, "--app", "my-app");
-    expect(desktopEntry().args.slice(-2)).toEqual(["--profile", "dev"]);
+    expect(addedProfile()).toBe("dev");
 
     // The workspace id can come from the metastore assignment instead of `auth describe`; the
     // profile is checked against that final id, and dropped when no id can prove it.
@@ -396,7 +415,7 @@ describe("appkit mcp", () => {
               : base(args);
       log.mockClear();
       await run("register", FQN, "--app", "my-app");
-      if (kept) expect(desktopEntry().args).toContain("--profile");
+      if (kept) expect(addedProfile()).toBe("dev");
       else expectNoProfile();
     }
 
@@ -404,7 +423,7 @@ describe("appkit mcp", () => {
     respond = base;
     log.mockClear();
     await run("register", FQN, "--app", "my-app", "--profile", "dev");
-    expect(desktopEntry().args.slice(-2)).toEqual(["--profile", "dev"]);
+    expect(addedProfile()).toBe("dev");
     expect(log.mock.calls.flat().join("\n")).not.toContain(
       "no Databricks CLI profile",
     );
@@ -499,21 +518,11 @@ describe("appkit mcp", () => {
         ? '"https://ws.example.com?o=123"'
         : "https://ws.example.com";
       expect(log).toHaveBeenCalledWith(
-        `     ${path.join(binDir, "ug")} mcp add --agents claude --profile DEFAULT --names ${FQN}`,
+        `     $ ug mcp add --agents claude --profile DEFAULT --names ${FQN}`,
       );
       expect(log).toHaveBeenCalledWith(
-        `     ${path.join(binDir, "ug")} configure --workspace ${ws} --profile DEFAULT\n`,
+        `     ug set up for another workspace? Run first: ug configure --workspace ${ws} --profile DEFAULT`,
       );
-      expect(desktopEntry().args).toEqual([
-        "mcp-proxy",
-        "--url",
-        `https://ws.example.com/ai-gateway/mcp-services/${FQN}`,
-        "--host",
-        "https://ws.example.com",
-        ...(keep ? ["--workspace-id", "123"] : []),
-        "--profile",
-        "DEFAULT",
-      ]);
       expect(
         log.mock.calls.flat().join("\n").includes("Could not confirm"),
       ).toBe(outcome === "keep");
@@ -588,9 +597,11 @@ describe("appkit mcp", () => {
       );
       expect(log.mock.calls.flat().join("\n")).not.toContain("&o=");
       expect(log).toHaveBeenCalledWith(
-        `     ${path.join(binDir, "ug")} mcp add --agents claude --profile DEFAULT --names ${FQN}`,
+        `     $ ug mcp add --agents claude --profile DEFAULT --names ${FQN}`,
       );
-      expect(desktopEntry().args).not.toContain("--workspace-id");
+      expect(log).toHaveBeenCalledWith(
+        "     ug set up for another workspace? Run first: ug configure --workspace https://ws.example.com --profile DEFAULT",
+      );
       // A single-workspace host (the default fake) needs no selector, so nothing is said.
       expect(log.mock.calls.flat().join("\n")).not.toContain(
         "Could not read the workspace id",
@@ -598,7 +609,7 @@ describe("appkit mcp", () => {
       expect(errLog).not.toHaveBeenCalled();
       expect(process.exitCode).toBeUndefined();
 
-      // Any other host might serve several workspaces, and none can be selected, so the client
+      // Any other host might serve several workspaces, and none can be selected, so the Claude Code
       // setup would reach whatever workspace ug has saved: it's withheld, with the reason.
       hostConfig.mockImplementation(async () =>
         Response.json({ host_type: "unified" }),
@@ -609,16 +620,15 @@ describe("appkit mcp", () => {
       expect(out).toContain(
         `https://ws.example.com/ai-gateway/mcp-services/${FQN}`,
       );
-      expect(out).not.toContain("mcpServers");
       expect(out).not.toContain("ug mcp add");
       expect(out).toContain(
-        "  3-4. The Claude Code and Claude Desktop setup is not printed: the workspace id could not be read",
+        "     Not printed: the workspace id could not be read",
       );
       expect(process.exitCode).toBeUndefined();
     },
   );
 
-  it("prints no client setup for a host without TLS, except this machine", async () => {
+  it("prints no Claude Code setup for a host without TLS, except this machine", async () => {
     const base = respond;
     const at = (host: string) => (args: string[]) =>
       args[1] === "profiles"
@@ -641,16 +651,18 @@ describe("appkit mcp", () => {
     // Unauthenticated over plain HTTP, so its host config isn't trusted either.
     expect(hostConfig).not.toHaveBeenCalled();
     const out = log.mock.calls.flat().join("\n");
-    expect(out).not.toContain("mcpServers");
     expect(out).not.toContain("ug mcp add");
     expect(out).toContain(
-      "  3-4. The Claude Code and Claude Desktop setup is not printed: http://ws.example.com isn't served over https",
+      "     Not printed: http://ws.example.com isn't served over https",
     );
 
     respond = at("http://localhost:8080");
     log.mockClear();
     await run("register", FQN, "--app", "my-app");
-    expect(desktopEntry().args).toContain("http://localhost:8080");
+    expect(addedProfile()).toBe("DEFAULT");
+    expect(log.mock.calls.flat().join("\n")).toContain(
+      'Run first: ug configure --workspace "http://localhost:8080?o=123"',
+    );
   });
 
   it("reads the host config of an https host whatever the scheme's case", async () => {
@@ -663,10 +675,12 @@ describe("appkit mcp", () => {
         : base(args);
     await run("register", FQN, "--app", "my-app");
     expect(hostConfig).toHaveBeenCalled();
-    expect(desktopEntry().args).not.toContain("--workspace-id");
+    expect(log).toHaveBeenCalledWith(
+      "     ug set up for another workspace? Run first: ug configure --workspace HTTPS://ws.example.com --profile DEFAULT",
+    );
   });
 
-  it("adds --use-pat for a profile that authenticates with a personal access token", async () => {
+  it("leaves out Claude Code for a profile that authenticates with a personal access token", async () => {
     const base = respond;
     for (const [profiles, describeType] of [
       [
@@ -699,41 +713,33 @@ describe("appkit mcp", () => {
             : base(args);
       log.mockClear();
       await run("register", FQN, "--app", "my-app");
-      expect(desktopEntry().args.slice(-3)).toEqual([
-        "--profile",
-        "DEFAULT",
-        "--use-pat",
-      ]);
       // `ug mcp add --profile` resets the profile to OAuth, so Claude Code isn't set up with it.
       expect(log).toHaveBeenCalledWith(
-        "     Not printed: `ug mcp add` signs in with OAuth, and profile DEFAULT uses a personal access token.\n",
+        "     Not printed: `ug mcp add` signs in with OAuth, and profile DEFAULT uses a personal access token.",
       );
     }
-    // An OAuth profile gets no --use-pat (the default fake).
+    // An OAuth profile is set up (the default fake).
     respond = base;
     log.mockClear();
     await run("register", FQN, "--app", "my-app");
-    expect(desktopEntry().args).not.toContain("--use-pat");
+    expect(addedProfile()).toBe("DEFAULT");
   });
 
-  it("names the config file the profile was checked in, absolute, for Claude Desktop", async () => {
+  it("leaves out Claude Code for a profile in a custom config file, which it names absolute", async () => {
     vi.stubEnv("DATABRICKS_CONFIG_FILE", "~/alt.databrickscfg");
     await run("register", FQN, "--app", "my-app");
-    expect(desktopEntry().env.DATABRICKS_CONFIG_FILE).toBe(
-      path.join(os.homedir(), "alt.databrickscfg"),
-    );
     // The shell that runs `ug mcp add` may read another config file, so it isn't printed.
     expect(log.mock.calls.flat().join("\n")).not.toContain(
       "ug mcp add --agents",
     );
     expect(log).toHaveBeenCalledWith(
-      `     Not printed: \`ug mcp add\` reads the config file of the shell it runs in, and profile DEFAULT is in ${path.join(os.homedir(), "alt.databrickscfg")}.\n`,
+      `     Not printed: \`ug mcp add\` reads the config file of the shell it runs in, and profile DEFAULT is in ${path.join(os.homedir(), "alt.databrickscfg")}.`,
     );
     vi.stubEnv("DATABRICKS_CONFIG_FILE", "alt.databrickscfg");
     log.mockClear();
     await run("register", FQN, "--app", "my-app");
-    expect(desktopEntry().env.DATABRICKS_CONFIG_FILE).toBe(
-      path.resolve("alt.databrickscfg"),
+    expect(log.mock.calls.flat().join("\n")).toContain(
+      `profile DEFAULT is in ${path.resolve("alt.databrickscfg")}.`,
     );
   });
 
@@ -749,10 +755,8 @@ describe("appkit mcp", () => {
     await run("register", FQN, "--app", "my-app");
     // ug keys the workspace by the profile's own id, so without one it couldn't select this workspace.
     expect(log).toHaveBeenCalledWith(
-      "     Not printed: profile DEFAULT names no workspace id, so ug couldn't select workspace 123 with it. Add workspace_id = 123 to the profile and run this command again.\n",
+      "     Not printed: profile DEFAULT names no workspace id, so ug couldn't select workspace 123 with it. Add workspace_id = 123 to the profile and run this command again.",
     );
-    // Claude Desktop pins the workspace itself, so it is still printed.
-    expect(desktopEntry().args).toContain("--workspace-id");
   });
 
   it("accepts only a workspace id made of id characters, so no control sequence reaches the terminal", async () => {
@@ -787,11 +791,11 @@ describe("appkit mcp", () => {
     // inside double quotes, `&` (a command separator in cmd.exe and POSIX shells) is literal everywhere.
     await run("register", "a.b.c&calc", "--app", "my-app");
     expect(log).toHaveBeenCalledWith(
-      `     ${path.join(binDir, "ug")} mcp add --agents claude --profile DEFAULT --names "a.b.c&calc"`,
+      `     $ ug mcp add --agents claude --profile DEFAULT --names "a.b.c&calc"`,
     );
 
     // `%` (cmd.exe), `$` (PowerShell and POSIX shells) and `!` stay active even in double quotes, so
-    // no quoting is safe everywhere: the command isn't printed, while the JSON entry needs no shell.
+    // no quoting is safe everywhere: the command isn't printed.
     for (const name of ["a.b.c%PATH%", "a.b.c$(calc)", "a.b.c!x"]) {
       log.mockClear();
       await run("register", name, "--app", "my-app");
@@ -802,12 +806,11 @@ describe("appkit mcp", () => {
       expect(out).toContain(
         "Not printed: the profile or service name holds characters",
       );
-      expect(desktopEntry(name).command).toBe(path.join(binDir, "ug"));
     }
   });
 
-  it("skips relative PATH entries when finding ug and databricks", async () => {
-    // ug only in a relative entry: the entry falls back to a bare "ug".
+  it("skips relative PATH entries when finding ug", async () => {
+    // ug only in a relative entry: the install hint is printed.
     const other = fs.mkdtempSync(
       path.join(process.env.TMPDIR ?? os.tmpdir(), "mcp-rel-"),
     );
@@ -817,33 +820,8 @@ describe("appkit mcp", () => {
       `${path.relative(process.cwd(), other)}${path.delimiter}${binDir}`,
     );
     await run("register", FQN, "--app", "my-app");
-    expect(desktopEntry().command).toBe("ug");
+    expect(log).toHaveBeenCalledWith(UG_HINT);
     fs.rmSync(other, { recursive: true, force: true });
-  });
-
-  it("prints no client setup when the databricks CLI is only in node_modules/.bin or a relative entry", async () => {
-    // Registration can run such a CLI (npx puts node_modules/.bin on PATH), but the clients run
-    // outside this project, and a project's binary shouldn't go into their config.
-    const bins = path.join(binDir, "project", "node_modules", ".bin");
-    fs.mkdirSync(bins, { recursive: true });
-    fs.renameSync(
-      path.join(binDir, "databricks"),
-      path.join(bins, "databricks"),
-    );
-    for (const entry of [bins, path.relative(process.cwd(), bins)]) {
-      vi.stubEnv("PATH", `${entry}${path.delimiter}${binDir}`);
-      log.mockClear();
-      await run("register", FQN, "--app", "my-app");
-      const out = log.mock.calls.flat().join("\n");
-      expect(out).not.toContain("mcpServers");
-      expect(out).not.toContain("ug mcp add");
-      expect(out).toContain(
-        "  3-4. The Claude Code and Claude Desktop setup is not printed: the `databricks` CLI was found only in a project's node_modules/.bin or a relative PATH entry",
-      );
-      // Registration still runs, with the CLI the PATH finds.
-      expect(new Set(ran)).toEqual(new Set(["databricks"]));
-      expect(process.exitCode).toBeUndefined();
-    }
   });
 
   it.each([
@@ -882,10 +860,9 @@ describe("appkit mcp", () => {
             : base(args);
       await run("register", FQN, "--app", "my-app");
       const out = log.mock.calls.flat().join("\n");
-      expect(out).not.toContain("mcpServers");
       expect(out).not.toContain("ug mcp add");
       expect(out).toContain(
-        `  3-4. The Claude Code and Claude Desktop setup is not printed: profile DEFAULT signs in with ${label}, and ug can get a token only for a profile from \`databricks auth login\` or one with a personal access token.`,
+        `     Not printed: profile DEFAULT signs in with ${label}, and ug can get a token only for a profile from \`databricks auth login\` or one with a personal access token.`,
       );
       expect(process.exitCode).toBeUndefined();
     },
@@ -913,10 +890,9 @@ describe("appkit mcp", () => {
       });
       await run("register", FQN, "--app", "my-app");
       const out = log.mock.calls.flat().join("\n");
-      expect(out).not.toContain("mcpServers");
       expect(out).not.toContain("ug mcp add");
       expect(out).toContain(
-        `  3-4. The Claude Code and Claude Desktop setup is not printed: ug's saved state (~/.ucode/state.json) sets its active workspace to sign in with a personal access token, or can't be read here, and \`ug mcp-proxy\`, which both clients run, would sign in that way instead of with profile DEFAULT. Switch ug with \`${path.join(binDir, "ug")} configure --workspace https://ws.example.com --profile DEFAULT\` (without --use-pat), then run this command again.`,
+        `     Not printed: ug's saved state (~/.ucode/state.json) sets its active workspace to sign in with a personal access token, or can't be read here, and \`ug mcp-proxy\`, which Claude Code runs, would sign in that way instead of with profile DEFAULT. Switch ug with \`ug configure --workspace https://ws.example.com --profile DEFAULT\` (without --use-pat), then run this command again.`,
       );
     });
 
@@ -985,7 +961,6 @@ describe("appkit mcp", () => {
         '{"state_version":3,"current_workspace":"https://o.example.com","workspaces":{"https://o.example.com":{"use_pat":true,"x":NaN}}}',
       );
       await run("register", FQN, "--app", "my-app");
-      expect(log.mock.calls.flat().join("\n")).not.toContain("mcpServers");
     });
 
     it.each([
@@ -1008,13 +983,13 @@ describe("appkit mcp", () => {
           workspaces: { "https://other.example.com": workspace(true) },
         },
       ],
-    ])("still prints the client setup with %s", async (_case, state) => {
+    ])("still prints the Claude Code setup with %s", async (_case, state) => {
       saveUgState(state);
       await run("register", FQN, "--app", "my-app");
-      expect(desktopEntry().args.slice(-2)).toEqual(["--profile", "DEFAULT"]);
+      expect(addedProfile()).toBe("DEFAULT");
     });
 
-    it("still prints the Desktop entry for a PAT profile, which passes --use-pat itself", async () => {
+    it("gives a PAT profile the PAT reason, not ug's saved PAT mode", async () => {
       saveUgState({
         state_version: 3,
         current_workspace: "https://other.example.com",
@@ -1032,11 +1007,9 @@ describe("appkit mcp", () => {
             )
           : base(args);
       await run("register", FQN, "--app", "my-app");
-      expect(desktopEntry().args.slice(-3)).toEqual([
-        "--profile",
-        "DEFAULT",
-        "--use-pat",
-      ]);
+      expect(log).toHaveBeenCalledWith(
+        "     Not printed: `ug mcp add` signs in with OAuth, and profile DEFAULT uses a personal access token.",
+      );
     });
   });
 
@@ -1092,7 +1065,7 @@ describe("appkit mcp", () => {
           : base(args);
     await run("register", FQN, "--app", "my-app");
     expect(log).toHaveBeenCalledWith(
-      `     ${path.join(binDir, "ug")} mcp add --agents claude --profile "=ls" --names ${FQN}`,
+      `     $ ug mcp add --agents claude --profile "=ls" --names ${FQN}`,
     );
   });
 
@@ -1123,10 +1096,9 @@ describe("appkit mcp", () => {
       args[1] === "describe" ? ok(withEnvToken) : base(args);
     await run("register", FQN, "--app", "my-app");
     const out = log.mock.calls.flat().join("\n");
-    expect(out).not.toContain("mcpServers");
     expect(out).not.toContain("ug mcp add");
     expect(out).toContain(
-      "  3-4. The Claude Code and Claude Desktop setup is not printed: this run signed in with credentials from DATABRICKS_TOKEN, which Claude Code and Claude Desktop don't get",
+      "     Not printed: this run signed in with credentials from DATABRICKS_TOKEN, which Claude Code doesn't get",
     );
 
     // Settings that don't change who signs in may still come from the environment.
@@ -1159,84 +1131,34 @@ describe("appkit mcp", () => {
         : base(args);
     log.mockClear();
     await run("register", FQN, "--app", "my-app");
-    expect(desktopEntry().args.slice(-2)).toEqual(["--profile", "DEFAULT"]);
+    expect(addedProfile()).toBe("DEFAULT");
   });
 
   it("leaves out the Claude Code command for a service name with a comma, which ug reads as a list", async () => {
     await run("register", "main.default.my,app", "--app", "my-app");
     expect(log).toHaveBeenCalledWith(
-      "     Not printed: `ug mcp add --names` reads the comma in main.default.my,app as a list of names.\n",
+      "     Not printed: `ug mcp add --names` reads the comma in main.default.my,app as a list of names.",
     );
     expect(log.mock.calls.flat().join("\n")).not.toContain(
       "ug mcp add --agents",
     );
-    // The Desktop entry addresses the service by URL, so it is still printed.
-    expect(desktopEntry("main.default.my,app").args[2]).toBe(
-      "https://ws.example.com/ai-gateway/mcp-services/main.default.my%2Capp",
+    // The gateway URL addresses the service by its encoded name.
+    expect(log).toHaveBeenCalledWith(
+      "     https://ws.example.com/ai-gateway/mcp-services/main.default.my%2Capp\n",
     );
   });
 
   it.each(["node_modules", "Node_Modules"])(
-    "skips %s folders, which npx puts first on PATH: registration and both clients run the same CLI",
+    "skips %s folders, which npx puts first on PATH, when finding ug",
     async (folder) => {
       const projectBin = path.join(binDir, "project", folder, ".bin");
       fs.mkdirSync(projectBin, { recursive: true });
-      for (const cmd of ["ug", "databricks"]) {
-        fs.writeFileSync(path.join(projectBin, cmd), "", { mode: 0o755 });
-      }
+      fs.renameSync(path.join(binDir, "ug"), path.join(projectBin, "ug"));
       vi.stubEnv("PATH", `${projectBin}${path.delimiter}${binDir}`);
       await run("register", FQN, "--app", "my-app");
-      // Every check ran the databricks the Desktop PATH starts with, not the project's.
-      expect(new Set(ran)).toEqual(new Set([path.join(binDir, "databricks")]));
-      expect(desktopEntry().env.PATH.split(path.delimiter)[0]).toBe(binDir);
-      expect(desktopEntry().command).toBe(path.join(binDir, "ug"));
-      expect(log).toHaveBeenCalledWith(
-        `     ${path.join(binDir, "ug")} mcp add --agents claude --profile DEFAULT --names ${FQN}`,
-      );
+      expect(log).toHaveBeenCalledWith(UG_HINT);
     },
   );
-
-  it("prints a bare ug in the commands when its path would need quotes", async () => {
-    // A quoted first word is a string in PowerShell, so the path goes only in the Desktop entry.
-    const spaced = path.join(binDir, "my tools");
-    fs.mkdirSync(spaced);
-    fs.renameSync(path.join(binDir, "ug"), path.join(spaced, "ug"));
-    vi.stubEnv("PATH", `${spaced}${path.delimiter}${binDir}`);
-    await run("register", FQN, "--app", "my-app");
-    expect(desktopEntry().command).toBe(path.join(spaced, "ug"));
-    expect(log).toHaveBeenCalledWith(
-      `     ug mcp add --agents claude --profile DEFAULT --names ${FQN}`,
-    );
-    expect(log).toHaveBeenCalledWith(
-      "     ug configure --workspace https://ws.example.com --profile DEFAULT",
-    );
-    // Not silent: the bare name must reach the ug that was found.
-    expect(log).toHaveBeenCalledWith(
-      '     Run both in a terminal outside any project, where `ug` is the one "command" names in step 4.\n',
-    );
-  });
-
-  it("says where to run the PAT switch when ug's path would need quotes", async () => {
-    const spaced = path.join(binDir, "my tools");
-    fs.mkdirSync(spaced);
-    fs.renameSync(path.join(binDir, "ug"), path.join(spaced, "ug"));
-    vi.stubEnv("PATH", `${spaced}${path.delimiter}${binDir}`);
-    fs.mkdirSync(path.join(binDir, ".ucode"));
-    fs.writeFileSync(
-      path.join(binDir, ".ucode", "state.json"),
-      JSON.stringify({
-        state_version: 3,
-        current_workspace: "https://ws.example.com",
-        workspaces: {
-          "https://ws.example.com": { workspace_id: "123", use_pat: true },
-        },
-      }),
-    );
-    await run("register", FQN, "--app", "my-app");
-    expect(log.mock.calls.flat().join("\n")).toContain(
-      "Switch ug with `ug configure --workspace https://ws.example.com --profile DEFAULT` (without --use-pat) in a terminal outside any project, then run this command again.",
-    );
-  });
 
   it("ignores non-executable files and directories when finding ug on PATH", async () => {
     fs.chmodSync(path.join(binDir, "ug"), 0o644);
@@ -1244,7 +1166,7 @@ describe("appkit mcp", () => {
     fs.mkdirSync(path.join(other, "ug"), { recursive: true });
     vi.stubEnv("PATH", `${binDir}${path.delimiter}${other}`);
     await run("register", FQN, "--app", "my-app");
-    expect(desktopEntry().command).toBe("ug");
+    expect(log).toHaveBeenCalledWith(UG_HINT);
     expect(process.exitCode).toBeUndefined();
   });
 
@@ -1266,6 +1188,7 @@ describe("appkit mcp", () => {
           : ok();
     await run("register", FQN, "--app", "my-app");
     expect(api("post")).toHaveLength(0);
+    expect(log).toHaveBeenCalledWith(`✔ Updated ${FQN} (app my-app)`);
     const [patch] = api("patch");
     // The etag from the GET guards against overwriting a concurrent change.
     expect(patch[2]).toBe(
@@ -1610,7 +1533,7 @@ describe("appkit mcp", () => {
     );
     expect(calls.length).toBeGreaterThan(3);
     for (const c of calls) expect(c.slice(-2)).toEqual(["--profile", "dev"]);
-    expect(desktopEntry().args.slice(-2)).toEqual(["--profile", "dev"]);
+    expect(addedProfile()).toBe("dev");
   });
 
   it("reads the app name from databricks.yml", async () => {
@@ -1728,17 +1651,14 @@ describe("appkit mcp", () => {
       "     https://ws.example.com/mcp-service-login?name=a.b.c%23x&o=123\n",
     );
     expect(log).toHaveBeenCalledWith(
-      `     ${path.join(binDir, "ug")} mcp add --agents claude --profile DEFAULT --names "a.b.c#x"`,
-    );
-    expect(desktopEntry("a.b.c#x").args[2]).toBe(
-      "https://ws.example.com/ai-gateway/mcp-services/a.b.c%23x",
+      `     $ ug mcp add --agents claude --profile DEFAULT --names "a.b.c#x"`,
     );
   });
 
   it("keeps apostrophes literal in the Claude Code command", async () => {
     await run("register", "a.b.c'x", "--app", "my-app");
     expect(log).toHaveBeenCalledWith(
-      `     ${path.join(binDir, "ug")} mcp add --agents claude --profile DEFAULT --names "a.b.c'x"`,
+      `     $ ug mcp add --agents claude --profile DEFAULT --names "a.b.c'x"`,
     );
   });
 
