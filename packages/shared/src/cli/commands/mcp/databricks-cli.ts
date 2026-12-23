@@ -3,6 +3,35 @@ import fs from "node:fs";
 import os from "node:os";
 import nodePath from "node:path";
 
+/** The first executable `cmd` on PATH outside node_modules folders and relative entries, as an absolute path. */
+export function findOnPath(cmd: string): string | undefined {
+  for (const dir of (process.env.PATH ?? "").split(nodePath.delimiter)) {
+    // npx puts every ancestor node_modules/.bin first: a dependency's bin is not the user's tool.
+    // A relative entry would find whatever the current folder holds. Windows and macOS paths
+    // ignore case, so Node_Modules is the same folder.
+    if (
+      !nodePath.isAbsolute(dir) ||
+      dir.split(/[\\/]/).some((part) => part.toLowerCase() === "node_modules")
+    )
+      continue;
+    const candidate = nodePath.join(
+      dir,
+      cmd + (process.platform === "win32" ? ".exe" : ""),
+    );
+    try {
+      fs.accessSync(candidate, fs.constants.X_OK);
+      if (fs.statSync(candidate).isFile()) return nodePath.resolve(candidate);
+    } catch {
+      continue;
+    }
+  }
+  return undefined;
+}
+
+// The CLI the printed client setup names, so registration checks what the clients will run. With
+// none outside node_modules, the bare name keeps registration working; that setup is then left out.
+const databricksCli = () => findOnPath("databricks") ?? "databricks";
+
 /** Thrown when a `databricks api` call exits non-zero; `message` is the CLI's own output. */
 export class DatabricksApiError extends Error {}
 
@@ -35,7 +64,7 @@ export async function databricksApi(
 
 function run(method: string, path: string, args: string[]): Promise<any> {
   return new Promise((resolve, reject) => {
-    execFile("databricks", args, (err, stdout, stderr) => {
+    execFile(databricksCli(), args, (err, stdout, stderr) => {
       if (err) {
         if ((err as NodeJS.ErrnoException).code === "ENOENT") {
           return reject(
@@ -65,7 +94,7 @@ function run(method: string, path: string, args: string[]): Promise<any> {
 function cliOutput(args: string[], profile?: string): Promise<string> {
   if (profile) args = [...args, "--profile", profile];
   return new Promise((resolve, reject) => {
-    execFile("databricks", args, (err, stdout, stderr) =>
+    execFile(databricksCli(), args, (err, stdout, stderr) =>
       err ? reject(new Error((stderr || err.message).trim())) : resolve(stdout),
     );
   });

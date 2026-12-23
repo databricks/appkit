@@ -8,9 +8,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const calls: string[][] = [];
 // The arguments exactly as passed to execFile, before the body file's content is recorded into `calls`.
 const rawCalls: string[][] = [];
+// The binary each call ran.
+const ran: string[] = [];
 let respond: (args: string[]) => { out?: string; err?: string; code?: string };
 vi.mock("node:child_process", () => ({
-  execFile: (_bin: string, args: string[], cb: any) => {
+  execFile: (bin: string, args: string[], cb: any) => {
+    ran.push(bin);
     rawCalls.push([...args]);
     // The body arrives as `--json @<file>`; the file is removed after the call, so read it now.
     const i = args.indexOf("--json") + 1;
@@ -115,6 +118,7 @@ describe("appkit mcp", () => {
     vi.stubGlobal("fetch", hostConfig);
     calls.length = 0;
     rawCalls.length = 0;
+    ran.length = 0;
     process.exitCode = undefined;
     log = vi.spyOn(console, "log").mockImplementation(() => {});
     errLog = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -180,10 +184,10 @@ describe("appkit mcp", () => {
       expect.objectContaining({ redirect: "error" }),
     );
     expect(log).toHaveBeenCalledWith(
-      `     ug mcp add --agents claude --profile DEFAULT --names ${FQN}`,
+      `     ${path.join(binDir, "ug")} mcp add --agents claude --profile DEFAULT --names ${FQN}`,
     );
     expect(log).toHaveBeenCalledWith(
-      "     ug configure --workspace https://ws.example.com --profile DEFAULT\n",
+      `     ${path.join(binDir, "ug")} configure --workspace https://ws.example.com --profile DEFAULT\n`,
     );
     expect(log).toHaveBeenCalledWith(
       '  4. Claude Desktop: add to "mcpServers" in claude_desktop_config.json:',
@@ -495,10 +499,10 @@ describe("appkit mcp", () => {
         ? '"https://ws.example.com?o=123"'
         : "https://ws.example.com";
       expect(log).toHaveBeenCalledWith(
-        `     ug mcp add --agents claude --profile DEFAULT --names ${FQN}`,
+        `     ${path.join(binDir, "ug")} mcp add --agents claude --profile DEFAULT --names ${FQN}`,
       );
       expect(log).toHaveBeenCalledWith(
-        `     ug configure --workspace ${ws} --profile DEFAULT\n`,
+        `     ${path.join(binDir, "ug")} configure --workspace ${ws} --profile DEFAULT\n`,
       );
       expect(desktopEntry().args).toEqual([
         "mcp-proxy",
@@ -584,7 +588,7 @@ describe("appkit mcp", () => {
       );
       expect(log.mock.calls.flat().join("\n")).not.toContain("&o=");
       expect(log).toHaveBeenCalledWith(
-        `     ug mcp add --agents claude --profile DEFAULT --names ${FQN}`,
+        `     ${path.join(binDir, "ug")} mcp add --agents claude --profile DEFAULT --names ${FQN}`,
       );
       expect(desktopEntry().args).not.toContain("--workspace-id");
       // A single-workspace host (the default fake) needs no selector, so nothing is said.
@@ -783,7 +787,7 @@ describe("appkit mcp", () => {
     // inside double quotes, `&` (a command separator in cmd.exe and POSIX shells) is literal everywhere.
     await run("register", "a.b.c&calc", "--app", "my-app");
     expect(log).toHaveBeenCalledWith(
-      '     ug mcp add --agents claude --profile DEFAULT --names "a.b.c&calc"',
+      `     ${path.join(binDir, "ug")} mcp add --agents claude --profile DEFAULT --names "a.b.c&calc"`,
     );
 
     // `%` (cmd.exe), `$` (PowerShell and POSIX shells) and `!` stay active even in double quotes, so
@@ -836,6 +840,8 @@ describe("appkit mcp", () => {
       expect(out).toContain(
         "  3-4. The Claude Code and Claude Desktop setup is not printed: the `databricks` CLI was found only in a project's node_modules/.bin or a relative PATH entry",
       );
+      // Registration still runs, with the CLI the PATH finds.
+      expect(new Set(ran)).toEqual(new Set(["databricks"]));
       expect(process.exitCode).toBeUndefined();
     }
   });
@@ -910,7 +916,7 @@ describe("appkit mcp", () => {
       expect(out).not.toContain("mcpServers");
       expect(out).not.toContain("ug mcp add");
       expect(out).toContain(
-        "  3-4. The Claude Code and Claude Desktop setup is not printed: ug's saved state (~/.ucode/state.json) sets its active workspace to sign in with a personal access token, or can't be read here, and `ug mcp-proxy`, which both clients run, would sign in that way instead of with profile DEFAULT. Switch ug with `ug configure --workspace https://ws.example.com --profile DEFAULT` (without --use-pat), then run this command again.",
+        `  3-4. The Claude Code and Claude Desktop setup is not printed: ug's saved state (~/.ucode/state.json) sets its active workspace to sign in with a personal access token, or can't be read here, and \`ug mcp-proxy\`, which both clients run, would sign in that way instead of with profile DEFAULT. Switch ug with \`${path.join(binDir, "ug")} configure --workspace https://ws.example.com --profile DEFAULT\` (without --use-pat), then run this command again.`,
       );
     });
 
@@ -1086,7 +1092,7 @@ describe("appkit mcp", () => {
           : base(args);
     await run("register", FQN, "--app", "my-app");
     expect(log).toHaveBeenCalledWith(
-      `     ug mcp add --agents claude --profile "=ls" --names ${FQN}`,
+      `     ${path.join(binDir, "ug")} mcp add --agents claude --profile "=ls" --names ${FQN}`,
     );
   });
 
@@ -1170,16 +1176,40 @@ describe("appkit mcp", () => {
     );
   });
 
-  it("skips node_modules folders, which npx puts first on PATH, when finding ug and databricks", async () => {
-    const bins = path.join(binDir, "project", "node_modules", ".bin");
-    fs.mkdirSync(bins, { recursive: true });
-    for (const cmd of ["ug", "databricks"]) {
-      fs.writeFileSync(path.join(bins, cmd), "", { mode: 0o755 });
-    }
-    vi.stubEnv("PATH", `${bins}${path.delimiter}${binDir}`);
+  it.each(["node_modules", "Node_Modules"])(
+    "skips %s folders, which npx puts first on PATH: registration and both clients run the same CLI",
+    async (folder) => {
+      const projectBin = path.join(binDir, "project", folder, ".bin");
+      fs.mkdirSync(projectBin, { recursive: true });
+      for (const cmd of ["ug", "databricks"]) {
+        fs.writeFileSync(path.join(projectBin, cmd), "", { mode: 0o755 });
+      }
+      vi.stubEnv("PATH", `${projectBin}${path.delimiter}${binDir}`);
+      await run("register", FQN, "--app", "my-app");
+      // Every check ran the databricks the Desktop PATH starts with, not the project's.
+      expect(new Set(ran)).toEqual(new Set([path.join(binDir, "databricks")]));
+      expect(desktopEntry().env.PATH.split(path.delimiter)[0]).toBe(binDir);
+      expect(desktopEntry().command).toBe(path.join(binDir, "ug"));
+      expect(log).toHaveBeenCalledWith(
+        `     ${path.join(binDir, "ug")} mcp add --agents claude --profile DEFAULT --names ${FQN}`,
+      );
+    },
+  );
+
+  it("prints a bare ug in the commands when its path would need quotes", async () => {
+    // A quoted first word is a string in PowerShell, so the path goes only in the Desktop entry.
+    const spaced = path.join(binDir, "my tools");
+    fs.mkdirSync(spaced);
+    fs.renameSync(path.join(binDir, "ug"), path.join(spaced, "ug"));
+    vi.stubEnv("PATH", `${spaced}${path.delimiter}${binDir}`);
     await run("register", FQN, "--app", "my-app");
-    expect(desktopEntry().command).toBe(path.join(binDir, "ug"));
-    expect(desktopEntry().env.PATH.split(path.delimiter)[0]).toBe(binDir);
+    expect(desktopEntry().command).toBe(path.join(spaced, "ug"));
+    expect(log).toHaveBeenCalledWith(
+      `     ug mcp add --agents claude --profile DEFAULT --names ${FQN}`,
+    );
+    expect(log).toHaveBeenCalledWith(
+      "     ug configure --workspace https://ws.example.com --profile DEFAULT\n",
+    );
   });
 
   it("ignores non-executable files and directories when finding ug on PATH", async () => {
@@ -1672,7 +1702,7 @@ describe("appkit mcp", () => {
       "     https://ws.example.com/mcp-service-login?name=a.b.c%23x&o=123\n",
     );
     expect(log).toHaveBeenCalledWith(
-      '     ug mcp add --agents claude --profile DEFAULT --names "a.b.c#x"',
+      `     ${path.join(binDir, "ug")} mcp add --agents claude --profile DEFAULT --names "a.b.c#x"`,
     );
     expect(desktopEntry("a.b.c#x").args[2]).toBe(
       "https://ws.example.com/ai-gateway/mcp-services/a.b.c%23x",
@@ -1682,7 +1712,7 @@ describe("appkit mcp", () => {
   it("keeps apostrophes literal in the Claude Code command", async () => {
     await run("register", "a.b.c'x", "--app", "my-app");
     expect(log).toHaveBeenCalledWith(
-      `     ug mcp add --agents claude --profile DEFAULT --names "a.b.c'x"`,
+      `     ${path.join(binDir, "ug")} mcp add --agents claude --profile DEFAULT --names "a.b.c'x"`,
     );
   });
 
