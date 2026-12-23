@@ -13,6 +13,7 @@ import {
   fromJsonSchema,
   McpServer,
   type ServerContext,
+  type StandardSchemaWithJSON,
 } from "@modelcontextprotocol/server";
 import type express from "express";
 import type { Request, RequestHandler } from "express";
@@ -25,14 +26,11 @@ import { createLogger } from "../../logging/logger";
 import { Plugin, toPlugin } from "../../plugin";
 import { defineManifest } from "../../registry";
 import { loadMcpDir } from "./discover";
-import {
-  allowOriginOnError,
-  formatIssue,
-  mcpErrorHandler,
-  originGuard,
-} from "./http";
+import { formatIssue, mcpErrorHandler, originGuard } from "./http";
 import manifest from "./manifest.json";
 import { checkScopes, resolveTools } from "./tools";
+
+type ResolvedTool = ReturnType<typeof resolveTools>[number];
 import type { McpPluginConfig } from "./types";
 import { checkViews, readView, viewUri } from "./views";
 
@@ -41,12 +39,11 @@ const MCP_MD = "server/mcp/mcp.md";
 type InternalConfig = McpPluginConfig & { serverName?: string };
 export class McpPlugin extends Plugin {
   declare protected config: InternalConfig;
-  /** Lowercase name to name of the tools `endpoint()` serves as routes. */
-  private endpoints = new Map<string, string>();
-  /** Requests that reached an `endpoint()` route's handler. */
-  private reached = new WeakSet<Request>();
-  /** Tools already reported as answered by something mounted before them. */
-  private shadowed = new Set<string>();
+  /** The tools `endpoint()` serves as routes, and their advertised input schemas. */
+  private endpoints: {
+    tool: ResolvedTool;
+    schema: StandardSchemaWithJSON<Record<string, unknown>>;
+  }[] = [];
 
   constructor(config: BasePluginConfig) {
     super(config);
@@ -173,62 +170,23 @@ export class McpPlugin extends Plugin {
       "/mcp",
       mcpErrorHandler(allowedOrigins) as unknown as RequestHandler,
     );
-    const guard = originGuard(allowedOrigins);
-    for (const { tool, schema } of descriptors) {
+    const names = new Map<string, string>();
+    for (const descriptor of descriptors) {
+      const { tool } = descriptor;
       if (!tool.route) continue;
-      const route = this.routeOf(tool.name);
       // Express matches routes case-insensitively.
-      const key = tool.name.toLowerCase();
-      const other = this.endpoints.get(key);
+      const other = names.get(tool.name.toLowerCase());
       if (other !== undefined)
         throw new Error(
-          `MCP tools "${other}" and "${tool.name}" would share the route ${route}`,
+          `MCP tools "${other}" and "${tool.name}" would share the route ${this.routeOf(tool.name)}`,
         );
-      this.endpoints.set(key, tool.name);
-      logger.info('Tool "%s" is also served at POST %s', tool.name, route);
-      this.context.addMiddleware(
-        route,
-        allowOriginOnError(allowedOrigins) as unknown as RequestHandler,
+      names.set(tool.name.toLowerCase(), tool.name);
+      logger.info(
+        'Tool "%s" is also served at POST %s',
+        tool.name,
+        this.routeOf(tool.name),
       );
-      // Mounted as /mcp is, so whatever runs before /mcp (such as an access check) runs before it too.
-      this.context.addRoute("options", route, guard);
-      this.context.addRoute("post", route, guard, (req, res) => {
-        this.reached.add(req);
-        const controller = new AbortController();
-        res.on("close", () => controller.abort());
-        const reply = (status: number, body: unknown) =>
-          res.status(status).json(body);
-        return Promise.resolve(schema["~standard"].validate(req.body ?? {}))
-          .then((checked) => {
-            // The same check and message as the MCP SDK's, which validates the advertised JSON Schema first.
-            if (checked.issues) {
-              reply(400, {
-                error: `Input validation error: Invalid arguments for tool ${tool.name}: ${checked.issues.map(formatIssue).join(", ")}`,
-              });
-              return;
-            }
-            return tool.call(
-              req,
-              checked.value,
-              controller.signal,
-              ({ result, inputError }) =>
-                inputError === undefined
-                  ? reply(200, result ?? null)
-                  : reply(400, { error: inputError }),
-            );
-          })
-          .catch((error: unknown) => {
-            const status = httpStatusOf(error) ?? 500;
-            reply(status >= 400 ? status : 500, {
-              error: toolFailureMessage(error, {
-                name: tool.name,
-                scopes: tool.scopes,
-                req,
-                logger,
-              }),
-            });
-          });
-      });
+      this.endpoints.push(descriptor);
     }
   }
 
@@ -236,38 +194,59 @@ export class McpPlugin extends Plugin {
     return `/api/${camelToKebab(this.name)}/${name}`;
   }
 
-  /**
-   * Warn, once per tool, when something mounted before an `endpoint()` route answered a request
-   * for it with a success status, so the tool never ran. The server mounts this router ahead of
-   * what plugins and the app mount at the root, so it sees every such request.
-   */
+  /** The `endpoint()` tools' routes, mounted where AppKit mounts every plugin's routes. */
   injectRoutes(router: express.Router): void {
-    if (this.endpoints.size === 0) return;
-    router.use((req, res, next) => {
-      const name =
-        req.method === "POST"
-          ? this.endpoints.get(
-              req.path.slice(1).replace(/\/+$/, "").toLowerCase(),
-            )
-          : undefined;
-      if (name !== undefined)
-        res.on("finish", () => {
-          if (
-            this.reached.has(req) ||
-            res.statusCode >= 400 ||
-            this.shadowed.has(name)
-          )
+    // The request check /mcp runs before its transport, without allowedOrigins: endpoint routes are same-origin only.
+    const guard = originGuard();
+    for (const { tool, schema } of this.endpoints)
+      router.post(`/${tool.name}`, (req, res, next) =>
+        guard(req, res, () => {
+          const reply = (status: number, body: unknown) =>
+            res.status(status).json(body);
+          // As the MCP transport requires of a POST, with its message.
+          const type = req.header("content-type")?.split(";")[0].trim();
+          if (type?.toLowerCase() !== "application/json") {
+            reply(415, {
+              error:
+                "Unsupported Media Type: Content-Type must be application/json",
+            });
             return;
-          this.shadowed.add(name);
-          logger.warn(
-            'POST %s was answered (status %d) before the endpoint() tool "%s" ran: a handler mounted before it serves this route',
-            req.originalUrl,
-            res.statusCode,
-            name,
-          );
-        });
-      next();
-    });
+          }
+          const controller = new AbortController();
+          res.on("close", () => controller.abort());
+          Promise.resolve(schema["~standard"].validate(req.body ?? {}))
+            .then((checked) => {
+              // The same check and message as the MCP SDK's, which validates the advertised JSON Schema first.
+              if (checked.issues) {
+                reply(400, {
+                  error: `Input validation error: Invalid arguments for tool ${tool.name}: ${checked.issues.map(formatIssue).join(", ")}`,
+                });
+                return;
+              }
+              return tool.call(
+                req,
+                checked.value,
+                controller.signal,
+                ({ result, inputError }) =>
+                  inputError === undefined
+                    ? reply(200, result ?? null)
+                    : reply(400, { error: inputError }),
+              );
+            })
+            .catch((error: unknown) => {
+              const status = httpStatusOf(error) ?? 500;
+              reply(status >= 400 ? status : 500, {
+                error: toolFailureMessage(error, {
+                  name: tool.name,
+                  scopes: tool.scopes,
+                  req,
+                  logger,
+                }),
+              });
+            })
+            .catch(next);
+        }),
+      );
   }
 }
 

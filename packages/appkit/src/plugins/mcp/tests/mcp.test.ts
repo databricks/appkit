@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import express from "express";
-import type { PluginManifest } from "shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -17,7 +16,6 @@ import {
 import { endpoint } from "../../../core/agent/tools/endpoint";
 import { tool } from "../../../core/agent/tools/tool";
 import { AuthenticationError } from "../../../errors";
-import { Plugin, toPlugin } from "../../../plugin";
 import { createTestPluginContext } from "../../../testing/test-plugin-context";
 import { errorHandlerMiddleware } from "../../server";
 import { McpPlugin } from "../mcp";
@@ -40,24 +38,6 @@ const headers = {
   accept: "application/json, text/event-stream",
   "mcp-protocol-version": "2025-03-26",
 };
-
-// A plugin set up before mcp() whose middleware denies requests that carry x-deny: an access check.
-class GatePlugin extends Plugin {
-  static manifest = {
-    name: "gate",
-    displayName: "gate",
-    version: "0.0.0",
-    description: "denies requests that carry x-deny",
-    resources: { required: [] },
-  } as unknown as PluginManifest;
-  async setup(): Promise<void> {
-    this.context?.addMiddleware("/", (req, res, next) => {
-      if (req.header("x-deny")) res.status(403).json({ error: "denied" });
-      else next();
-    });
-  }
-}
-const gate = toPlugin(GatePlugin);
 
 describe("MCP HTTP", () => {
   let server: Server;
@@ -578,15 +558,13 @@ describe("MCP through AppKit", () => {
       'export default { type: "function", description: "hello", runAs: "app", execute: () => "world" };\n',
   };
 
-  it("serves an endpoint() route through the server, behind the same middleware as /mcp", async () => {
+  it("serves an endpoint() route through the server, with the /mcp request checks", async () => {
     const { createTestApp } = await import("../../../testing/create-test-app");
     const { mcp } = await import("../mcp");
     const app = await createTestApp({
       plugins: [
-        gate(),
         mcp({
           name: "weather",
-          allowedOrigins: ["https://allowed.example"],
           tools: () => ({
             get_weather: endpoint({
               description: "weather",
@@ -612,31 +590,24 @@ describe("MCP through AppKit", () => {
         city: "Lisbon",
         temp: 21,
       });
-      const preflight = await fetch(
-        new URL("/api/mcp/get_weather", app.baseUrl),
-        {
-          method: "OPTIONS",
-          headers: {
-            origin: "https://allowed.example",
-            "access-control-request-method": "POST",
-          },
-        },
-      );
-      expect(preflight.status).toBe(204);
-      expect(preflight.headers.get("access-control-allow-origin")).toBe(
-        "https://allowed.example",
-      );
-      // The other plugin's access check runs first on both paths.
-      const denied = await app.post("/api/mcp/get_weather", {
-        headers: { "x-deny": "1" },
-        body: { city: "Lisbon" },
-      });
-      expect(denied.status).toBe(403);
-      const mcpDenied = await app.post("/mcp", {
-        headers: { ...headers, "x-deny": "1" },
-        body: { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} },
-      });
-      expect(mcpDenied.status).toBe(403);
+      // A request the /mcp guard rejects is rejected on the route too.
+      const foreign = { origin: "https://foreign.example" };
+      expect(
+        (
+          await app.post("/mcp", {
+            headers: { ...headers, ...foreign },
+            body: { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} },
+          })
+        ).status,
+      ).toBe(403);
+      expect(
+        (
+          await app.post("/api/mcp/get_weather", {
+            headers: foreign,
+            body: { city: "Lisbon" },
+          })
+        ).status,
+      ).toBe(403);
     } finally {
       await app.close();
     }
@@ -1103,10 +1074,6 @@ describe("endpoint(): one definition as a REST route and an MCP tool", () => {
     count.annotations = { effect: "read" };
     const app = express();
     app.use(express.json({ limit: "1kb" }));
-    // Another route below an endpoint's path, whose errors aren't the endpoint's to share.
-    app.get("/api/mcp/weather/private", (_req, _res, next) =>
-      next(Object.assign(new Error("private detail"), { statusCode: 403 })),
-    );
     const extensions: ((app: express.Application) => void)[] = [];
     fake.ctx.registerAsRouteTarget({
       addExtension: (fn) => extensions.push(fn),
@@ -1257,123 +1224,63 @@ describe("endpoint(): one definition as a REST route and an MCP tool", () => {
     });
   });
 
-  it("applies the MCP Origin policy to the route", async () => {
-    const foreign = await postRoute(
-      "/api/mcp/weather",
-      { city: "x" },
-      {
-        origin: "https://foreign.example",
-      },
-    );
-    expect(foreign.status).toBe(403);
-    const listed = await postRoute(
-      "/api/mcp/weather",
-      { city: "x" },
-      {
-        origin: "https://allowed.example",
-      },
-    );
-    expect(listed.status).toBe(200);
-    expect(listed.headers.get("access-control-allow-origin")).toBe(
-      "https://allowed.example",
-    );
-    const preflight = await fetch(`${base}/api/mcp/weather`, {
-      method: "OPTIONS",
-      headers: {
-        origin: "https://allowed.example",
-        "access-control-request-method": "POST",
-        "access-control-request-headers": "content-type",
-      },
-    });
-    expect(preflight.status).toBe(204);
-    expect(preflight.headers.get("access-control-allow-origin")).toBe(
-      "https://allowed.example",
-    );
-    expect(preflight.headers.get("access-control-allow-methods")).toBe("POST");
-    const foreignPreflight = await fetch(`${base}/api/mcp/weather`, {
-      method: "OPTIONS",
-      headers: { origin: "https://foreign.example" },
-    });
-    expect(foreignPreflight.status).toBe(403);
-    const malformed = await fetch(`${base}/api/mcp/weather`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        origin: "https://allowed.example",
-      },
-      body: "{",
-    });
-    expect(malformed.status).toBe(400);
-    expect(malformed.headers.get("access-control-allow-origin")).toBe(
-      "https://allowed.example",
-    );
-    const below = await fetch(`${base}/api/mcp/weather/private`, {
-      headers: { origin: "https://allowed.example" },
-    });
-    expect(below.status).toBe(403);
-    expect(below.headers.get("access-control-allow-origin")).toBeNull();
-  });
-
-  it("warns once when middleware mounted before the route answers it in the tool's place", async () => {
-    const warn = vi.spyOn(console, "warn");
-    const other = createTestPluginContext({}, { env: { NODE_ENV: "test" } });
-    const app = express();
-    app.use(express.json());
-    const extensions: ((app: express.Application) => void)[] = [];
-    other.ctx.registerAsRouteTarget({
-      addExtension: (fn) => extensions.push(fn),
-    });
-    // Middleware another plugin added before mcp(): it denies some requests and answers others itself.
-    other.ctx.addMiddleware("/api", (req, res, next) => {
-      if (req.header("x-deny")) res.status(403).json({ error: "denied" });
-      else if (req.header("x-answer")) res.json("earlier");
-      else next();
-    });
-    const plugin = new McpPlugin({
-      name: "mcp",
-      serverName: "test",
-      context: other.ctx,
-      tools: () => ({ weather: endpoints.weather }),
-    });
-    let listening: Server | undefined;
-    try {
-      await plugin.setup();
-      // The server's order: plugin routers, then what plugins add with addRoute and addMiddleware.
-      const router = express.Router();
-      plugin.injectRoutes(router);
-      app.use("/api/mcp", router);
-      for (const extension of extensions) extension(app);
-      listening = await new Promise<Server>((resolve) => {
-        const s = app.listen(0, "127.0.0.1", () => resolve(s));
-      });
-      const at = `http://127.0.0.1:${(listening.address() as { port: number }).port}/api/mcp/weather`;
-      const post = (extra: Record<string, string> = {}) =>
-        fetch(at, {
+  it("runs the /mcp request checks on the route: same-origin only, and a JSON body", async () => {
+    const callMcpStatus = async (extra: Record<string, string>) =>
+      (
+        await fetch(`${base}/mcp`, {
           method: "POST",
-          headers: { "content-type": "application/json", ...extra },
-          body: JSON.stringify({ city: "Lisbon" }),
-        });
-      const shadowWarnings = () =>
-        warn.mock.calls
-          .flat()
-          .filter((part) =>
-            String(part).includes("before the endpoint() tool"),
-          );
-      expect(await (await post()).json()).toEqual({ city: "Lisbon", temp: 21 });
-      expect((await post({ "x-deny": "1" })).status).toBe(403);
-      // finish fires once the client has the response.
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      expect(shadowWarnings()).toHaveLength(0);
-      expect(await (await post({ "x-answer": "1" })).json()).toBe("earlier");
-      expect(await (await post({ "x-answer": "1" })).json()).toBe("earlier");
-      // The first answer in the tool's place is reported, once.
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      expect(shadowWarnings()).toHaveLength(1);
-      expect(warn.mock.calls.flat().join(" ")).toContain("status 200");
-    } finally {
-      await new Promise((resolve) => listening?.close(resolve));
-      other.restore?.();
-    }
+          headers: { ...headers, ...extra },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "tools/list",
+            params: {},
+          }),
+        })
+      ).status;
+    // A request the /mcp guard rejects is rejected on the route too.
+    const foreign = { origin: "https://foreign.example" };
+    expect(await callMcpStatus(foreign)).toBe(403);
+    const rejected = await postRoute(
+      "/api/mcp/weather",
+      { city: "x" },
+      foreign,
+    );
+    expect(rejected.status).toBe(403);
+    // Endpoint routes are same-origin only: allowedOrigins opens /mcp, not them, and they send no CORS headers.
+    const listed = { origin: "https://allowed.example" };
+    expect(await callMcpStatus(listed)).toBe(200);
+    const listedRoute = await postRoute(
+      "/api/mcp/weather",
+      { city: "x" },
+      listed,
+    );
+    expect(listedRoute.status).toBe(403);
+    expect(listedRoute.headers.get("access-control-allow-origin")).toBeNull();
+    const sameOrigin = await postRoute(
+      "/api/mcp/weather",
+      { city: "x" },
+      { origin: base },
+    );
+    expect(await sameOrigin.json()).toEqual({ city: "x", temp: 21 });
+    // A body that isn't JSON gets the transport's 415, on both paths.
+    const plain = await fetch(`${base}/api/mcp/weather`, {
+      method: "POST",
+      headers: { "content-type": "text/plain" },
+      body: "{}",
+    });
+    expect(plain.status).toBe(415);
+    expect(await plain.json()).toEqual({
+      error: "Unsupported Media Type: Content-Type must be application/json",
+    });
+    expect(await callMcpStatus({ "content-type": "text/plain" })).toBe(415);
+    // A charset parameter is still JSON, as for the transport.
+    const charset = await postRoute(
+      "/api/mcp/weather",
+      { city: "x" },
+      { "content-type": "application/json; charset=utf-8" },
+    );
+    expect(charset.status).toBe(200);
   });
 
   it("refuses at setup a name that can't be a route, names that differ only in case, and output or text", async () => {

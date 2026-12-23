@@ -70,18 +70,6 @@ export function originGuard(allowedOrigins: string[] = []): RequestHandler {
   };
 }
 
-/**
- * Let a listed origin read the error of a `POST` to exactly the path this is mounted at, raised
- * before the route's origin guard ran (e.g. malformed JSON); errors of paths below it are left alone.
- */
-export const allowOriginOnError =
-  (allowedOrigins: string[] = []): ErrorRequestHandler =>
-  (error, req, res, next) => {
-    if (!res.headersSent && req.method === "POST" && req.path === "/")
-      allowListedOrigin(req, res, allowedOrigins);
-    next(error);
-  };
-
 export const mcpErrorHandler =
   (allowedOrigins: string[] = []): ErrorRequestHandler =>
   (error, req, res, next) => {

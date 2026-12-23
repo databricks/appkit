@@ -341,14 +341,16 @@ answers just as the tool does:
   as they do for the tool.
 - Any other failure gets the message the tool gives, such as
   `Tool "get_weather" failed.`, with the error's HTTP status (else 500).
-- The route accepts the same origins as `/mcp`, and answers CORS preflight
-  requests from `allowedOrigins`.
+- The route runs the request checks `/mcp` runs before its transport: a
+  request whose `Origin` `/mcp` rejects gets a 403 here too, and a body that
+  isn't `Content-Type: application/json` gets a 415.
 
-The route is mounted the way `/mcp` is, so the middleware that runs before
-`/mcp`, such as an access check another plugin adds, runs before the route too.
-Middleware that answers a request itself ends it there, for the route as for
-`/mcp`; when that happens with a success status, `mcp()` logs a warning once per
-tool, since the tool never ran.
+Endpoint routes are same-origin only: `allowedOrigins` opens `/mcp` to the
+listed browser origins, but not these routes, which send no CORS headers and
+reject any cross-origin request. They are mounted where AppKit mounts every
+plugin's routes (here `/api/mcp/...`); they don't change the order of the app's
+middleware, so middleware an app or plugin mounts at the root after the plugin
+routes doesn't run before them, as for any plugin route.
 
 `output` and `text` are not supported by `endpoint()`: the response body is the
 raw result, so use `tool()` for a tool that needs them. The route is served only
