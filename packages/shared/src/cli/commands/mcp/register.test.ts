@@ -922,6 +922,8 @@ describe("appkit mcp", () => {
       workspace_id: "123",
       ...(usePat && { use_pat: true }),
     });
+    const PAT_REASON =
+      "ug's saved state (~/.ucode/state.json) sets this workspace or ug's active one to sign in with a personal access token, or can't be read here";
 
     it("prints no client setup when ug's active workspace signs in with a personal access token", async () => {
       // `ug mcp-proxy` takes use_pat from ug's active workspace whatever its --profile says.
@@ -934,7 +936,7 @@ describe("appkit mcp", () => {
       const out = log.mock.calls.flat().join("\n");
       expect(out).not.toContain("ug mcp add");
       expect(out).toContain(
-        `     Not printed: ug's saved state (~/.ucode/state.json) sets its active workspace to sign in with a personal access token, or can't be read here, and \`ug mcp-proxy\`, which Claude Code runs, would sign in that way instead of with profile DEFAULT. Switch ug with \`ug configure --workspace https://ws.example.com --profile DEFAULT\` (without --use-pat), then run this command again.`,
+        `     Not printed: ug's saved state (~/.ucode/state.json) sets this workspace or ug's active one to sign in with a personal access token, or can't be read here, so Claude Code would sign in that way instead of with profile DEFAULT. Switch ug with \`ug configure --workspace https://ws.example.com --profile DEFAULT\` (without --use-pat), then run this command again.`,
       );
     });
 
@@ -952,7 +954,7 @@ describe("appkit mcp", () => {
       });
       await run("register", FQN, "--app", "my-app");
       expect(log.mock.calls.flat().join("\n")).toContain(
-        "ug's saved state (~/.ucode/state.json) sets its active workspace to sign in with a personal access token, or can't be read here",
+        "ug's saved state (~/.ucode/state.json) sets this workspace or ug's active one to sign in with a personal access token, or can't be read here",
       );
     });
 
@@ -988,11 +990,54 @@ describe("appkit mcp", () => {
           workspaces: ["x"],
         },
       ],
+      [
+        "workspaces that aren't an object under a current key that matches",
+        {
+          state_version: 3,
+          current_workspace: "https://o.example.com",
+          current_workspace_key: "https://o.example.com?w=7",
+          workspaces: ["bad"],
+        },
+      ],
+      [
+        // `ug mcp add --profile` keeps the mode saved for the workspace it selects.
+        "this workspace saved with a personal access token and no active workspace",
+        {
+          state_version: 3,
+          current_workspace: null,
+          workspaces: {
+            "https://ws.example.com": { profile: "DEFAULT", use_pat: true },
+          },
+        },
+      ],
+      [
+        "this workspace's id key saved with a personal access token",
+        {
+          state_version: 3,
+          current_workspace: "https://other.example.com",
+          workspaces: {
+            "https://other.example.com": workspace(false),
+            "https://ws.example.com?w=123": workspace(true),
+          },
+        },
+      ],
+      [
+        "this workspace aliasing a block saved with a personal access token",
+        {
+          state_version: 3,
+          workspaces: {
+            "https://ws.example.com": {
+              alias_of: "https://ws.example.com?w=123",
+            },
+            "https://ws.example.com?w=123": workspace(true),
+          },
+        },
+      ],
     ])("prints no client setup with %s", async (_case, state) => {
       saveUgState(state);
       await run("register", FQN, "--app", "my-app");
       expect(log.mock.calls.flat().join("\n")).toContain(
-        "ug's saved state (~/.ucode/state.json) sets its active workspace to sign in with a personal access token, or can't be read here",
+        "ug's saved state (~/.ucode/state.json) sets this workspace or ug's active one to sign in with a personal access token, or can't be read here",
       );
     });
 
@@ -1003,6 +1048,9 @@ describe("appkit mcp", () => {
         '{"state_version":3,"current_workspace":"https://o.example.com","workspaces":{"https://o.example.com":{"use_pat":true,"x":NaN}}}',
       );
       await run("register", FQN, "--app", "my-app");
+      const out = log.mock.calls.flat().join("\n");
+      expect(out).not.toContain("ug mcp add");
+      expect(out).toContain(PAT_REASON);
     });
 
     it.each([
@@ -1014,6 +1062,17 @@ describe("appkit mcp", () => {
           workspaces: {
             "https://ws.example.com": workspace(false),
             "https://other.example.com": workspace(true),
+          },
+        },
+      ],
+      [
+        "a PAT block for another workspace of the same host",
+        {
+          state_version: 3,
+          current_workspace: "https://ws.example.com",
+          workspaces: {
+            "https://ws.example.com": workspace(false),
+            "https://ws.example.com?w=999": workspace(true),
           },
         },
       ],

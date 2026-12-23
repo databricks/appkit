@@ -137,15 +137,17 @@ const pyTruthy = (v: unknown): boolean =>
   );
 
 /**
- * Whether ug's active workspace may be set up with a personal access token (`ug configure
- * --use-pat`). `ug mcp-proxy`, which Claude Code runs, signs in that way whatever its --profile, so
- * an OAuth profile would not be used. A port of ug's read_state_file, current_workspace_key and
- * current_workspace_state (state_file.py): an unreadable or other-version file is no state, as in
- * ug. Text Node can't parse but Python's json may (it takes NaN and Infinity), or state ug itself
- * fails on, counts as unsafe.
+ * Whether ug may sign in with a personal access token (`ug configure --use-pat`) instead of the
+ * checked OAuth profile. `ug mcp-proxy`, which Claude Code runs, takes that mode from ug's active
+ * workspace whatever its --profile, and `ug configure` and `ug mcp add` keep the mode saved for the
+ * workspace they select unless told otherwise. So both this workspace's saved block (its bare host
+ * or `host?w=<id>` key, and what it aliases) and the active one count. The active one is found as
+ * ug's read_state_file, current_workspace_key and current_workspace_state (state_file.py) do: an
+ * unreadable or other-version file is no state, as in ug. Text Node can't parse but Python's json
+ * may (it takes NaN and Infinity), or state ug itself fails on, counts as unsafe.
  * shortcut: mirrors the state format (state_version 3) of the pinned ug; revisit when bumping it.
  */
-function ugActiveWorkspaceUsesPat(): boolean {
+function ugSavesPatMode(host: string, workspaceId?: string): boolean {
   let text: string;
   try {
     text = fs.readFileSync(
@@ -162,14 +164,31 @@ function ugActiveWorkspaceUsesPat(): boolean {
     return true;
   }
   if (!isRecord(full) || full.state_version !== 3) return false;
+  const workspaces = pyTruthy(full.workspaces) ? full.workspaces : {};
+  // ug looks workspaces up by key, and fails on a value that isn't an object.
+  if (!isRecord(workspaces)) return true;
+  const own = (k: string) =>
+    Object.hasOwn(workspaces, k) ? workspaces[k] : undefined;
+  const usesPat = (k: string) => {
+    const block = own(k);
+    if (!isRecord(block)) return false;
+    if (pyTruthy(block.use_pat)) return true;
+    const aliased = typeof block.alias_of === "string" && own(block.alias_of);
+    return isRecord(aliased) && pyTruthy(aliased.use_pat);
+  };
+  const targets = [
+    host,
+    ...(workspaceId ? [`${host}?w=${workspaceId}`] : []),
+  ].map((k) => k.toLowerCase());
+  if (
+    Object.keys(workspaces).some(
+      (k) => targets.includes(k.toLowerCase()) && usesPat(k),
+    )
+  )
+    return true;
   const current = full.current_workspace;
   if (typeof current !== "string" || !current) return false;
   const keyed = full.current_workspace_key;
-  const workspaces = pyTruthy(full.workspaces) ? full.workspaces : {};
-  const own = (k: string) =>
-    isRecord(workspaces) && Object.hasOwn(workspaces, k)
-      ? workspaces[k]
-      : undefined;
   let key = current;
   if (
     typeof keyed === "string" &&
@@ -177,7 +196,6 @@ function ugActiveWorkspaceUsesPat(): boolean {
   ) {
     key = keyed;
   } else {
-    if (!isRecord(workspaces)) return true;
     const block = own(current);
     const aliased = isRecord(block) ? block.alias_of : undefined;
     if (typeof aliased === "string" && own(aliased) !== undefined)
@@ -300,8 +318,8 @@ export function printNextSteps({
             ? `no Databricks CLI profile for this workspace was found, and ug signs in with one. Create it with \`${login ?? "databricks auth login"}\`${inConfigFile}, then run this command again with --profile <its name>.`
             : !authType || !UG_AUTH_TYPES.has(authType)
               ? `profile ${profile} signs in with ${authType ?? "an unknown auth type"}, and ug can get a token only for a profile from \`databricks auth login\` or one with a personal access token. Create one with \`${login ?? "databricks auth login"}\`${inConfigFile}, then run this command again with --profile <its name>.`
-              : !usePat && ugActiveWorkspaceUsesPat()
-                ? `ug's saved state (~/.ucode/state.json) sets its active workspace to sign in with a personal access token, or can't be read here, and \`ug mcp-proxy\`, which Claude Code runs, would sign in that way instead of with profile ${profile}. Switch ug with \`${configure || "ug configure --workspace <workspace URL> --profile <profile>"}\` (without --use-pat), then run this command again.`
+              : !usePat && ugSavesPatMode(host, workspaceId)
+                ? `ug's saved state (~/.ucode/state.json) sets this workspace or ug's active one to sign in with a personal access token, or can't be read here, so Claude Code would sign in that way instead of with profile ${profile}. Switch ug with \`${configure || "ug configure --workspace <workspace URL> --profile <profile>"}\` (without --use-pat), then run this command again.`
                 : fqn.includes(",")
                   ? `\`ug mcp add --names\` reads the comma in ${fqn} as a list of names.`
                   : usePat

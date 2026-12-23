@@ -51,7 +51,7 @@ Step 3 is replaced by `Not printed: <reason>` when its commands could expose cre
 - the run signed in with credentials from environment variables such as `DATABRICKS_TOKEN`, which Claude Code doesn't get;
 - the `databricks` CLI is only in a project's `node_modules/.bin` or a relative PATH entry, while `ug mcp-proxy`, which Claude Code runs, runs `databricks` from Claude Code's own PATH;
 - no profile for this workspace was found, or the profile signs in some other way, such as OAuth M2M with a client secret;
-- `ug`'s active workspace is set up with a personal access token (`ug configure --use-pat`) for an OAuth profile, because `ug mcp-proxy` would then sign in with that token. The reason gives the `ug configure` command that switches it;
+- `ug`'s saved state sets this workspace, or `ug`'s active one, to sign in with a personal access token (`ug configure --use-pat`) while the profile uses OAuth: `ug mcp add` keeps the mode saved for the workspace it selects, and `ug mcp-proxy` takes the active one's, so Claude Code would sign in with that token. The reason gives the `ug configure` command that switches it;
 - the profile uses a personal access token (`ug mcp add` signs in with OAuth) or is in a custom `DATABRICKS_CONFIG_FILE`;
 - the profile names no workspace id on a host that may serve several workspaces;
 - the service name has a comma, which `ug mcp add --names` reads as a list.
