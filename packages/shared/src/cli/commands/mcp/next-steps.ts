@@ -225,6 +225,9 @@ export function printNextSteps({
   // The printed commands run that ug, not one a project shell finds first. Only a path every shell
   // runs unquoted goes in: PowerShell reads a quoted first word as a string, not a command.
   const ugCmd = ug && quote(ug) === ug ? ug : "ug";
+  // Otherwise the bare name, with where to run it so that it finds that ug.
+  const outsideProject =
+    ug && ugCmd !== ug ? " in a terminal outside any project" : "";
   const withheld = !safeForCredentials(host)
     ? `${host} isn't served over https, so it would get your credentials unencrypted.`
     : !selector && hostType !== "single"
@@ -238,7 +241,7 @@ export function printNextSteps({
             : !authType || !UG_AUTH_TYPES.has(authType)
               ? `profile ${profile} signs in with ${authType ?? "an unknown auth type"}, and ug can get a token only for a profile from \`databricks auth login\` or one with a personal access token. Create one with \`${login ?? "databricks auth login"}\`${configFile ? ` with DATABRICKS_CONFIG_FILE set to ${configFile}` : ""}, then run this command again with --profile <its name>.`
               : !usePat && ugActiveWorkspaceUsesPat()
-                ? `ug's saved state (~/.ucode/state.json) sets its active workspace to sign in with a personal access token, or can't be read here, and \`ug mcp-proxy\`, which both clients run, would sign in that way instead of with profile ${profile}. Switch ug with \`${shellLine([ugCmd, "configure", "--workspace", selector ? `${host}?o=${encodeURIComponent(selector)}` : host, "--profile", profile]) ?? `${ugCmd} configure --workspace <workspace URL> --profile <profile>`}\` (without --use-pat), then run this command again.`
+                ? `ug's saved state (~/.ucode/state.json) sets its active workspace to sign in with a personal access token, or can't be read here, and \`ug mcp-proxy\`, which both clients run, would sign in that way instead of with profile ${profile}. Switch ug with \`${shellLine([ugCmd, "configure", "--workspace", selector ? `${host}?o=${encodeURIComponent(selector)}` : host, "--profile", profile]) ?? `${ugCmd} configure --workspace <workspace URL> --profile <profile>`}\` (without --use-pat)${outsideProject}, then run this command again.`
                 : undefined;
   if (withheld || !profile || !databricks) {
     console.log(
@@ -342,13 +345,17 @@ export function printNextSteps({
     console.log(
       "     If ug is set up for another workspace, switch first with:",
     );
-    console.log(`     ${configure}\n`);
+    console.log(`     ${configure}${outsideProject ? "" : "\n"}`);
+    if (outsideProject)
+      console.log(
+        `     Run both${outsideProject}, where \`ug\` is the one "command" names in step 4.\n`,
+      );
   } else {
     console.log(
       "     Not printed: the profile or service name holds characters no quoting keeps literal in every shell. Run",
     );
     console.log(
-      `     \`${ugCmd} mcp add --agents claude --profile <profile> --names <service name>\` with both quoted for your shell.\n`,
+      `     \`${ugCmd} mcp add --agents claude --profile <profile> --names <service name>\` with both quoted for your shell${outsideProject}.\n`,
     );
   }
   console.log(

@@ -24,7 +24,7 @@ After a successful run, the command prints:
 
 - A sign-in link each user opens once.
 - The Unity Gateway URL for Genie One and connectors.
-- A `ug mcp add --profile <profile>` command for Claude Code, with the `ug configure` command that switches `ug` to this workspace first when it is set up for another one. They name the full path of the `ug` found on your PATH outside `node_modules` folders when it needs no quotes.
+- A `ug mcp add --profile <profile>` command for Claude Code, with the `ug configure` command that switches `ug` to this workspace first when it is set up for another one. They name the full path of the `ug` found on your PATH outside `node_modules` folders when it needs no quotes; otherwise the output says to run them in a terminal outside any project.
 - A Claude Desktop `mcpServers` entry using `ug mcp-proxy`.
 
 Both clients sign in with the Databricks CLI profile the command ran with, and only when `databricks auth profiles` lists it for this workspace. The profile must sign in with OAuth from `databricks auth login` or with a personal access token, the two sign-ins `ug` can get a token for; for any other, such as OAuth M2M with a client secret, steps 3 and 4 are left out. They are also left out for an OAuth profile while `ug`'s active workspace is set up with a personal access token (`ug configure --use-pat`), because `ug mcp-proxy` would then sign in with that token; the output gives the `ug configure` command that switches it. Without such a profile, the output says how to create one; run the command again with `--profile <its name>`.

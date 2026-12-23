@@ -1208,7 +1208,33 @@ describe("appkit mcp", () => {
       `     ug mcp add --agents claude --profile DEFAULT --names ${FQN}`,
     );
     expect(log).toHaveBeenCalledWith(
-      "     ug configure --workspace https://ws.example.com --profile DEFAULT\n",
+      "     ug configure --workspace https://ws.example.com --profile DEFAULT",
+    );
+    // Not silent: the bare name must reach the ug that was found.
+    expect(log).toHaveBeenCalledWith(
+      '     Run both in a terminal outside any project, where `ug` is the one "command" names in step 4.\n',
+    );
+  });
+
+  it("says where to run the PAT switch when ug's path would need quotes", async () => {
+    const spaced = path.join(binDir, "my tools");
+    fs.mkdirSync(spaced);
+    fs.renameSync(path.join(binDir, "ug"), path.join(spaced, "ug"));
+    vi.stubEnv("PATH", `${spaced}${path.delimiter}${binDir}`);
+    fs.mkdirSync(path.join(binDir, ".ucode"));
+    fs.writeFileSync(
+      path.join(binDir, ".ucode", "state.json"),
+      JSON.stringify({
+        state_version: 3,
+        current_workspace: "https://ws.example.com",
+        workspaces: {
+          "https://ws.example.com": { workspace_id: "123", use_pat: true },
+        },
+      }),
+    );
+    await run("register", FQN, "--app", "my-app");
+    expect(log.mock.calls.flat().join("\n")).toContain(
+      "Switch ug with `ug configure --workspace https://ws.example.com --profile DEFAULT` (without --use-pat) in a terminal outside any project, then run this command again.",
     );
   });
 
