@@ -340,10 +340,14 @@ answers just as the tool does:
   without a user token fails with 401, and `ctx.client` and `ctx.plugins` behave
   as they do for the tool.
 - Any other failure gets the message the tool gives, such as
-  `Tool "get_weather" failed.`, with the error's HTTP status (else 500).
+  `Tool "get_weather" failed.`, with the error's `statusCode` when it is a 4xx
+  or 5xx status, as AppKit and Databricks SDK errors carry it; any other error,
+  including one that sets only `status`, gets 500.
 - The route runs the request checks `/mcp` runs before its transport: a
   request whose `Origin` `/mcp` rejects gets a 403 here too, and a body that
-  isn't `Content-Type: application/json` gets a 415.
+  isn't `Content-Type: application/json` gets a 415. The type must be written
+  in lowercase, as the server's JSON parser reads it: `application/JSON` gets
+  a 415 too, since its body would not be parsed.
 
 Endpoint routes are same-origin only: `allowedOrigins` opens `/mcp` to the
 listed browser origins, but not these routes, which send no CORS headers and

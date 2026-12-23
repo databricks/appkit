@@ -203,9 +203,10 @@ export class McpPlugin extends Plugin {
         guard(req, res, () => {
           const reply = (status: number, body: unknown) =>
             res.status(status).json(body);
-          // As the MCP transport requires of a POST, with its message.
+          // As the MCP transport requires of a POST, with its message; compared as written, since the
+          // server's JSON parser reads only a lowercase "json" type and leaves any other body unparsed.
           const type = req.header("content-type")?.split(";")[0].trim();
-          if (type?.toLowerCase() !== "application/json") {
+          if (type !== "application/json") {
             reply(415, {
               error:
                 "Unsupported Media Type: Content-Type must be application/json",

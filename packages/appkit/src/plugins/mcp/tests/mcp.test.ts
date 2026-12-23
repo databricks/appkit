@@ -590,6 +590,13 @@ describe("MCP through AppKit", () => {
         city: "Lisbon",
         temp: 21,
       });
+      // The server's JSON parser reads only a lowercase type, so another case is refused, not run unparsed.
+      const upper = await fetch(new URL("/api/mcp/get_weather", app.baseUrl), {
+        method: "POST",
+        headers: { "content-type": "application/JSON" },
+        body: JSON.stringify({ city: "Lisbon" }),
+      });
+      expect(upper.status).toBe(415);
       // A request the /mcp guard rejects is rejected on the route too.
       const foreign = { origin: "https://foreign.example" };
       expect(
@@ -1042,6 +1049,15 @@ describe("endpoint(): one definition as a REST route and an MCP tool", () => {
         throw Object.assign(new Error("secret detail"), { statusCode: 403 });
       },
     }),
+    lost: endpoint({
+      description: "fails with only a status",
+      schema: z.object({}),
+      runAs: "app",
+      annotations: { effect: "read" },
+      execute: () => {
+        throw Object.assign(new Error("secret detail"), { status: 404 });
+      },
+    }),
     // A hand-built function tool: nothing but its JSON Schema checks the arguments.
     raw: {
       type: "function" as const,
@@ -1190,6 +1206,12 @@ describe("endpoint(): one definition as a REST route and an MCP tool", () => {
     expect(mcpResult.isError).toBe(true);
     expect(await route.json()).toEqual({ error: mcpResult.content[0].text });
     expect(mcpResult.content[0].text).toBe('Tool "boom" failed.');
+    // Only a statusCode is taken; an error that sets only status is a 500.
+    const lost = await postRoute("/api/mcp/lost", {});
+    expect(lost.status).toBe(500);
+    expect(await lost.json()).toEqual({
+      error: (await callMcp("lost", {})).content[0].text,
+    });
   });
 
   it("uses the same identity on both paths", async () => {
