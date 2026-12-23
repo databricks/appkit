@@ -288,6 +288,15 @@ All notable changes to this project will be documented in this file.
 
 # Changelog
 
+# Changelog
+
+## [0.117.1](https://github.com/databricks/appkit/compare/v0.117.0...v0.117.1) (2026-12-23)
+
+### appkit
+
+* **appkit:** accept MCP JSON-RPC with null or missing fields in mcp() ([#811](https://github.com/databricks/appkit/issues/811)) ([38785f0](https://github.com/databricks/appkit/commit/38785f085885e98ca7efe41c637925602b6cec24))
+
+
 ## [0.117.0](https://github.com/databricks/appkit/compare/v0.116.0...v0.117.0) (2026-12-22)
 
 ### appkit

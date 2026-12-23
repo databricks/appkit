@@ -10,6 +10,44 @@ import { createLogger } from "../../logging/logger";
 
 const logger = createLogger("mcp");
 
+const JSON_RPC_KEYS = new Set([
+  "jsonrpc",
+  "id",
+  "method",
+  "params",
+  "result",
+  "error",
+]);
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+/**
+ * Repair JSON-RPC that some MCP clients send slightly off spec, such as
+ * serializers that write every absent field as `null`: a missing `jsonrpc`,
+ * extra top-level fields, `params: null`, `null` fields in `params` (`_meta`,
+ * `cursor`) and `id: null` on a notification. The SDK rejects these messages
+ * (-32600) or their params, so requests that work today pass through
+ * unchanged. Values nested deeper, such as tool arguments, are never touched.
+ */
+export function normalizeJsonRpc(body: unknown): unknown {
+  if (Array.isArray(body)) return body.map(normalizeJsonRpc);
+  if (!isPlainObject(body)) return body;
+  const message: Record<string, unknown> = { jsonrpc: "2.0" };
+  for (const [key, value] of Object.entries(body)) {
+    if (!JSON_RPC_KEYS.has(key)) continue;
+    // A response may carry `id: null`; only requests and notifications drop it.
+    if (value === null && (key !== "id" || body.method !== undefined)) continue;
+    message[key] =
+      key === "params" && isPlainObject(value)
+        ? Object.fromEntries(
+            Object.entries(value).filter(([, field]) => field !== null),
+          )
+        : value;
+  }
+  return message;
+}
+
 // What a browser MCP client sends; identity headers such as x-forwarded-access-token are never allowed.
 const allowedHeaders =
   "content-type, accept, authorization, mcp-protocol-version, mcp-session-id, mcp-method, mcp-name, last-event-id";
