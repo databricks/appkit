@@ -369,10 +369,14 @@ describe("useAgentChat", () => {
       await emit(
         JSON.stringify({ type: "response.output_text.delta", delta: "x" }),
       );
+      capturedCallbacks.onError?.(new Error("upstream 500"));
     });
 
     expect(result.current.threadId).toBe("t-1");
     expect(result.current.content).toBe("x");
+    expect(result.current.events).toHaveLength(2);
+    expect(result.current.error).toBe("upstream 500");
+    expect(result.current.isStreaming).toBe(true);
 
     const signal = capturedCallbacks.signal;
     expect(signal?.aborted).toBe(false);
@@ -385,22 +389,68 @@ describe("useAgentChat", () => {
     expect(result.current.content).toBe("");
     expect(result.current.events).toEqual([]);
     expect(result.current.threadId).toBeNull();
+    expect(result.current.error).toBeNull();
     expect(result.current.isStreaming).toBe(false);
   });
 
-  test("send() while a previous stream is in flight aborts the previous one", async () => {
-    const { result } = renderHook(() => useAgentChat({ agent: "helper" }));
-
+  test("unmount aborts the active stream", () => {
+    const { result, unmount } = renderHook(() =>
+      useAgentChat({ agent: "helper" }),
+    );
     act(() => {
-      void result.current.send("first");
+      void result.current.send("hi");
     });
-    await waitFor(() => expect(capturedCallbacks.onMessage).toBeDefined());
-    const firstSignal = capturedCallbacks.signal;
+    const signal = capturedCallbacks.signal;
+    expect(signal?.aborted).toBe(false);
+    unmount();
+    expect(signal?.aborted).toBe(true);
+  });
+
+  test("stays busy when an aborted send settles during its replacement", async () => {
+    const { result } = renderHook(() => useAgentChat({ agent: "helper" }));
+    let first: Promise<void>;
+    let second: Promise<void>;
 
     act(() => {
-      void result.current.send("second");
+      first = result.current.send("first");
+    });
+    const firstSignal = capturedCallbacks.signal;
+    const finishFirst = resolveStream;
+    expect(result.current.isStreaming).toBe(true);
+
+    act(() => {
+      second = result.current.send("second");
     });
     expect(firstSignal?.aborted).toBe(true);
+    expect(capturedCallbacks.signal?.aborted).toBe(false);
+    expect(result.current.isStreaming).toBe(true);
+
+    await act(async () => {
+      finishFirst?.();
+      await first;
+    });
+    expect
+      .soft(result.current.isStreaming, "waiting for the first delta")
+      .toBe(true);
+
+    await act(async () => {
+      await emit(
+        JSON.stringify({
+          type: "response.output_text.delta",
+          delta: "B reply",
+        }),
+      );
+    });
+    expect(result.current.content).toBe("B reply");
+    expect
+      .soft(result.current.isStreaming, "replacement still open")
+      .toBe(true);
+
+    await act(async () => {
+      resolveStream?.();
+      await second;
+    });
+    expect(result.current.isStreaming).toBe(false);
   });
 
   test("onError surfaces a string error message", async () => {
