@@ -99,6 +99,30 @@ export default tool({
 The non-streaming invoke surface has no way to surface a mid-call approval prompt back to the caller. When `approval.requireForDestructive` is enabled (default) and the resolved agent has any tool annotated with a mutating effect (`effect: "write" | "update" | "destructive"`, or the legacy `destructive: true`), `POST /invocations` and `POST /responses` reject the request with HTTP 400 before the adapter runs. Move HITL-capable agents to `POST /chat`, or disable approval via `agents({ approval: { requireForDestructive: false } })` for autonomous back-office agents.
 :::
 
+### useAgentChat
+
+Set `agent` to a name registered with `agents()`, such as `assistant`.
+
+```tsx
+import { useAgentChat } from "@databricks/appkit-ui/react";
+
+function Chat() {
+  const { content, error, isStreaming, send } = useAgentChat({ agent: "assistant" });
+
+  return (
+    <>
+      <button disabled={isStreaming} onClick={() => send("Hello")}>Ask</button>
+      <p>{content}</p>
+      {error && <p role="alert">{error}</p>}
+    </>
+  );
+}
+```
+
+`content` can be partial. `send()` can resolve on error, and `isStreaming === false` only means the stream is idle.
+
+Check `events` or use `onEvent`. On `appkit.approval_pending`, [ask the user for approval](#human-in-the-loop-approval-for-mutating-tools). A successful turn requires `response.completed`, no hook `error`, and no `error` or `response.failed` events.
+
 ## Level 2: scope tools in frontmatter
 
 ```md
