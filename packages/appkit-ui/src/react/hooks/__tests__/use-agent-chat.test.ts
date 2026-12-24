@@ -429,9 +429,7 @@ describe("useAgentChat", () => {
       finishFirst?.();
       await first;
     });
-    expect
-      .soft(result.current.isStreaming, "waiting for the first delta")
-      .toBe(true);
+    expect(result.current.isStreaming).toBe(true);
 
     await act(async () => {
       await emit(
@@ -442,9 +440,7 @@ describe("useAgentChat", () => {
       );
     });
     expect(result.current.content).toBe("B reply");
-    expect
-      .soft(result.current.isStreaming, "replacement still open")
-      .toBe(true);
+    expect(result.current.isStreaming).toBe(true);
 
     await act(async () => {
       resolveStream?.();
