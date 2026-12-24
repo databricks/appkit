@@ -1,0 +1,21 @@
+{
+  "$schema": "https://databricks.github.io/appkit/schemas/plugin-manifest.schema.json",
+  "name": "workspaceMcp",
+  "displayName": "Workspace MCP",
+  "stability": "beta",
+  "description": "Call configured Unity Catalog MCP services as the app viewer.",
+  "scopes": ["ai-gateway"],
+  "resources": { "required": [], "optional": [] },
+  "config": {
+    "schema": {
+      "type": "object",
+      "required": ["services"],
+      "properties": {
+        "services": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        }
+      }
+    }
+  }
+}
