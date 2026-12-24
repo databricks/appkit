@@ -1,1 +1,1 @@
-declare module "@databricks/appkit/beta/database-tooling";
+declare module "@databricks/appkit/database-tooling";

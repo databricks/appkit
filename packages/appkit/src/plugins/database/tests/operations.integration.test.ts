@@ -537,6 +537,9 @@ describe("a database plugin with routes", () => {
     for (const user of [`${id}@12345`, id]) {
       const read = await get(user);
       expect(read.status).toBe(200);
+      expect(read.headers.get("x-appkit-database-actor")).toBe(
+        discriminator(id),
+      );
       expect(json(read)).toEqual(note);
     }
     expect((await get("456@12345")).status).toBe(404);

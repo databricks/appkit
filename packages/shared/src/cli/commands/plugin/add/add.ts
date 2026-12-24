@@ -7,6 +7,7 @@ import pc from "picocolors";
 import { parseDocument } from "yaml";
 import { z } from "zod";
 
+import { assertSinglePostgresPlugin } from "../../../../plugin";
 import { APP_YAML_FILE } from "../../../deploy-config";
 import { findServerRoot, profileFromEnv } from "../../registry/add";
 import type { ConfigPlan } from "../../registry/config-plan";
@@ -461,6 +462,8 @@ async function runPluginAdd(names: string[], opts: AddOptions): Promise<void> {
     seen.add(r.name);
   }
 
+  assertSinglePostgresPlugin(seen);
+
   // Fail before any prompt or write rather than leave a partial install.
   preflightConfig(cwd);
 
@@ -662,6 +665,26 @@ async function registerInServer(
       callArgs: config ? toSource(config) : "",
     };
   });
+  registerPluginsInServer(serverRoot, entries, { dryRun: true });
+  if (
+    prepared.some(
+      ({ plugin }) =>
+        plugin.name === "database" && plugin.package === "@databricks/appkit",
+    )
+  ) {
+    // database() loads this application-owned module at startup. An existing
+    // plain scaffold did not render it, and existing declarations must survive.
+    const schemaFile = path.join(cwd, "config/database/schema.ts");
+    if (!fs.existsSync(schemaFile)) {
+      fs.mkdirSync(path.dirname(schemaFile), { recursive: true });
+      fs.writeFileSync(
+        schemaFile,
+        'import { defineSchema } from "@databricks/appkit";\n\nexport const schema = defineSchema(() => ({}));\n',
+        { flag: "wx" },
+      );
+      console.log(`${pc.green("Created")} config/database/schema.ts`);
+    }
+  }
   const results = registerPluginsInServer(serverRoot, entries);
   results.forEach((result, i) => {
     const { importPath, exportName, callArgs } = entries[i];

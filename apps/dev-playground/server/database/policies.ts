@@ -1,4 +1,4 @@
-import { definePolicy, type PolicyContext } from "@databricks/appkit/beta";
+import { definePolicy, type PolicyContext } from "@databricks/appkit";
 
 /**
  * Any signed-in user. AppKit verifies the caller with the workspace before a

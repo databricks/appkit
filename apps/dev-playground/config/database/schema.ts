@@ -8,7 +8,7 @@ import {
   text,
   timestamp,
   varchar,
-} from "@databricks/appkit/beta";
+} from "@databricks/appkit";
 
 export const schema = defineSchema(
   ({ table }) => {

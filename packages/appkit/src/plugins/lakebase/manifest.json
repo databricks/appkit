@@ -2,7 +2,8 @@
   "$schema": "https://databricks.github.io/appkit/schemas/plugin-manifest.schema.json",
   "name": "lakebase",
   "displayName": "Lakebase",
-  "description": "SQL query execution against Databricks Lakebase Autoscaling",
+  "description": "Deprecated raw Postgres pool. Use the database plugin for new Lakebase apps.",
+  "deprecated": true,
   "hidden": false,
   "resources": {
     "required": [

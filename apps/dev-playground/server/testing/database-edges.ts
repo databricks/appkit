@@ -9,7 +9,7 @@ import http, { type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import type { Schema } from "@databricks/appkit/beta";
+import type { Schema } from "@databricks/appkit";
 
 type Table = Schema["$tables"][string];
 type Row = Record<string, unknown>;

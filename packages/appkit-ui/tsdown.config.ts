@@ -1,5 +1,7 @@
 import { defineConfig } from "tsdown";
 
+import { preserveBetaDeprecations } from "../../tools/preserve-beta-deprecations.ts";
+
 export default defineConfig([
   {
     publint: true,
@@ -9,6 +11,10 @@ export default defineConfig([
       excludeEntrypoints: ["./styles.css"],
     },
     name: "@databricks/appkit-ui",
+    onSuccess: ({ outDir }) => {
+      preserveBetaDeprecations(import.meta.url, outDir, "js/beta");
+      preserveBetaDeprecations(import.meta.url, outDir, "react/beta");
+    },
     entry: [
       "src/js/index.ts",
       "src/js/beta.ts",

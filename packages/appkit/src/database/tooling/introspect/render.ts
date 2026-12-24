@@ -889,7 +889,7 @@ export function renderSchemaSource(
     "// then run `npx appkit db migrate` on your dev branch.",
     importLine(
       [...imports].sort(),
-      options.importSource ?? "@databricks/appkit/beta",
+      options.importSource ?? "@databricks/appkit",
     ),
     "",
   ];

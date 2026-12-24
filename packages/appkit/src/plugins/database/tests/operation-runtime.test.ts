@@ -308,7 +308,7 @@ const whoami = define({
 });
 
 describe("authentication comes first", () => {
-  test("Builder preview names the caller from the gateway user without a forwarded token", async () => {
+  test("Builder preview uses the gateway user even without a scoped token", async () => {
     const app = await boot([whoami], {
       resolveActor: createActorResolver(
         selectActorBoundary(workspace.url, {
@@ -319,12 +319,19 @@ describe("authentication comes first", () => {
         }),
       ),
     });
-    const reply = await app.call("GET", "me.get", undefined, {
-      "x-forwarded-user": "789@12345",
-    });
-    expect(reply.status).toBe(200);
-    expect(json(reply)).toEqual({ id: "789" });
-    expect(reply.headers["x-appkit-database-actor"]).toBe(discriminator("789"));
+    const user = { "x-forwarded-user": "789@12345" };
+    for (const headers of [
+      user,
+      { "x-forwarded-user": "789" },
+      { ...user, "x-forwarded-access-token": "token-unscoped" },
+    ]) {
+      const reply = await app.call("GET", "me.get", undefined, headers);
+      expect(reply.status).toBe(200);
+      expect(json(reply)).toEqual({ id: "789" });
+      expect(reply.headers["x-appkit-database-actor"]).toBe(
+        discriminator("789"),
+      );
+    }
     expect(workspace.authorizations).toEqual([]);
   });
 
@@ -373,6 +380,9 @@ describe("authentication comes first", () => {
       { "x-forwarded-user": "789@12345@12345" },
       { "x-forwarded-user": "0" },
       { "x-forwarded-user": "0@12345" },
+      { "x-forwarded-user": "" },
+      { "x-forwarded-user": "0789" },
+      { "x-forwarded-user": "0789@12345" },
       { "x-forwarded-user": "9223372036854775808" },
       { "x-forwarded-user": "9223372036854775808@12345" },
       { "x-forwarded-user": "12345678901234567890" },
@@ -392,6 +402,10 @@ describe("authentication comes first", () => {
         401,
       );
     }
+    const repeated = await send(`${app.url}/api/database/operations/me.get`, {
+      headers: { "x-forwarded-user": ["789", "456@12345"] },
+    });
+    expect(repeated.status).toBe(401);
     // Only the two requests that carried a token reached the workspace.
     expect(workspace.authorizations).toEqual([
       "Bearer token-forged",
@@ -1978,7 +1992,7 @@ describe("local development boundary", () => {
     const ok = await send(target, {
       headers: {
         "x-forwarded-access-token": SENTINEL.token,
-        "x-forwarded-user": "someone-else",
+        "x-forwarded-user": "789@12345",
       },
     });
     const foreignHost = await send(target, {
@@ -2052,7 +2066,15 @@ describe("local development boundary", () => {
       resolveActor: createActorResolver({ kind: "unsupported" }),
     });
 
-    const reply = await app.call("GET", "notes.get", { id: 1 }, asAda);
+    const reply = await app.call(
+      "GET",
+      "notes.get",
+      { id: 1 },
+      {
+        ...asAda,
+        "x-forwarded-user": "789@12345",
+      },
+    );
 
     expect(reply.status).toBe(401);
     expect(workspace.authorizations).toEqual([]);

@@ -1,5 +1,5 @@
 // Beta APIs may change between minor releases.
-// Graduated agents exports remain here as deprecated aliases for compatibility.
+// Graduated agents and database exports remain as deprecated aliases.
 // Plugin factories are generated from manifest stability by tools/generate-plugin-entries.ts.
 
 // Agent types from shared
@@ -110,23 +110,6 @@ export {
   toolsFromRegistry,
 } from "./core/agent/tools";
 
-export type { Schema } from "./database/schema-builder";
-export {
-  bigid,
-  bigint,
-  boolean,
-  defineSchema,
-  enumColumn,
-  fk,
-  id,
-  integer,
-  jsonb,
-  text,
-  timestamp,
-  uuid,
-  varchar,
-} from "./database/schema-builder";
-
 // Agent evaluation (eve-style authoring, reports to MLflow)
 export * from "./evals";
 // Agent types
@@ -186,29 +169,79 @@ export type {
   SearchResult,
 } from "./plugins/ai-search/types";
 export * from "./plugins/beta-exports.generated";
-export { database } from "./plugins/database";
-export type {
-  DatabaseExports,
-  IDatabaseConfig,
-  TransactionClient,
+
+export {
+  /** @deprecated Import from "@databricks/appkit" instead. */
+  bigid,
+  /** @deprecated Import from "@databricks/appkit" instead. */
+  bigint,
+  /** @deprecated Import from "@databricks/appkit" instead. */
+  boolean,
+  /** @deprecated Import from "@databricks/appkit" instead. */
+  defineSchema,
+  /** @deprecated Import from "@databricks/appkit" instead. */
+  enumColumn,
+  /** @deprecated Import from "@databricks/appkit" instead. */
+  fk,
+  /** @deprecated Import from "@databricks/appkit" instead. */
+  id,
+  /** @deprecated Import from "@databricks/appkit" instead. */
+  integer,
+  /** @deprecated Import from "@databricks/appkit" instead. */
+  jsonb,
+  /** @deprecated Import from "@databricks/appkit" instead. */
+  type Schema,
+  /** @deprecated Import from "@databricks/appkit" instead. */
+  text,
+  /** @deprecated Import from "@databricks/appkit" instead. */
+  timestamp,
+  /** @deprecated Import from "@databricks/appkit" instead. */
+  uuid,
+  /** @deprecated Import from "@databricks/appkit" instead. */
+  varchar,
+} from "./database/schema-builder";
+export {
+  /** @deprecated Import from "@databricks/appkit" instead. */
+  database,
+  /** @deprecated Import from "@databricks/appkit" instead. */
+  type DatabaseExports,
+  /** @deprecated Import from "@databricks/appkit" instead. */
+  type IDatabaseConfig,
+  /** @deprecated Import from "@databricks/appkit" instead. */
+  type TransactionClient,
 } from "./plugins/database";
 export type {
+  /** @deprecated Import from "@databricks/appkit" instead. */
   DatabaseOperationContract,
+  /** @deprecated Import from "@databricks/appkit" instead. */
   DatabricksAppKitDatabaseOperations,
 } from "shared";
 export {
+  /** @deprecated Import from "@databricks/appkit" instead. */
   type Actor,
+  /** @deprecated Import from "@databricks/appkit" instead. */
   type DatabaseRoutes,
+  /** @deprecated Import from "@databricks/appkit" instead. */
   defineOperation,
+  /** @deprecated Import from "@databricks/appkit" instead. */
   definePolicy,
+  /** @deprecated Import from "@databricks/appkit" instead. */
   type OperationContext,
+  /** @deprecated Import from "@databricks/appkit" instead. */
   type OperationDefinition,
+  /** @deprecated Import from "@databricks/appkit" instead. */
   type OperationMethod,
+  /** @deprecated Import from "@databricks/appkit" instead. */
   type OperationWireInput,
+  /** @deprecated Import from "@databricks/appkit" instead. */
   type OperationWireOutput,
+  /** @deprecated Import from "@databricks/appkit" instead. */
   type Policy,
+  /** @deprecated Import from "@databricks/appkit" instead. */
   type PolicyContext,
+  /** @deprecated Import from "@databricks/appkit" instead. */
   type PolicyDecision,
+  /** @deprecated Import from "@databricks/appkit" instead. */
   type PolicyDenial,
 } from "./plugins/database/operations";
 

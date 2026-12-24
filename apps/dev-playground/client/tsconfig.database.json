@@ -1,7 +1,7 @@
 {
   // Type-check the database components against the built appkit-ui
   // declarations, where the Vite alias points, so the generated operation
-  // contracts are proven to reach `@databricks/appkit-ui/react/beta` through
+  // contracts are proven to reach `@databricks/appkit-ui/react` through
   // `dist`. Run `pnpm build` first.
   "extends": "./tsconfig.app.json",
   "compilerOptions": {

@@ -9,7 +9,7 @@ The [Google Doc](https://docs.google.com/document/d/1bsMsYsTfoFBSYS3YbXn3FvOOUQl
 
 ## Background and Motivation
 
-The DatabasePlugin (`@databricks/appkit/beta`) provides typed server access to Lakebase Postgres from
+The DatabasePlugin (`@databricks/appkit`) provides typed server access to Lakebase Postgres from
 `config/database/schema.ts`. The earlier beta exposed generated CRUD routes. The operation design in
 [#687–#692](https://github.com/databricks/appkit/pull/692) replaces those routes with explicitly authorized, named
 operations. Table declarations alone expose no HTTP endpoint.
@@ -523,7 +523,7 @@ is a host of `LAKEBASE_ENDPOINT`.
 ### drizzle-kit generates, the plugin applies
 
 drizzle-kit 0.31.10 generates migrations through `drizzle-kit/api`. It is an exact optional peer dependency, loaded
-lazily from the `@databricks/appkit/beta/database-tooling` entry point that the runtime never imports. The
+lazily from the `@databricks/appkit/database-tooling` entry point that the runtime never imports. The
 loader checks the installed version and the `drizzle-orm` it resolves, and prints the install command on a mismatch.
 Before requesting SQL, AppKit checks both sides of the diff. An identifier containing a double quote or an enum label
 containing an apostrophe stops generation without changing migration history. This restriction also applies to a schema
@@ -605,7 +605,7 @@ Not flagged:
 `config/database/schema.ts` in schema `app`, the flag in `app.yaml`, and a database section in the README. `apps init`
 does not offer the plugin yet, because #675 keeps the manifest `hidden: true` and `appkit plugin sync` leaves hidden
 plugins out of `template/appkit.plugins.json`. The reveal removes `hidden: true`, so the synced file lists the plugin.
-It also moves the `database` export from `beta.ts` into the generated barrel `beta-exports.generated.ts`, and it shows
+It also moves the `database` export from `beta.ts` into the generated barrel `ga-exports.generated.ts`, and it shows
 `appkit db` in `appkit --help`. After the reveal and integration with the operation stack, a new app goes from
 scaffold to deploy in six steps:
 
@@ -677,8 +677,8 @@ deploy branch are whatever they were.
 - Operations, their generated contracts and the UI hooks, as design 002 defines them. They replace AutoCRUD, its
   `api` configuration and the entity CRUD hooks.
 - `defineSchema()` defaults `schemaName` to `"app"`.
-- Package export `@databricks/appkit/beta/database-tooling`. It is beta and internal to the AppKit CLI. It has no semver
-  guarantee, and only the CLI of the same AppKit release imports it.
+- Package export `@databricks/appkit/database-tooling`. It is internal to the AppKit CLI, and only the CLI of the same
+  AppKit release imports it.
 - App env: `APPKIT_DB_MIGRATE_ON_START`, which takes effect only when `PGUSER` is set and equals
   `DATABRICKS_CLIENT_ID`. Local env written by init: `LAKEBASE_PROJECT`, `LAKEBASE_ENDPOINT`,
   `PGHOST`, `PGDATABASE`, `PGUSER`, `PGPORT` when it is unset or not a number, `PGSSLMODE=require` when it is unset,
@@ -842,7 +842,7 @@ and the template's smoke test, and `apps init` does not offer the plugin until t
      an upgrade note.
    - A log line per run and per applied migration, and a real-Postgres suite that CI runs.
 3. [#666](https://github.com/databricks/appkit/pull/666) The `appkit db` command group, hidden from `appkit --help`,
-   with its logic in `@databricks/appkit/beta/database-tooling`, and `migrate`: the branch resolver, the checkout's
+   with its logic in `@databricks/appkit/database-tooling`, and `migrate`: the branch resolver, the checkout's
    history lock, the drizzle-kit version check, the warning for statements that break the previous release, a second
    warning class for statements that may fail on existing rows, and a checked tooling contract. When Postgres rejects
    the migration the run wrote, migrate removes it, so the next run writes it again.

@@ -1,7 +1,7 @@
 import { describe, expect, expectTypeOf, test, vi } from "vitest";
 import { z } from "zod";
 
-import type * as Beta from "../../../beta";
+import type * as AppKit from "../../../index";
 import { validateOperationMetadata } from "../operation-metadata";
 import {
   defineOperation,
@@ -11,10 +11,10 @@ import {
   type PolicyContext,
 } from "../operations";
 
-// @ts-expect-error candidate detection is internal to the future loader.
-type InternalCandidate = typeof Beta.isOperationCandidate;
-// @ts-expect-error operations run only through the future HTTP runtime.
-type InternalRunner = typeof Beta.runOperation;
+// @ts-expect-error candidate detection is internal to the loader.
+type InternalCandidate = typeof AppKit.isOperationCandidate;
+// @ts-expect-error operations run only through the HTTP runtime.
+type InternalRunner = typeof AppKit.runOperation;
 
 // The package has no generated registry, so these calls take the untyped JS path.
 const defineUntyped = defineOperation as unknown as (
@@ -371,12 +371,12 @@ describe("validateOperationMetadata", () => {
   });
 });
 
-test("publishes the factories on the beta entry without internal detection", async () => {
-  const beta = await import("../../../beta");
+test("publishes the factories on the stable entry without internal detection", async () => {
+  const appkit = await import("../../../index");
 
-  expect(beta.defineOperation).toBe(defineOperation);
-  expect(beta.definePolicy).toBe(definePolicy);
-  expect(beta).not.toHaveProperty("isOperationCandidate");
-  expect(beta).not.toHaveProperty("runOperation");
+  expect(appkit.defineOperation).toBe(defineOperation);
+  expect(appkit.definePolicy).toBe(definePolicy);
+  expect(appkit).not.toHaveProperty("isOperationCandidate");
+  expect(appkit).not.toHaveProperty("runOperation");
   expectTypeOf<InternalCandidate | InternalRunner>().not.toBeNever();
 }, 30_000);

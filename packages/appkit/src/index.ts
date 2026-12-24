@@ -154,6 +154,42 @@ export {
 export { createApp } from "./core";
 export { getWarehouseId } from "./resources";
 export type { DatabaseRegistry } from "./database/contract";
+export {
+  type Schema,
+  bigid,
+  bigint,
+  boolean,
+  defineSchema,
+  enumColumn,
+  fk,
+  id,
+  integer,
+  jsonb,
+  text,
+  timestamp,
+  uuid,
+  varchar,
+} from "./database/schema-builder";
+export type {
+  DatabaseExports,
+  IDatabaseConfig,
+  TransactionClient,
+} from "./plugins/database";
+export {
+  type Actor,
+  type DatabaseRoutes,
+  defineOperation,
+  definePolicy,
+  type OperationContext,
+  type OperationDefinition,
+  type OperationMethod,
+  type OperationWireInput,
+  type OperationWireOutput,
+  type Policy,
+  type PolicyContext,
+  type PolicyDecision,
+  type PolicyDenial,
+} from "./plugins/database/operations";
 // Errors
 export {
   AppKitError,

@@ -41,6 +41,67 @@ afterEach(() => {
 });
 
 describe("registerPluginsInServer", () => {
+  it.each([
+    ["lakebase", "database"],
+    ["database", "lakebase"],
+  ])("does not add %s alongside %s", (next, existing) => {
+    const dir = makeTempDir();
+    const file = writeServer(dir, "server.ts", `server(), ${existing}()`);
+    const before = fs.readFileSync(file, "utf8");
+    expect(() =>
+      registerPluginInServer(dir, "@databricks/appkit", next),
+    ).toThrow(/Postgres plugin/);
+    expect(fs.readFileSync(file, "utf8")).toBe(before);
+  });
+
+  it("adds files and permits reruns when both Postgres plugins are already registered", () => {
+    const dir = makeTempDir();
+    const file = writeServer(
+      dir,
+      "server.ts",
+      "server(), database(), lakebase()",
+    );
+    const importPath = "@databricks/appkit";
+
+    expect(registerPluginInServer(dir, importPath, "files").status).toBe(
+      "wired",
+    );
+    const wired = fs.readFileSync(file, "utf8");
+    expect(wired).toContain("[files(), server(), database(), lakebase()]");
+
+    const entries = ["files", "database", "lakebase"].map((exportName) => ({
+      importPath,
+      exportName,
+    }));
+    expect(registerPluginsInServer(dir, entries).map((r) => r.status)).toEqual([
+      "already",
+      "already",
+      "already",
+    ]);
+    expect(fs.readFileSync(file, "utf8")).toBe(wired);
+  });
+
+  it("preflights the whole registration batch without editing the server", () => {
+    const dir = makeTempDir();
+    const file = writeServer(dir, "server.ts", "server()");
+    const before = fs.readFileSync(file, "utf8");
+    const entry = (exportName: string) => ({
+      importPath: "@databricks/appkit",
+      exportName,
+    });
+    expect(
+      registerPluginsInServer(dir, [entry("database")], { dryRun: true })[0]
+        .status,
+    ).toBe("wired");
+    expect(fs.readFileSync(file, "utf8")).toBe(before);
+    expect(() =>
+      registerPluginsInServer(dir, [entry("database"), entry("lakebase")], {
+        dryRun: true,
+      }),
+    ).toThrow(/Postgres plugin/);
+    expect(fs.readFileSync(file, "utf8")).toBe(before);
+  });
+
   it("registers several plugins with one write, and none on a rerun", () => {
     const dir = makeTempDir();
     const file = writeServer(dir, "server.ts", "server()");

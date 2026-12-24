@@ -30,7 +30,7 @@ type SdkPluginFactory =
  * same client as `db`.
  */
 export type OperationAppKit = Readonly<
-  Partial<PluginMap<ReturnType<SdkPluginFactory>[]>>
+  Partial<Omit<PluginMap<ReturnType<SdkPluginFactory>[]>, "database">>
 > & {
   readonly database: DatabaseExports;
 };

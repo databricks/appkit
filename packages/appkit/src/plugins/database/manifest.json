@@ -1,10 +1,10 @@
 {
   "$schema": "https://databricks.github.io/appkit/schemas/plugin-manifest.schema.json",
   "name": "database",
-  "displayName": "Database (Beta)",
+  "displayName": "Database",
   "description": "Schema-driven typed access to Databricks Lakebase PostgreSQL",
-  "stability": "beta",
-  "hidden": true,
+  "stability": "ga",
+  "hidden": false,
   "resources": {
     "required": [
       {

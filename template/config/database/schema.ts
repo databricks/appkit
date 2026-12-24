@@ -1,5 +1,5 @@
 {{if .plugins.database -}}
-import { defineSchema } from '@databricks/appkit/beta';
+import { defineSchema } from '@databricks/appkit';
 
 export const schema = defineSchema(() => ({}));
 {{- end}}

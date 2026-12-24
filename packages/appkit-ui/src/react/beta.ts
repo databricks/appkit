@@ -17,28 +17,40 @@ export {
   useAiSearchQuery,
 } from "./hooks/use-ai-search-query";
 
-// Database operation query and mutation hooks. Track the `database` plugin,
-// which ships at beta from '@databricks/appkit/beta'. The client lives in
-// '@databricks/appkit-ui/js/beta'; the types the hooks mention are re-exported.
 export {
+  /** @deprecated Import from "@databricks/appkit-ui/react" instead. */
   DatabaseApiError,
+  /** @deprecated Import from "@databricks/appkit-ui/react" instead. */
   type DatabaseApiErrorCode,
+  /** @deprecated Import from "@databricks/appkit-ui/react" instead. */
   type DatabaseErrorDetail,
+  /** @deprecated Import from "@databricks/appkit-ui/react" instead. */
   type DatabaseMutationName,
+  /** @deprecated Import from "@databricks/appkit-ui/react" instead. */
   type DatabaseOperationInput,
+  /** @deprecated Import from "@databricks/appkit-ui/react" instead. */
   type DatabaseOperationName,
+  /** @deprecated Import from "@databricks/appkit-ui/react" instead. */
   type DatabaseOperationOutput,
+  /** @deprecated Import from "@databricks/appkit-ui/react" instead. */
   type DatabaseQueryName,
-} from "@/js/beta";
+} from "@/js";
 export {
+  /** @deprecated Import from "@databricks/appkit-ui/react" instead. */
   type DatabaseMutationOutcome,
+  /** @deprecated Import from "@databricks/appkit-ui/react" instead. */
   type UseDatabaseMutationResult,
+  /** @deprecated Import from "@databricks/appkit-ui/react" instead. */
   useDatabaseMutation,
 } from "./hooks/use-database-mutation";
 export {
+  /** @deprecated Import from "@databricks/appkit-ui/react" instead. */
   type UseDatabaseQueryOptions,
+  /** @deprecated Import from "@databricks/appkit-ui/react" instead. */
   type UseDatabaseQueryResult,
+  /** @deprecated Import from "@databricks/appkit-ui/react" instead. */
   useDatabaseQuery,
+  /** @deprecated Import from "@databricks/appkit-ui/react" instead. */
   skipToken,
 } from "./hooks/use-database-query";
 

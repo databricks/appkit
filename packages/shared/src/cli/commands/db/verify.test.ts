@@ -13,7 +13,7 @@ const { createDbContext, runVerify } = vi.hoisted(() => ({
   runVerify: vi.fn(),
 }));
 
-vi.mock("@databricks/appkit/beta/database-tooling", () => ({
+vi.mock("@databricks/appkit/database-tooling", () => ({
   createDbContext,
   runVerify,
 }));

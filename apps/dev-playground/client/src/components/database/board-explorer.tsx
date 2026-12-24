@@ -6,15 +6,13 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
-  Input,
-} from "@databricks/appkit-ui/react";
-import {
   type DatabaseApiError,
   type DatabaseOperationOutput,
+  Input,
   skipToken,
   useDatabaseMutation,
   useDatabaseQuery,
-} from "@databricks/appkit-ui/react/beta";
+} from "@databricks/appkit-ui/react";
 import {
   CheckIcon,
   Loader2,

@@ -206,7 +206,7 @@ const operations: Record<string, string> = {
 
 /** The generated entry of every operation equals the server's own wire types. */
 const consumer = `
-import type { OperationWireInput, OperationWireOutput } from "@databricks/appkit/beta";
+import type { OperationWireInput, OperationWireOutput } from "@databricks/appkit";
 import * as rows from "./server/database/routes/rows";
 import * as custom from "./server/database/routes/custom";
 
@@ -309,7 +309,6 @@ describe("generated operation contracts", () => {
           typeRoots: [nodeTypes],
           paths: {
             "@databricks/appkit": [path.join(sourceRoot, "index.ts")],
-            "@databricks/appkit/beta": [path.join(sourceRoot, "beta.ts")],
             shared: [path.join(sharedRoot, "index.ts")],
             "shared/*": [path.join(sharedRoot, "*")],
             "@databricks/lakebase": [

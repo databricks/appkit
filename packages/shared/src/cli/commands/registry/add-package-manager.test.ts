@@ -84,6 +84,93 @@ describe("registry add package manager", () => {
     },
   );
 
+  it.each([
+    ["database", "lakebase"],
+    ["lakebase", "database"],
+  ])(
+    "rejects %s beside %s before writes or installs, even with --force",
+    async (next, existing) => {
+      fs.mkdirSync(path.join(cwd, "server/plugins/pm-fixture"), {
+        recursive: true,
+      });
+      const server = path.join(cwd, "server/server.ts");
+      const source = `createApp({ plugins: [${existing}()] });\n`;
+      fs.writeFileSync(server, source);
+      const index = path.join(cwd, "server/plugins/pm-fixture/index.ts");
+      fs.writeFileSync(index, "original plugin\n");
+      vi.mocked(fetchRegistryItem).mockResolvedValue({
+        name: "pm-fixture",
+        dependencies: ["kleur@4.1.5"],
+        files: [
+          { type: "registry:file", path: "manifest.json", content: "{}" },
+          {
+            type: "registry:file",
+            path: "index.ts",
+            content: `export { ${next} } from './plugin';`,
+          },
+        ],
+      });
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      vi.spyOn(process, "exit").mockImplementation(() => {
+        throw new Error("exit");
+      });
+      const before = fs.readdirSync(cwd, { recursive: true }).sort();
+
+      await expect(
+        addCommand.parseAsync(
+          ["pm-fixture", "--cwd", cwd, "--yes", "--force"],
+          { from: "user" },
+        ),
+      ).rejects.toThrow("exit");
+
+      expect(error).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: expect.stringContaining("Postgres plugin"),
+        }),
+      );
+      expect(spawnSync).not.toHaveBeenCalled();
+      expect(fs.readFileSync(server, "utf8")).toBe(source);
+      expect(fs.readFileSync(index, "utf8")).toBe("original plugin\n");
+      expect(fs.readdirSync(cwd, { recursive: true }).sort()).toEqual(before);
+    },
+  );
+
+  it("rejects conflicts between registry items before writing either item", async () => {
+    fs.mkdirSync(path.join(cwd, "server"));
+    fs.writeFileSync(
+      path.join(cwd, "server/server.ts"),
+      "createApp({ plugins: [] });\n",
+    );
+    vi.mocked(fetchRegistryItem).mockImplementation(async (name) => ({
+      name,
+      files: [
+        { type: "registry:file", path: "manifest.json", content: "{}" },
+        {
+          type: "registry:file",
+          path: "index.ts",
+          content: `export { ${name} } from './plugin';`,
+        },
+      ],
+    }));
+    vi.mocked(fetchVerifiedNames).mockResolvedValue(
+      new Set(["database", "lakebase"]),
+    );
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(process, "exit").mockImplementation(() => {
+      throw new Error("exit");
+    });
+    const before = fs.readdirSync(cwd, { recursive: true }).sort();
+
+    await expect(
+      addCommand.parseAsync(["database", "lakebase", "--cwd", cwd, "--yes"], {
+        from: "user",
+      }),
+    ).rejects.toThrow("exit");
+
+    expect(fs.readdirSync(cwd, { recursive: true }).sort()).toEqual(before);
+    expect(spawnSync).not.toHaveBeenCalled();
+  });
+
   it("adds a UI-only item to a bundle with several apps", async () => {
     fs.writeFileSync(
       path.join(cwd, "databricks.yml"),

@@ -131,15 +131,13 @@ if (fs.existsSync(sharedBin)) {
     fs.cpSync(sharedCliDist, tmpCliDist, { recursive: true });
   }
 
-  // The CLI imports leaf modules that live outside dist/cli (e.g.
-  // `naming.ts`, referenced by the `plugin promote` command). Copy them to
-  // tmp/dist so the CLI's relative imports resolve in the published tarball.
-  const sharedNaming = path.join(
-    __dirname,
-    "../packages/shared/dist/naming.js",
-  );
-  if (fs.existsSync(sharedNaming)) {
-    fs.copyFileSync(sharedNaming, "tmp/dist/naming.js");
+  // The CLI imports leaf modules outside dist/cli: `plugin add` uses
+  // plugin.js, which also imports naming.js. Ship both in each SDK tarball.
+  for (const file of ["naming.js", "plugin.js"]) {
+    fs.copyFileSync(
+      path.join(__dirname, "../packages/shared/dist", file),
+      path.join("tmp/dist", file),
+    );
   }
 
   // The doctor command reaches the SDK through the shared workspace-client

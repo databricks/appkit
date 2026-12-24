@@ -3,6 +3,10 @@ import path from "node:path";
 
 import { Lang, parse, type SgNode } from "@ast-grep/napi";
 
+import {
+  assertSinglePostgresPlugin,
+  hasConflictingPostgresPlugins,
+} from "../../../plugin";
 import { JS_IDENTIFIER } from "./constants";
 
 /** Server entry candidates within the server root, in priority order. */
@@ -117,10 +121,11 @@ export function registerPluginInServer(
   ])[0];
 }
 
-/** Registers the entries in order with a single write, so a dev server restarts once. */
+/** Registers with one write, or preflights the same batch without changing the file. */
 export function registerPluginsInServer(
   serverRoot: string,
   entries: RegisterEntry[],
+  { dryRun = false }: { dryRun?: boolean } = {},
 ): RegisterResult[] {
   const serverFile = findServerFile(serverRoot);
   if (!serverFile) {
@@ -138,7 +143,7 @@ export function registerPluginsInServer(
     if (output !== undefined) content = output;
     return r.status === "skipped" ? r : { ...r, file };
   });
-  if (content !== original) fs.writeFileSync(serverFile, content);
+  if (!dryRun && content !== original) fs.writeFileSync(serverFile, content);
   return results;
 }
 
@@ -172,8 +177,13 @@ function registerInSource(
     };
   }
 
-  if (arrayElementNames(arr).has(exportName)) {
+  const registered = arrayElementNames(arr);
+  if (registered.has(exportName)) {
     return { status: "already" };
+  }
+  // Existing apps may run both pools. Only reject a new conflict.
+  if (!hasConflictingPostgresPlugins(registered)) {
+    assertSinglePostgresPlugin(new Set([...registered, exportName]));
   }
 
   const edits = [];

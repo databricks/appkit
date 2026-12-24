@@ -134,7 +134,7 @@ columns. Generate the table types before authoring operations.
 
 ```ts
 // server/database/policies.ts
-import { definePolicy, type PolicyContext } from "@databricks/appkit/beta";
+import { definePolicy, type PolicyContext } from "@databricks/appkit";
 
 export const signedIn = definePolicy({ allow: () => true });
 
@@ -154,7 +154,7 @@ export const ownNote = definePolicy({
 
 ```ts
 // server/database/routes/notes.ts
-import { defineOperation } from "@databricks/appkit/beta";
+import { defineOperation } from "@databricks/appkit";
 import { z } from "zod";
 
 import { noteAuthor, signedIn } from "../policies";
@@ -359,12 +359,12 @@ exception text are not returned. An unknown write outcome is not permission to r
 ## Browser client and React hooks
 
 ```tsx
-import { databaseApi } from "@databricks/appkit-ui/js/beta";
+import { databaseApi } from "@databricks/appkit-ui/js";
 import {
   skipToken,
   useDatabaseMutation,
   useDatabaseQuery,
-} from "@databricks/appkit-ui/react/beta";
+} from "@databricks/appkit-ui/react";
 
 const all = useDatabaseQuery("notes.list");
 const selected = useDatabaseQuery(

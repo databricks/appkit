@@ -40,8 +40,9 @@ import { someBetaPlugin } from "@databricks/appkit/beta";
 `@databricks/appkit-ui` mirrors the same pattern:
 
 ```typescript
-import { SomeComponent } from "@databricks/appkit-ui/react/beta";
-import { someUtil } from "@databricks/appkit-ui/js/beta";
+import { databaseApi } from "@databricks/appkit-ui/js";
+import { useDatabaseQuery } from "@databricks/appkit-ui/react";
+import { useAiSearchQuery } from "@databricks/appkit-ui/react/beta";
 ```
 
 ## CLI Commands

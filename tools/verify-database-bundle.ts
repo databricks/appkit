@@ -31,12 +31,12 @@ const fixture: Record<string, string> = {
   "tsdown.server.config.ts": `import { appkitServerConfig } from "@databricks/appkit/tsdown";
 export default appkitServerConfig();
 `,
-  "config/database/schema.ts": `import { defineSchema, id, text } from "@databricks/appkit/beta";
+  "config/database/schema.ts": `import { defineSchema, id, text } from "@databricks/appkit";
 export const schema = defineSchema(({ table }) => ({
   notes: table("notes", { id: id(), body: text().notNull() }),
 }));
 `,
-  "server/database/routes/notes.ts": `import { defineOperation } from "@databricks/appkit/beta";
+  "server/database/routes/notes.ts": `import { defineOperation } from "@databricks/appkit";
 import { z } from "zod";
 export const getNote = defineOperation({
   name: "notes.get",
@@ -55,7 +55,7 @@ export const searchNotes = defineOperation({
   execute: ({ input, db }) => db.notes.where({ body: { ilike: input.q } }).all(),
 });
 `,
-  "server/database/routes/stats.ts": `import { defineOperation } from "@databricks/appkit/beta";
+  "server/database/routes/stats.ts": `import { defineOperation } from "@databricks/appkit";
 import { z } from "zod";
 export const countNotes = defineOperation({
   name: "notes.count",
@@ -80,8 +80,8 @@ console.log(JSON.stringify({ tables: Object.keys(schema.$tables), operations }))
 };
 
 async function main(): Promise<void> {
-  await fs.access(path.join(appkit, "dist/beta.js")).catch(() => {
-    throw new Error("Build first: packages/appkit/dist/beta.js is missing.");
+  await fs.access(path.join(appkit, "dist/index.js")).catch(() => {
+    throw new Error("Build first: packages/appkit/dist/index.js is missing.");
   });
   const root = await fs.mkdtemp(
     path.join(os.tmpdir(), "appkit-database-bundle-"),

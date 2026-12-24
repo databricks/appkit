@@ -74,7 +74,8 @@ const GENERATED = `
 `;
 
 const IMPORTS = `
-  import { databaseApi } from "@databricks/appkit-ui/js/beta";
+  import "vite/client";
+  import { databaseApi } from "@databricks/appkit-ui/js";
   import {
     type DatabaseApiError,
     type DatabaseMutationName,
@@ -86,7 +87,7 @@ const IMPORTS = `
     useDatabaseMutation,
     useDatabaseQuery,
     skipToken,
-  } from "@databricks/appkit-ui/react/beta";
+  } from "@databricks/appkit-ui/react";
 `;
 
 test("names, inputs, and answers come from the generated operations", () => {
@@ -202,6 +203,22 @@ export async function Rejected() {
 `);
 });
 
+test("beta database imports retain the stable client and hook types", () => {
+  expect(
+    compileTypeProbe(`
+    ${IMPORTS}
+    ${GENERATED}
+    import * as hooks from "@databricks/appkit-ui/react/beta";
+    import * as client from "@databricks/appkit-ui/js/beta";
+    const query: typeof useDatabaseQuery = hooks.useDatabaseQuery;
+    const mutation: typeof useDatabaseMutation = hooks.useDatabaseMutation;
+    const skip: typeof skipToken = hooks.skipToken;
+    const api: typeof databaseApi = client.databaseApi;
+    const note: hooks.DatabaseOperationOutput<"notes.get"> = await api.execute("notes.get", { id: 1 });
+  `),
+  ).toEqual([]);
+});
+
 test("removed entity CRUD hooks, types, and serializer shapes are not exported", () => {
   const removedHooks = [
     "useDatabaseList",
@@ -229,13 +246,14 @@ test("removed entity CRUD hooks, types, and serializer shapes are not exported",
   ];
   expectEachProbeRejected(
     [
+      `import "vite/client";`,
       ...removedHooks.map(
         (name) =>
-          `// @ts-expect-error TS2694 ${name} is removed\nexport type Removed_${name} = import("@databricks/appkit-ui/react/beta").${name};`,
+          `// @ts-expect-error TS2694 ${name} is removed\nexport type Removed_${name} = import("@databricks/appkit-ui/react").${name};`,
       ),
       ...removedClient.map(
         (name) =>
-          `// @ts-expect-error TS2694 ${name} is removed\nexport type Client_${name} = import("@databricks/appkit-ui/js/beta").${name};`,
+          `// @ts-expect-error TS2694 ${name} is removed\nexport type Client_${name} = import("@databricks/appkit-ui/js").${name};`,
       ),
     ].join("\n"),
   );

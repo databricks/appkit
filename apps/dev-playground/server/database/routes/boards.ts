@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { defineOperation } from "@databricks/appkit/beta";
+import { defineOperation } from "@databricks/appkit";
 import { z } from "zod";
 
 import { signedIn } from "../policies";
