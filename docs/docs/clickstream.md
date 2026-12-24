@@ -1,6 +1,52 @@
 # Clickstream for Apps Analytics (beta)
 
-Send Analytics v1 events to your app's telemetry collector. Enable app telemetry and redeploy first. The collector runs alongside the app. A request to `localhost` in the browser would go to the visitor's machine instead.
+Record page views, actions and Web Vitals on the Apps Analytics page without constructing OpenTelemetry records. After enabling app telemetry, installing a relay below and redeploying, initialize the browser client once, after any required consent:
+
+```ts
+import { clickstream } from "@databricks/appkit/beta/clickstream";
+
+clickstream.init({ webVitals: true });
+
+// In your export success handler:
+clickstream.track("report_exported", { format: "csv", rows: 1240 });
+```
+
+This is separate from the [SQL Analytics plugin](./plugins/analytics.md) and [AppKit usage reporting](./privacy.mdx). An upgrade or import alone does not start collection. The collector runs alongside the app. A request to `localhost` in the browser would go to the visitor's machine instead.
+
+## Install the browser client
+
+In a frontend build project, install the full SDK and keep its lockfile. The beta import bundles only the standalone browser client and `web-vitals`. It needs no React or AppKit server. Target ES2022 module browsers with Web Crypto (HTTPS or localhost), fetch and TextEncoder.
+
+```sh
+npm install --save-dev --save-exact @databricks/appkit
+```
+
+For a Python deployment, keep the npm project **outside** the Python source tree. Before each upload, run this from that build project with `../python-app/static` already present:
+
+```sh
+npm ci
+entry=$(node -p "require.resolve('@databricks/appkit/beta/clickstream')")
+cp "$entry" ../python-app/static/clickstream.js
+```
+
+Deploy only `python-app/`. Include the generated JavaScript with its license notice in the artifact, not source control. Do not upload `node_modules`, the npm lockfile or a root `package.json`, which triggers a Node build on Apps. Serve the file as JavaScript and use a module script on the page:
+
+```html
+<script type="module">
+  import { clickstream } from "/static/clickstream.js";
+  clickstream.init({ webVitals: true });
+</script>
+```
+
+## Choose what to collect
+
+- `init()` sends one initial page view. Repeating it while running has no effect. In a single-page app, call `clickstream.page()` after each committed navigation. The client does not patch browser history or capture clicks, forms or text.
+- Both options default to false. `webVitals: true` reports supported LCP, INP, CLS, FCP and TTFB measurements for the document. `includePath: true` adds the pathname only, without query, fragment or referrer. Review your routes first. Without paths, counts still work but route breakdowns do not.
+- Use fixed lowercase action names and property keys beginning with a letter, with letters, digits, dots or underscores between words. Use at most 128 characters. Invalid actions such as `Report Exported` or `user_count` are dropped. Invalid paths and properties are omitted. The client keeps up to 50 valid properties in key order: booleans, finite numbers and strings up to 1,024 characters. Filters for reserved names and private-looking values are not a substitute for reviewing your data.
+- A random session ID and last activity time live in tab `sessionStorage`, or memory if unavailable. The ID changes after 30 idle minutes. When a popup inherits the same ID as its same-origin opener, Clickstream starts a distinct session and keeps it across reloads. Use `noopener` when opening new windows to prevent storage copying, especially if the opener might close or navigate away before initialization. No user ID or cookie identifies the session.
+- Delivery is best effort. The client holds one pending batch (25 records or 48 KiB), sends after five seconds or when the page becomes hidden and drops overflow. There is no retry or disk queue. `await clickstream.flush()` waits for a delivery attempt, not ingestion. `clickstream.shutdown()` stops collection and discards unsent records. It cannot recall a sent request. Calls before initialization or after shutdown do not buffer. You can initialize again.
+
+To roll back, stop calling `init` and remove the import before downgrading. Refresh cached static assets and keep the relay available until old pages expire. Rows already collected follow your telemetry retention policy.
 
 ## Mount a same-origin relay
 
