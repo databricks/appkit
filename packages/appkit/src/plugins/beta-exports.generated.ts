@@ -8,3 +8,4 @@
 export { aiSearch } from "./ai-search";
 export { design } from "./design";
 export { mcp } from "./mcp";
+export { workspaceMcp } from "./workspace-mcp";
