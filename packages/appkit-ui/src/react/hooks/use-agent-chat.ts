@@ -286,8 +286,8 @@ export function useAgentChat({
       } finally {
         if (abortControllerRef.current === controller) {
           abortControllerRef.current = null;
+          setIsStreaming(false);
         }
-        setIsStreaming(false);
       }
     },
     [agent, endpoint],
