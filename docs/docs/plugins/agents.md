@@ -101,7 +101,7 @@ The non-streaming invoke surface has no way to surface a mid-call approval promp
 
 ### useAgentChat
 
-Set `agent` to a name registered with `agents()`, such as `assistant`.
+Set `agent` to the ID registered by `agents()`.
 
 ```tsx
 import { useAgentChat } from "@databricks/appkit-ui/react";
