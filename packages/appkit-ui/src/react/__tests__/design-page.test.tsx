@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import * as react from "react";
 import {
   type ComponentType,
@@ -9,6 +9,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import * as reactDomClient from "react-dom/client";
+import * as reactRouter from "react-router";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { streamHostModule } from "../../../../appkit/src/plugins/design/stream";
@@ -160,9 +161,14 @@ afterEach(() => {
  * serves it, with its imports and Vite's HMR client stubbed. Returns its HMR
  * event handlers.
  */
-function startHost(load: Load) {
+function startHost(
+  load: Load,
+  bindings: Record<string, () => Promise<unknown>> = {},
+  router = false,
+) {
   const handlers: Record<string, (data: object) => void> = {};
   const modules: Record<string, unknown> = {
+    "virtual:appkit-design-bindings.mjs": { initialBindings: bindings },
     react,
     "react-dom/client": {
       createRoot: (el: HTMLElement) => {
@@ -172,8 +178,9 @@ function startHost(load: Load) {
       },
     },
     "@databricks/appkit-ui/react/beta": { DesignPage },
+    "react-router": reactRouter,
   };
-  const code = streamHostModule("dash")
+  const code = streamHostModule("dash", router)
     .replace(
       /^import \{([^}]*)\} from "([^"]+)";$/gm,
       (_, names, from) =>
@@ -183,11 +190,138 @@ function startHost(load: Load) {
     .replaceAll("import.meta.hot", "hot")
     .replace("import(/* @vite-ignore */", "load(");
   const hot = {
+    accept: vi.fn(),
     on: (e: string, fn: (data: object) => void) => (handlers[e] = fn),
   };
   new Function("modules", "hot", "load", code)(modules, hot, load);
   return handlers;
 }
+
+test("a streamed binding can read the design route and link to another preview", async () => {
+  document.body.innerHTML = '<div id="root"></div>';
+  const url = location.href;
+  history.replaceState(null, "", "/design/__stream/dash");
+  function Binding({ children }: { children: () => ReactNode }) {
+    const { pathname } = reactRouter.useLocation();
+    return (
+      <>
+        <reactRouter.Link to="/orders">{pathname}</reactRouter.Link>
+        {children()}
+      </>
+    );
+  }
+  try {
+    await act(async () => {
+      startHost(
+        async () => ({ default: () => <main>Dashboard</main> }),
+        {
+          "/src/design/bindings/dash.tsx": async () => ({
+            default: Binding,
+            source: { kind: "live" },
+          }),
+        },
+        true,
+      );
+    });
+    expect(
+      screen.getByRole("link", { name: "/__stream/dash" }).getAttribute("href"),
+    ).toBe("/design/orders");
+    expect(screen.getByRole("main").textContent).toBe("Dashboard");
+  } finally {
+    history.replaceState(null, "", url);
+  }
+});
+
+test("the final stream remount replaces the page, not its binding", async () => {
+  document.body.innerHTML = '<div id="root"></div>';
+  const mounted = vi.fn();
+  const other = vi.fn();
+  function Binding({
+    children,
+    source,
+  }: {
+    children: (props: { text: string }) => ReactNode;
+    source: { revision: string };
+  }) {
+    useEffect(() => {
+      mounted();
+    }, []);
+    return children({ text: source.revision });
+  }
+  const handlers = await act(async () =>
+    startHost(
+      async () => ({
+        default: ({ text }: { text?: string }) => <h1>{text}</h1>,
+      }),
+      {
+        "/src/design/bindings/dash.tsx": async () => ({
+          source: { kind: "fixture", revision: "sample" },
+          default: Binding,
+        }),
+        "/src/design/bindings/other.tsx": other,
+      },
+    ),
+  );
+  const first = screen.getByText("sample");
+  handlers["appkit:stream"]({ name: "dash", done: true });
+  handlers["vite:afterUpdate"]({});
+  await waitFor(() => expect(screen.getByText("sample")).not.toBe(first));
+  expect(mounted).toHaveBeenCalledOnce();
+  expect(other).not.toHaveBeenCalled();
+});
+
+test("a binding failure keeps the whole preview and retries after a hot edit", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  document.body.innerHTML = '<div id="root"></div>';
+  const binding = draftStore("ready");
+  function Binding({ children }: { children: () => ReactNode }) {
+    const state = useSyncExternalStore(binding.subscribe, binding.get);
+    if (state === "broken") throw new Error("Temporary binding failure");
+    return (
+      <>
+        <header>Deliveries</header>
+        {children()}
+      </>
+    );
+  }
+  let row = "Lisbon";
+  const handlers = await act(async () =>
+    startHost(async () => ({ default: () => <main>{row}</main> }), {
+      "/src/design/bindings/dash.tsx": async () => ({
+        default: Binding,
+        source: { kind: "live" },
+      }),
+    }),
+  );
+  expect(screen.getByText("Lisbon")).toBeTruthy();
+  act(() => binding.set("broken"));
+  const previous = shell().querySelector("[data-design-last-good]");
+  expect(previous?.textContent).toContain("Lisbon");
+  expect(previous?.textContent).toContain("Deliveries");
+  expect(shell().hasAttribute("data-design-rendered")).toBe(false);
+  binding.set("ready");
+  row = "Paris";
+  handlers["vite:afterUpdate"]({});
+  await screen.findByText("Paris");
+  expect(document.querySelectorAll("[data-design-page]")).toHaveLength(1);
+  expect(shell().contains(screen.getByText("Deliveries"))).toBe(true);
+  expect(shell().hasAttribute("data-design-rendered")).toBe(true);
+});
+
+test("a binding without a source fails before the view can start a live query", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  document.body.innerHTML = '<div id="root"></div>';
+  const binding = vi.fn(() => null);
+  await act(async () => {
+    startHost(async () => ({ default: () => null }), {
+      "/src/design/bindings/dash.tsx": async () => ({ default: binding }),
+    });
+  });
+  expect(shell().querySelector("[data-design-error]")?.textContent).toContain(
+    "Invalid design source",
+  );
+  expect(binding).not.toHaveBeenCalled();
+});
 
 /**
  * Every transition between the states a builder reads from the DOM (pending,

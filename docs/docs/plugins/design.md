@@ -36,7 +36,7 @@ await createApp({
 | `/design` | `client/src/design/index.tsx` |
 | `/design/<name>` | `client/src/design/pages/<name>.tsx` |
 
-Each file's default export is the page, rendered on its own at full size with the app's styles (`client/src/index.css`). Anything else under `/design` returns 404. The page names `index` and anything starting with `__` are reserved (`pages/index.tsx` would collide with `/design`, and `__status` is the plugin's own endpoint), so such files aren't served or listed. Pages hot-reload like the rest of the app. The requested page is loaded directly and other pages only when navigated to, so an unfinished draft only breaks its own URL.
+Each file's default export is the page, rendered on its own at full size with the app's styles (`client/src/index.css`). Unknown design paths return 404. The page names `index` and anything starting with `__` are reserved (`pages/index.tsx` would collide with `/design`, and `__status` is the plugin's own endpoint), so such files aren't served or listed. Pages hot-reload like the rest of the app. The requested page is loaded directly and other pages only when navigated to, so an unfinished draft only breaks its own URL.
 
 When the app has `react-router` (the app template does), design pages share a router whose basename is `/design`. Links between them stay inside `/design`, and keep working when the pages are later promoted into the app's own routes:
 
@@ -65,6 +65,88 @@ export default function DesignPage() {
   );
 }
 ```
+
+## Preview a typed analytics view
+
+An optional binding keeps the query and title mounted while you edit a draft. Pages without a binding receive no props. Without `designScope`, `useAnalyticsQuery` calls live analytics even on a design page.
+
+Use matching releases of `@databricks/appkit` and `@databricks/appkit-ui` that support design bindings and scoped queries. Enable `design()` for previews and `analytics()` for live queries. If your template doesn't include `msw@2.15.0`, add it as a development dependency and update your lockfile. With pnpm 11, set `msw: false` under `allowBuilds` in `pnpm-workspace.yaml`. No browser worker is needed.
+
+For example, suppose `config/queries/deliveries.sql` is a read-only query with no parameters and one string column, `destination`. The view needs only its typed result:
+
+```tsx
+// client/src/design/pages/deliveries.tsx
+import type { UseAnalyticsQueryResult } from "@databricks/appkit-ui/react";
+
+type Delivery = { destination: string };
+
+export default function Deliveries({ query }: { query: UseAnalyticsQueryResult<Delivery[]> }) {
+  if (query.error) return <p>{query.error}</p>;
+  if (!query.data) return <p>Loading</p>;
+  return <main>{query.data.map(row => row.destination).join(", ") || "No deliveries"}</main>;
+}
+```
+
+The host loads the matching binding for both `/design/deliveries` and `/design/__stream/deliveries`. Import the view **as a type** so a draft edit doesn't reload the binding. With generated query types, the hook infers the row type from the query name.
+
+```tsx
+// client/src/design/bindings/deliveries.tsx
+import type { ComponentProps } from "react";
+import { Badge, useAnalyticsQuery } from "@databricks/appkit-ui/react";
+import type { DesignBindingProps } from "@databricks/appkit-ui/react/beta";
+import type Deliveries from "../pages/deliveries";
+
+type Props = DesignBindingProps<ComponentProps<typeof Deliveries>>;
+export const source = { kind: "fixture", revision: "sample" } satisfies Props["source"];
+
+export default function Binding({ source, children }: Props) {
+  const designScope = source.kind === "fixture" ? source : undefined;
+  const query = useAnalyticsQuery("deliveries", undefined, { designScope });
+  return (
+    <>
+      <header className="flex items-center gap-2">
+        <h1>Deliveries</h1>
+        {designScope && <Badge variant="outline">Sample data</Badge>}
+      </header>
+      {children({ query })}
+    </>
+  );
+}
+```
+
+Show the badge once, wherever you render the title, even while loading or showing empty results or errors.
+
+To [lock in the draft](#tsx-drafts), move the view to `design/index.tsx` and its binding to `design/bindings/index.tsx`. Update the type import to `../index` without changing `source`.
+
+To connect live data, change only `source` to `{ kind: "live" }`. Vite may reload the page. Outside the preview, pass `useAnalyticsQuery("deliveries")` to the same view without importing the binding.
+
+### Serve and test synthetic rows
+
+The development server loads `server/design/fixtures.ts` only for explicit fixture requests. Register each supported revision and query as a POST handler. Use synthetic data only.
+
+```ts
+// server/design/fixtures.ts
+import { getResponse, http } from "msw";
+
+export const handlers = [
+  http.post("*/design/__fixtures/sample/deliveries", () => {
+    const data = [{ destination: "Lisbon" }];
+    return new Response(`data: ${JSON.stringify({ type: "result", data })}\n\n`, {
+      headers: { "Content-Type": "text/event-stream" },
+    });
+  }),
+];
+
+export function resolveFixture(request: Request) {
+  return getResponse(handlers, request);
+}
+```
+
+In Node component tests, register the same handlers with `setupServer(...handlers)` from `msw/node`. Listen with `onUnhandledRequest: "error"`, resolve relative fetch URLs against the test origin and close the server after the suite. Don't import the fixture module into your app's server or client entry.
+
+- Use small, parameterless `JSON_ARRAY` queries. An empty array is a result. Missing handlers, redirects, wrong content types, malformed events and streams ending before a result fail without a live retry.
+- Use a new URL-safe revision for each data change. Identical requests share a result only within a revision and a loaded copy of the hook's store, not across tabs, frames, reloads or duplicate SDK copies.
+- A scope selects the transport for that hook call. It doesn't restrict other code or prevent a draft from making its own live requests. A referrer never selects fixtures.
 
 ## Mapping elements to source
 

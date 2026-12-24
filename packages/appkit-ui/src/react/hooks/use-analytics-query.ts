@@ -117,8 +117,31 @@ export function useAnalyticsQuery<
   const maxParametersSize = options?.maxParametersSize ?? 100 * 1024;
   const autoStart = options?.autoStart ?? true;
 
-  const devMode = getDevMode();
-  const urlSuffix = `/api/analytics/query/${encodeURIComponent(queryKey)}${devMode}`;
+  const fixture = options?.designScope !== undefined;
+  const revision = options?.designScope?.revision;
+  let urlSuffix = "";
+  let scopeError: string | null = null;
+  if (!fixture) {
+    urlSuffix = `/api/analytics/query/${encodeURIComponent(queryKey)}${getDevMode()}`;
+  } else if (!import.meta.env.DEV) {
+    scopeError = "Design fixtures are only available in development";
+  } else if (
+    typeof revision !== "string" ||
+    !/^[A-Za-z0-9_~-][A-Za-z0-9_.~-]*$/.test(revision) ||
+    !queryKey.trim() ||
+    queryKey === "." ||
+    queryKey === ".." ||
+    /[\\/]/.test(queryKey)
+  ) {
+    scopeError = "Invalid design revision or query name";
+  } else if (
+    format !== "JSON_ARRAY" ||
+    (parameters != null && Object.keys(parameters).length > 0)
+  ) {
+    scopeError = "Design fixtures require a parameterless JSON_ARRAY query";
+  } else {
+    urlSuffix = `/design/__fixtures/${revision}/${encodeURIComponent(queryKey)}`;
+  }
 
   type ResultType = InferResultByFormat<T, K, F>;
 
@@ -128,13 +151,13 @@ export function useAnalyticsQuery<
     unpublish: unpublishWarehouseStatus,
   } = useAnalyticsWarehousePublisher(publisherId, queryKey);
 
-  if (!queryKey || queryKey.trim().length === 0) {
+  if (!fixture && (!queryKey || queryKey.trim().length === 0)) {
     throw new Error(
       "useAnalyticsQuery: 'queryKey' must be a non-empty string.",
     );
   }
 
-  const stableParameters = useStableParams(parameters);
+  const stableParameters = useStableParams(fixture ? undefined : parameters);
 
   const payload = useMemo(() => {
     try {
@@ -172,19 +195,21 @@ export function useAnalyticsQuery<
   );
   const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 
-  const start = useCallback(() => store.start(cacheKey), [cacheKey]);
+  const start = useCallback(() => {
+    if (!fixture) store.start(cacheKey);
+  }, [fixture, cacheKey]);
 
   // Register with the shared store on mount / key change; release on cleanup.
   // The store starts the request on first retain of a key and reuses the
   // in-flight request for later subscribers.
   useEffect(() => {
-    if (payload === null) return;
+    if (scopeError || payload === null) return;
     return store.retain(
       cacheKey,
-      { url: urlSuffix, payload, format },
+      { url: urlSuffix, payload, format, fixture },
       autoStart,
     );
-  }, [cacheKey, urlSuffix, payload, format, autoStart]);
+  }, [cacheKey, urlSuffix, payload, format, autoStart, fixture, scopeError]);
 
   // Mirror this instance's warehouse status into the nearest resource-status
   // provider while the request is in flight; clear the slot once it settles.
@@ -210,9 +235,10 @@ export function useAnalyticsQuery<
     loading: snapshot.loading,
     // A serialization failure never creates a store entry, so surface it here.
     error:
-      payload === null
+      scopeError ??
+      (payload === null
         ? "Failed to serialize query parameters"
-        : snapshot.error,
+        : snapshot.error),
     errorCode: snapshot.errorCode,
     warehouseStatus: snapshot.warehouseStatus,
   };

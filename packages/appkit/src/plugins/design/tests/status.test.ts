@@ -102,6 +102,45 @@ describe("/design/__status", () => {
     });
   });
 
+  test("only the page whose binding changed needs a fresh paint", async () => {
+    const { app, handler } = start();
+    const design = path.join(app, "client/src/design");
+    const binding = path.join(design, "bindings/index.tsx");
+    const status = "/design/__status";
+    const get = async () => (await call(handler, "GET", status)).json;
+    const paint = (page: string) =>
+      call(handler, "POST", status, { page, ok: true });
+    writeIndex(app, "export default () => null;");
+    fs.mkdirSync(path.join(design, "pages"));
+    fs.mkdirSync(path.dirname(binding));
+    fs.writeFileSync(
+      path.join(design, "pages/orders.tsx"),
+      "export default () => null;",
+    );
+    await paint("orders");
+    await paint("index");
+    expect((await get()).ready).toBe(true);
+
+    const expectFreshPaint = async () => {
+      expect(await get()).toMatchObject({
+        ready: false,
+        waitingFor: "paint",
+        pages: [
+          { name: "index", rendered: false, errors: null },
+          { name: "orders", state: "ready" },
+        ],
+      });
+      await paint("index");
+      expect(await get()).toMatchObject({ ready: true, waitingFor: null });
+    };
+    fs.writeFileSync(binding, "export const source = { kind: 'live' };");
+    await expectFreshPaint();
+    fs.utimesSync(binding, new Date(), new Date(Date.now() + 5000));
+    await expectFreshPaint();
+    fs.unlinkSync(binding);
+    await expectFreshPaint();
+  });
+
   // Not a dashboard: a multi-page tool with a settings form.
   // Not a dashboard: a multi-page tool with a settings form.
   test("reports each page and the app as rendered, with errors, from browser reports only", async () => {

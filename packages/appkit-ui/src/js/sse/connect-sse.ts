@@ -18,6 +18,7 @@ export async function connectSSE<Payload = unknown>(
     lastEventId: initialLastEventId = null,
     retryDelay = 2000,
     maxRetries = 3,
+    strictTransport,
     // Matches the server's `streamDefaults.maxEventSize`: a smaller buffer here
     // turns a legal server event into "Buffer size exceeded" plus retries.
     maxBufferSize = 5 * 1024 * 1024,
@@ -71,12 +72,27 @@ export async function connectSSE<Payload = unknown>(
       method,
       body,
       signal: combinedSignal,
+      ...(strictTransport && { redirect: "error" }),
     });
 
-    clearTimeout(timeoutId);
+    if (!strictTransport) clearTimeout(timeoutId);
 
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}`);
+    }
+
+    if (
+      strictTransport &&
+      response.headers
+        .get("content-type")
+        ?.split(";")[0]
+        .trim()
+        .toLowerCase() !== "text/event-stream"
+    ) {
+      void response.body?.cancel().catch((error) => {
+        console.warn("[connectSSE] Failed to cancel invalid response", error);
+      });
+      throw new Error("Expected text/event-stream");
     }
 
     if (!response.body) {
@@ -84,11 +100,25 @@ export async function connectSSE<Payload = unknown>(
     }
 
     const reader = response.body.getReader();
+    if (strictTransport) {
+      // A synthetic response body need not observe the fetch signal.
+      combinedSignal.addEventListener(
+        "abort",
+        () => {
+          void reader.cancel().catch((error) => {
+            if (error?.name !== "AbortError")
+              console.warn("[connectSSE] Failed to cancel response", error);
+          });
+        },
+        { once: true },
+      );
+    }
     const decoder = new TextDecoder("utf-8");
 
     let buffer = "";
     while (true) {
       const { done, value } = await reader.read();
+      if (strictTransport) timeoutController.signal.throwIfAborted();
       if (done) break;
 
       const decoded = decoder.decode(value, { stream: true });
@@ -114,6 +144,7 @@ export async function connectSSE<Payload = unknown>(
         });
       }
     }
+    clearTimeout(timeoutId);
   } catch (error) {
     clearTimeout(timeoutId);
     if (onError) onError(error);

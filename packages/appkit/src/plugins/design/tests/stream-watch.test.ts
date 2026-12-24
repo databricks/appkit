@@ -285,3 +285,15 @@ test("a finished page first seen as a hot update is updated when mock.ts lands",
     { data: { name: "kpis", done: true } },
   ]);
 });
+
+test("writing a binding alone cannot publish a draft", async () => {
+  const { root, watcher, streamHtml } = start();
+  const binding = path.join(root, "src/design/bindings/dash.tsx");
+  fs.mkdirSync(path.dirname(binding), { recursive: true });
+  fs.writeFileSync(
+    binding,
+    'export const source = {kind:"live"}; export default () => null;',
+  );
+  watcher.emit("add", binding);
+  expect(await streamHtml("dash")).toContain('<div id="root"></div>');
+});

@@ -1,8 +1,12 @@
+import { once } from "node:events";
 import fs from "node:fs";
+import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, test } from "vitest";
+import express from "express";
+import { createServer } from "vite";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { createTestApp, type TestApp } from "../../../testing";
 import { server } from "../../server";
@@ -39,6 +43,7 @@ describe("resolveDesignPage", () => {
     "src/design/index.tsx",
     "src/design/pages/orders.tsx",
     "src/design/pages/legacy.jsx",
+    "src/design/bindings/orders.tsx",
   ]);
 
   test("/design is the index page", () => {
@@ -64,6 +69,7 @@ describe("resolveDesignPage", () => {
     for (const p of [
       "/design/missing",
       "/design/a/b",
+      "/design/bindings/orders",
       "/design/../secret",
       "/design/orders.tsx",
     ]) {
@@ -370,11 +376,15 @@ describe("builderOrigin", () => {
 
 describe("page entry", () => {
   // root: the app's client folder (default: a fresh one, no react-router).
-  const load = (file: string, root = path.join(tmp(), "client")) => {
+  const load = (
+    file: string,
+    root = path.join(tmp(), "client"),
+    kind = "page",
+  ) => {
     const plugin = designVitePlugin();
     (plugin.configResolved as (c: { root: string }) => void)({ root });
     return (plugin.load as (id: string) => Promise<string | undefined>)(
-      `\0virtual:appkit-design-page:${file}.mjs`,
+      `\0virtual:appkit-design-${kind}:${file}.mjs`,
     );
   };
 
@@ -417,17 +427,261 @@ describe("page entry", () => {
     return path.join(app, "client");
   };
 
-  test("uses the router only when the app has react-router 7+", async () => {
-    expect(await load("index.tsx", routerAt("7.18.0"))).toContain(
-      'from "react-router"',
-    );
-    // An older react-router (e.g. hoisted by pnpm) has no createBrowserRouter.
-    expect(await load("index.tsx", routerAt("5.3.4"))).not.toContain(
-      "react-router",
-    );
-    expect(await load("index.tsx")).not.toContain("react-router");
-  });
+  test.each([
+    ["page", "index.tsx"],
+    ["stream", "orders"],
+  ])(
+    "%s uses the router only when the app has react-router 7+",
+    async (kind, file) => {
+      expect(await load(file, routerAt("7.18.0"), kind)).toContain(
+        'from "react-router"',
+      );
+      // pnpm can hoist an incompatible router.
+      expect(await load(file, routerAt("5.3.4"), kind)).not.toContain(
+        "react-router",
+      );
+      expect(await load(file, undefined, kind)).not.toContain("react-router");
+    },
+  );
 });
+
+test("a new preview sees binding changes before Vite's watcher fires", async () => {
+  const binding = "src/design/bindings/orders.tsx";
+  const root = clientWith([binding]);
+  const vite = await createServer({
+    root,
+    configFile: false,
+    plugins: [designVitePlugin()],
+    server: { host: "127.0.0.1", port: 0, watch: null, ws: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  try {
+    await vite.listen();
+    const url = new URL(
+      "/@id/__x00__virtual:appkit-design-bindings.mjs",
+      vite.resolvedUrls?.local[0],
+    );
+    const bindings = async () => {
+      const response = await fetch(url);
+      expect(response.ok).toBe(true);
+      return response.text();
+    };
+    expect(await bindings()).toContain(binding);
+    fs.unlinkSync(path.join(root, binding));
+    expect(await bindings()).not.toContain(binding);
+    fs.writeFileSync(path.join(root, binding), PAGE);
+    expect(await bindings()).toContain(binding);
+  } finally {
+    await vite.close();
+  }
+});
+
+test("adding or removing a binding does not reload every connected app tab", async () => {
+  const root = clientWith({
+    "src/design/index.tsx": PAGE,
+    "stub.js": "export {};",
+  });
+  const vite = await createServer({
+    root,
+    configFile: false,
+    plugins: [designVitePlugin()],
+    resolve: {
+      alias: [
+        {
+          find: /^(react|react-dom\/client|@databricks\/appkit-ui\/react\/beta)$/,
+          replacement: path.join(root, "stub.js"),
+        },
+      ],
+    },
+    server: { middlewareMode: true, watch: null, ws: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  try {
+    const client = vite.environments.client;
+    const send = vi.spyOn(client.hot, "send");
+    const entry = "virtual:appkit-design-page:index.tsx.mjs";
+    await client.transformRequest(entry);
+    const mod = await client.moduleGraph.getModuleByUrl(entry);
+    for (const dep of mod?.importedModules ?? [])
+      await client.transformRequest(dep.url);
+    const file = path.join(root, "src/design/bindings/other.tsx");
+    for (const event of ["add", "unlink"] as const) {
+      send.mockClear();
+      vite.watcher.emit(event, file);
+      await vi.waitFor(() => expect(send).toHaveBeenCalled());
+      expect(send).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: "full-reload" }),
+      );
+      expect(send).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "update" }),
+      );
+    }
+  } finally {
+    await vite.close();
+  }
+});
+
+test("status checks imports of the selected binding without failing unrelated pages", async () => {
+  const root = clientWith({
+    "src/design/index.tsx": PAGE,
+    "src/design/pages/orders.tsx": PAGE,
+    "src/design/bindings/index.tsx": `import './broken';\n${PAGE}`,
+    "src/design/bindings/broken.ts": "export const bad = {;",
+  });
+  const vite = await createServer({
+    root,
+    configFile: false,
+    logLevel: "silent",
+    plugins: [designVitePlugin()],
+    server: { host: "127.0.0.1", port: 0, hmr: false, ws: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  try {
+    await vite.listen();
+    const response = await fetch(
+      new URL("/design/__status", vite.resolvedUrls?.local[0]),
+    );
+    expect(await response.json()).toMatchObject({
+      compiled: false,
+      ready: false,
+      waitingFor: "compile",
+      compileError: expect.stringContaining("broken.ts"),
+      pages: [
+        { name: "index", state: "compile-error" },
+        { name: "orders", compiled: true },
+      ],
+    });
+  } finally {
+    await vite.close();
+  }
+});
+
+test.each([true, false])(
+  "explicit fixture POSTs only (parsed JSON: %s)",
+  async (parsed) => {
+    const app = tmp();
+    const cwd = process.cwd();
+    process.chdir(app);
+    const plugin = designVitePlugin();
+    process.chdir(cwd);
+    const vite = await createServer({
+      appType: "custom",
+      root: path.join(app, "client"),
+      configFile: false,
+      plugins: [plugin],
+      server: { middlewareMode: true, hmr: false, ws: false },
+      optimizeDeps: { noDiscovery: true },
+    });
+    const api = express();
+    if (parsed) api.use(express.json());
+    api.use(vite.middlewares);
+    api.use((_req, res) => res.sendStatus(418));
+    const server = api.listen(0, "127.0.0.1");
+    try {
+      await once(server, "listening");
+      const { port } = server.address() as AddressInfo;
+      const base = `http://127.0.0.1:${port}`;
+      const fixtures = `${base}/design/__fixtures/`;
+      const url = "v1/orders";
+      const post = (target = url, body: unknown = { format: "JSON_ARRAY" }) =>
+        fetch(new URL(target, fixtures), {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            cookie: "private",
+            referer: base + "/design/orders",
+          },
+          body: JSON.stringify(body),
+          redirect: "error",
+        });
+      expect((await post()).status).toBe(404);
+      const file = path.join(app, "server/design/fixtures.ts");
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(
+        file,
+        `
+      let aborted = false;
+      let cancelled = false;
+      export async function resolveFixture(request) {
+        if (request.headers.has("cookie") || request.headers.has("referer")) throw new Error("forwarded credentials");
+        if ((await request.json()).format !== "JSON_ARRAY") throw new Error("wrong body");
+        const path = new URL(request.url).pathname;
+        if (path.endsWith("/redirect")) return Response.redirect("http://localhost/api/analytics/query/orders");
+        if (path.endsWith("/pending")) {
+          request.signal.addEventListener("abort", () => { aborted = true; });
+          return new Response(new ReadableStream({
+            start(controller) { controller.enqueue(new TextEncoder().encode(": waiting\\n\\n")); },
+            cancel() { cancelled = true; },
+          }), { headers: {"content-type":"text/event-stream"} });
+        }
+        if (path.endsWith("/broken")) throw new Error("failed");
+        if (path.endsWith("/wrong")) return new Response(new ReadableStream({
+          cancel() { throw new Error("cleanup failed"); },
+        }), { headers: { "content-type": "text/plain" } });
+        if (path === "/design/__fixtures/v1/orders" || (path.endsWith("/closed") && aborted && cancelled)) {
+          return new Response('data: {"type":"result","data":[]}\\n\\n', {
+            headers: { "content-type": "text/event-stream; charset=utf-8" },
+          });
+        }
+      }
+    `,
+      );
+      const response = await post();
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toBe("text/event-stream");
+      expect(await response.text()).toBe(
+        'data: {"type":"result","data":[]}\n\n',
+      );
+      const pending = await post("v1/pending");
+      const reader = pending.body?.getReader();
+      expect((await reader?.read())?.done).toBe(false);
+      await reader?.cancel();
+      await expect.poll(async () => (await post("v1/closed")).status).toBe(200);
+      expect((await fetch(fixtures + url)).status).toBe(405);
+      expect((await post(url, { format: "ARROW_STREAM" })).status).toBe(400);
+      expect(
+        (
+          await post(url, {
+            format: "JSON_ARRAY",
+            parameters: { id: 1 },
+          })
+        ).status,
+      ).toBe(400);
+      expect((await post(url + "?revision=other")).status).toBe(400);
+      expect((await post("v2/orders")).status).toBe(404);
+      expect((await post("v1/redirect")).status).toBe(502);
+      const errors = vi
+        .spyOn(vite.config.logger, "error")
+        .mockImplementation(() => {});
+      expect((await post("v1/wrong")).status).toBe(502);
+      expect((await post("v1/broken")).status).toBe(500);
+      expect(errors).toHaveBeenCalledWith(
+        expect.stringMatching(/\/v1\/wrong: .*cleanup failed/),
+      );
+      expect(errors).toHaveBeenCalledWith(
+        expect.stringMatching(/\/v1\/broken: .*failed/),
+      );
+      errors.mockRestore();
+      expect((await post("/api/analytics/query/orders")).status).toBe(418);
+      fs.writeFileSync(
+        file,
+        `
+        export function resolveFixture() {
+          return new Response('data: {"type":"result","data":[{"city":"Paris"}]}\\n\\n',
+            {headers:{"content-type":"text/event-stream"}});
+        }
+      `,
+      );
+      await expect
+        .poll(async () => (await post("v2/orders")).text())
+        .toContain("Paris");
+    } finally {
+      server.close();
+      await vite.close();
+      fs.rmSync(app, { recursive: true, force: true });
+    }
+  },
+);
 
 describe("design plugin outside development", () => {
   let app: TestApp<never> | undefined;

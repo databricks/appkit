@@ -334,19 +334,104 @@ export function importsMock(program: unknown): boolean {
   return walk(program);
 }
 
+export const BINDINGS_ID = "virtual:appkit-design-bindings.mjs";
+
+/** Keep the binding mounted across draft remounts. */
+export const BINDING_MODULE = `
+import { lazy } from "react";
+import { initialBindings } from "${BINDINGS_ID}";
+
+let bindings = initialBindings;
+const bindingPath = (name) => "/src/design/bindings/" + name + ".tsx";
+// Accept glob changes here so Vite doesn't reload unrelated tabs.
+if (import.meta.hot) import.meta.hot.accept("${BINDINGS_ID}", async (next) => {
+  if (!next) return;
+  const path = location.pathname.split("/").filter(Boolean);
+  const key = bindingPath(path.length === 1 ? "index" : path.at(-1));
+  const before = bindings[key];
+  bindings = next.initialBindings;
+  const after = bindings[key];
+  if (before && after) {
+    try {
+      if (await before() === await after()) return;
+    } catch {
+      // Let the reloaded preview show the binding error.
+    }
+  }
+  if (before || after) location.reload();
+});
+
+const boundaries = new Set();
+function retryFailed() {
+  for (const boundary of boundaries) {
+    if (boundary.failed) boundary.retry();
+  }
+}
+
+function withBinding(name, render, report, pendingFallback) {
+  const key = bindingPath(name);
+  const loadBinding = async () => {
+    const { default: Binding, source } = await bindings[key]();
+    const live = source?.kind === "live" && source.revision === undefined;
+    const fixture = source?.kind === "fixture" && typeof source.revision === "string" && source.revision;
+    if (!live && !fixture) {
+      throw new Error("Invalid design source for " + name);
+    }
+    return { default: (props) => createElement(Binding, { source }, (pageProps) => render(props, pageProps)) };
+  };
+  class DesignBinding extends Component {
+    state = { Bound: lazy(loadBinding) };
+    failed = false;
+    onError = (error) => {
+      this.failed = true;
+      report?.(error);
+    };
+    componentDidMount() { boundaries.add(this); }
+    componentWillUnmount() { boundaries.delete(this); }
+    retry() {
+      this.failed = false;
+      // React.lazy caches rejected imports.
+      this.setState({ Bound: lazy(loadBinding) });
+    }
+    render() {
+      return createElement(DesignPage,
+        { bindingShell: true, pendingFallback, onError: this.onError, resetKey: this.state.Bound },
+        createElement(this.state.Bound, this.props));
+    }
+  }
+  return (props) => bindings[key] ? createElement(DesignBinding, props) : render(props);
+}
+`;
+
 /**
  * Browser entry of `/design/__stream/<name>`: renders each published version
  * through DesignPage.
  *
  * @internal
  */
-export function streamHostModule(name: string): string {
+export function streamHostModule(name: string, router: boolean): string {
+  const routing = router
+    ? `
+import { Router, createPath } from "react-router";
+// A stream host can only render its own draft.
+const navigation = {
+  createHref: createPath,
+  push: (to) => location.assign(createPath(to)),
+  replace: (to) => location.replace(createPath(to)),
+  go: (delta) => history.go(delta),
+};
+const StreamPreview = bindings[bindingPath(NAME)]
+  ? (props) => createElement(Router, { basename: "/design", location, navigator: navigation }, createElement(Preview, props))
+  : Preview;
+`
+    : "const StreamPreview = Preview;";
   return `
 import { Component, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { DesignPage } from "@databricks/appkit-ui/react/beta";
 import.meta.glob("/src/index.css", { eager: true });
 
+${BINDING_MODULE}
 const NAME = ${JSON.stringify(name)};
 const rootEl = document.getElementById("root");
 
@@ -374,10 +459,14 @@ class Host extends Component {
     return createElement(
       DesignPage,
       { onError: this.onError, resetKey: this.state.reset },
-      createElement(this.props.page, { key: this.state.generation }),
+      createElement(this.props.page, { ...this.props.pageProps, key: this.state.generation }),
     );
   }
 }
+
+const Preview = withBinding(NAME, ({ page, load }, pageProps) =>
+  createElement(Host, { key: load, page, pageProps }));
+${routing}
 
 // Removes Vite's error overlay: a version that doesn't build stays unpublished.
 new MutationObserver(() => document.querySelector("vite-error-overlay")?.remove()).observe(document.body, { childList: true });
@@ -395,7 +484,7 @@ const remount = (ms) => {
 import.meta.hot?.on("vite:afterUpdate", () => {
   if (final) remount(100);
   // Fast Refresh applies the update a moment later; then retry.
-  setTimeout(() => host?.retry(), 50);
+  setTimeout(() => { retryFailed(); host?.retry(); }, 50);
 });
 
 // Whether a version exists: before one, a failed import is still pending.
@@ -437,11 +526,12 @@ async function mount() {
   mounted = ok;
   root ??= createRoot(rootEl);
   // A new Host after a failed version: a fresh DesignPage, without the error.
-  root.render(createElement(Host, { key: ++loads, page }));
+  root.render(createElement(StreamPreview, { load: ++loads, page }));
 }
 import.meta.hot?.on("appkit:stream", (data) => {
   if (data?.name !== NAME) return;
   published = true;
+  retryFailed();
   if (data.done) {
     final = true;
     remount(1000);

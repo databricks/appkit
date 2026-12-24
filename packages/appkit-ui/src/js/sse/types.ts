@@ -22,6 +22,8 @@ export interface ConnectSSEOptions<Payload = unknown> {
   retryDelay?: number;
   /** Maximum number of retry attempts */
   maxRetries?: number;
+  /** Reject redirects and non-SSE responses; time out the full stream. */
+  strictTransport?: boolean;
   /** Request timeout in ms */
   timeout?: number;
   /** Max in-memory buffer size before error. */

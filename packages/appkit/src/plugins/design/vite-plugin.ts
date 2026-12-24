@@ -1,9 +1,18 @@
 import fs from "node:fs";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
+import { Writable } from "node:stream";
 
 import type { Plugin, ViteDevServer } from "vite";
+import { z } from "zod";
 
-import { importsMock, renderablePartial, streamHostModule } from "./stream";
+import {
+  BINDING_MODULE,
+  BINDINGS_ID,
+  importsMock,
+  renderablePartial,
+  streamHostModule,
+} from "./stream";
 
 /** Virtual page entry; `.mjs` so plugin-react doesn't inject Fast Refresh into it. */
 const ENTRY_PREFIX = "virtual:appkit-design-page:";
@@ -90,13 +99,18 @@ export function listDesignPages(clientRoot: string): DesignPageInfo[] {
   return pages;
 }
 
-/** Modification time of a design page's file, or undefined when there is none. */
-function pageVersion(clientRoot: string, name: string): number | undefined {
+function pageVersion(clientRoot: string, name: string) {
   const file = resolveDesignPage(
     clientRoot,
     name === "index" ? "/design" : `/design/${name}`,
   );
-  return file ? fs.statSync(file).mtimeMs : undefined;
+  if (!file) return undefined;
+  const page = fs.statSync(file).mtimeMs;
+  const binding = fs.statSync(
+    path.join(clientRoot, "src/design/bindings", `${name}.tsx`),
+    { throwIfNoEntry: false },
+  );
+  return binding ? `${page}:${binding.mtimeMs}` : page;
 }
 
 /** The app's entry module, from the `<script type="module" src>` of index.html. */
@@ -119,14 +133,13 @@ function appEntry(clientRoot: string): string | undefined {
 type ReportedError = { error: string };
 
 /**
- * Ready: a real (non-placeholder) `index.tsx` rendered since it last changed
- * (`paintedVersion` is its mtime at that report).
+ * Ready: a real `index.tsx` rendered since the page or its binding last changed.
  *
  * @internal
  */
 export function designStatus(
   clientRoot: string,
-  paintedVersion: number | undefined,
+  paintedVersion: ReturnType<typeof pageVersion>,
 ): { ready: boolean; placeholder: boolean; pages: DesignPageInfo[] } {
   const index = resolveDesignPage(clientRoot, "/design");
   const placeholder =
@@ -272,6 +285,7 @@ const pages = Object.keys(import.meta.glob(${JSON.stringify(PAGE_GLOBS)}))
   .map((file) => ({ name: pageName(file), path: pageName(file) === "index" ? "/design" : "/design/" + pageName(file) }))
   .sort((a, b) => (a.name === "index" ? -1 : b.name === "index" ? 1 : a.name.localeCompare(b.name)));
 
+${BINDING_MODULE}
 ${SETTLE_SNIPPET}
 function postStatus(name, ok, error) {
   sendStatus(error ? { page: name, ok, error } : { page: name, ok });
@@ -323,18 +337,19 @@ function Pending() {
 }
 
 // Ready only after a successful render (DesignPage keeps the last good frame).
-// Mounted pages, so a hot update can retry the ones that hit an error.
-const boundaries = new Set();
 function withReady(mod, name) {
   const placeholder = mod.designPlaceholder === true;
-  return class DesignReady extends Component {
+  function reportError(error) {
+    current = { name, ok: false };
+    postStatus(name, false, error?.message ?? String(error));
+  }
+  class DesignReady extends Component {
     state = { reset: 0 };
     // Set by DesignPage (it commits before this component's own lifecycle).
     failed = false;
     onError = (error) => {
       this.failed = true;
-      current = { name, ok: false };
-      postStatus(name, false, error?.message ?? String(error));
+      reportError(error);
     };
     componentDidMount() {
       boundaries.add(this);
@@ -359,10 +374,11 @@ function withReady(mod, name) {
       return createElement(
         DesignPage,
         { onError: this.onError, resetKey: this.state.reset, pendingFallback: createElement(Pending) },
-        createElement(mod.default),
+        createElement(mod.default, this.props.pageProps),
       );
     }
-  };
+  }
+  return withBinding(name, (_, pageProps) => createElement(DesignReady, { pageProps }), reportError, createElement(Pending));
 }
 
 // After a hot edit: drop earlier errors, settle and report again.
@@ -370,9 +386,7 @@ import.meta.hot?.on("vite:afterUpdate", () => {
   sendStatus({ page: current?.name ?? initialPage, reset: true });
   // Fast Refresh applies the edit a moment later; then retry errored boundaries.
   setTimeout(() => {
-    for (const boundary of boundaries) {
-      if (boundary.failed) boundary.retry();
-    }
+    retryFailed();
     schedule();
   }, 50);
 });
@@ -531,6 +545,96 @@ const pageHtml = (
 </html>
 `;
 
+const fixtureBody = z.strictObject({
+  format: z.literal("JSON_ARRAY"),
+  parameters: z.strictObject({}).nullish(),
+});
+
+async function serveFixture(
+  server: ViteDevServer,
+  projectRoot: string,
+  req: IncomingMessage & { body?: unknown },
+  res: ServerResponse,
+) {
+  const fail = (status: number) => {
+    res.statusCode = status;
+    res.end();
+  };
+  if (req.method !== "POST") return fail(405);
+  const url = req.url ?? "";
+  if (
+    !/^\/design\/__fixtures\/[A-Za-z0-9_~-][A-Za-z0-9_.~-]*\/[^/?#]+$/.test(
+      url,
+    ) ||
+    req.headers["content-type"]?.split(";")[0].trim().toLowerCase() !==
+      "application/json"
+  )
+    return fail(400);
+  let body = req.body;
+  try {
+    const query = decodeURIComponent(path.basename(url));
+    if (!query.trim() || query === "." || query === ".." || /[\\/]/.test(query))
+      return fail(400);
+    if (body === undefined) {
+      let raw = "";
+      for await (const chunk of req) {
+        raw += chunk;
+        if (raw.length > 4096) return fail(413);
+      }
+      body = JSON.parse(raw);
+    }
+  } catch {
+    return fail(400);
+  }
+  if (!fixtureBody.safeParse(body).success) return fail(400);
+  const file = path.join(projectRoot, "server/design/fixtures.ts");
+  if (!fs.existsSync(file)) return fail(404);
+  const controller = new AbortController();
+  res.once("close", () => controller.abort());
+  function reportError(error: unknown) {
+    const detail =
+      error instanceof Error ? (error.stack ?? error.message) : String(error);
+    server.config.logger.error(`[design] ${url}: ${detail}`);
+  }
+  try {
+    const { resolveFixture } = await server.ssrLoadModule(file);
+    const request = new Request(new URL(url, "http://localhost"), {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "text/event-stream",
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    const response: unknown = await resolveFixture(request);
+    if (response === undefined) return fail(404);
+    if (!(response instanceof Response)) return fail(502);
+    if (
+      !response.ok ||
+      response.redirected ||
+      !response.body ||
+      response.headers
+        .get("content-type")
+        ?.split(";")[0]
+        .trim()
+        .toLowerCase() !== "text/event-stream"
+    ) {
+      void response.body?.cancel().catch(reportError);
+      return fail(502);
+    }
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-store");
+    await response.body.pipeTo(Writable.toWeb(res), {
+      signal: controller.signal,
+    });
+  } catch (error) {
+    if (!controller.signal.aborted) reportError(error);
+    if (!res.headersSent && !res.destroyed) fail(500);
+    else res.destroy();
+  }
+}
+
 /** @internal `/design`, `/design/<name>`, `/design/__stream/<name>` and `/design/__status`. */
 export function designVitePlugin({
   builderOrigins = [],
@@ -538,10 +642,13 @@ export function designVitePlugin({
   let root = process.cwd();
   // The app folder (the dev server's working directory).
   const projectRoot = process.cwd();
-  // Per design page, for one version of its file: rendered and errors.
   const pageReports = new Map<
     string,
-    { version: number | undefined; rendered: boolean; errors: ReportedError[] }
+    {
+      version: ReturnType<typeof pageVersion>;
+      rendered: boolean;
+      errors: ReportedError[];
+    }
   >();
   // The app's pages, per path, and the path reported last.
   const appReports = new Map<
@@ -808,6 +915,7 @@ export function designVitePlugin({
         if (
           id.startsWith(ENTRY_PREFIX) ||
           id.startsWith(STREAM_HOST_PREFIX) ||
+          id === BINDINGS_ID ||
           id === APP_READY_ID
         ) {
           return `\0${id}`;
@@ -841,6 +949,9 @@ export function designVitePlugin({
     },
 
     async load(id) {
+      if (id === `\0${BINDINGS_ID}`) {
+        return 'export const initialBindings = import.meta.glob("/src/design/bindings/*.tsx");';
+      }
       if (id === `\0${APP_READY_ID}`) return appReadyModule(builderOrigins);
       if (
         id.startsWith(`\0${STREAM_HOST_PREFIX}`) &&
@@ -851,7 +962,7 @@ export function designVitePlugin({
           -ENTRY_SUFFIX.length,
         );
         return /^[A-Za-z0-9_-]+$/.test(name)
-          ? streamHostModule(name)
+          ? streamHostModule(name, hasReactRouter(root))
           : undefined;
       }
       // A streamed page: its latest renderable version.
@@ -964,6 +1075,20 @@ export function designVitePlugin({
       });
       server.middlewares.use(async (req, res, next) => {
         const pathname = req.url?.split("?")[0] ?? "";
+
+        if (
+          pathname === "/design/__fixtures" ||
+          pathname.startsWith("/design/__fixtures/")
+        ) {
+          return serveFixture(server, projectRoot, req, res);
+        }
+
+        // A preview can load before Vite sees binding changes.
+        if (pathname === `/@id/__x00__${BINDINGS_ID}`) {
+          const graph = server.environments.client.moduleGraph;
+          const bindings = graph.getModuleById(`\0${BINDINGS_ID}`);
+          if (bindings) graph.invalidateModule(bindings);
+        }
 
         // Deleted a moment ago: drop Vite's cached transform.
         const deleted = /^\/src\/design\/pages\/([A-Za-z0-9_-]+)\.tsx$/.exec(
@@ -1081,17 +1206,24 @@ export function designVitePlugin({
                 !!report &&
                 report.version === pageVersion(server.config.root, page.name);
               const file = resolveDesignPage(server.config.root, page.path);
-              const pageCompileError = file
+              const binding = `/src/design/bindings/${page.name}.tsx`;
+              let pageCompileError = file
                 ? await compileGraph(
                     server,
                     `/${path.relative(server.config.root, file).split(path.sep).join("/")}`,
                   )
                 : "missing";
+              if (
+                !pageCompileError &&
+                fs.existsSync(path.join(root, binding))
+              ) {
+                pageCompileError = await compileGraph(server, binding);
+              }
               const info = {
                 ...page,
                 compiled: pageCompileError === undefined,
                 ...(pageCompileError ? { compileError: pageCompileError } : {}),
-                rendered: known && report.rendered,
+                rendered: !pageCompileError && known && report.rendered,
                 errors: known ? report.errors : null,
               };
               return { ...info, state: pageState(info) };
@@ -1133,6 +1265,7 @@ export function designVitePlugin({
           res.end(
             JSON.stringify({
               ...status,
+              ready: waitingFor === null,
               pages,
               compiled,
               ...(compileError ? { compileError } : {}),
