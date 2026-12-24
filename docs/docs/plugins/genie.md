@@ -178,7 +178,7 @@ function GeniePage() {
 
 The `alias` prop must match a key in the `spaces` configuration on the server.
 
-### useGenieChat hook
+### useGenieChat {#usegeniechat-hook}
 
 For custom chat UIs, use the `useGenieChat` hook directly:
 
