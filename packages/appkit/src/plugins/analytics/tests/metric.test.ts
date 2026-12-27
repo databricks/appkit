@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { AppManager } from "../../../app";
 import { ServiceContext } from "../../../context/service-context";
 import { AuthenticationError } from "../../../errors";
+import { createMockWorkspaceClient, getMock } from "../../../testing";
 import { useTestCache } from "../../../testing/test-cache";
 import { AnalyticsPlugin } from "../analytics";
 import {
@@ -1075,6 +1076,9 @@ describe("analytics metric route", () => {
       const getOrExecuteSpy = vi.spyOn(testCache.current, "getOrExecute");
       const cacheKeyFor = async (mvMeta?: MetricViewsMetadata) => {
         getOrExecuteSpy.mockClear();
+        // A warm entry returns before the inner execute, so the interceptor
+        // never runs. Clear between the two requests to compare miss keys.
+        await testCache.current.clear();
         const plugin = pluginForDir(
           { ...config, metricViewsMetadata: mvMeta },
           registryDir(registry),
@@ -3029,6 +3033,194 @@ describe("deriveMetricExecutorKey", () => {
     expect(() =>
       deriveMetricExecutorKey({ lane: "obo", userIdentity: null }),
     ).toThrow(AuthenticationError);
+  });
+});
+
+describe("cached results skip SQL warehouse startup", () => {
+  let config: IAnalyticsConfig;
+  let serviceContextMock: Awaited<ReturnType<typeof mockServiceContext>>;
+
+  beforeEach(async () => {
+    config = { timeout: 5000 };
+    setupDatabricksEnv();
+    ServiceContext.reset();
+    serviceContextMock = await mockServiceContext();
+  });
+
+  afterEach(() => {
+    serviceContextMock?.restore();
+    while (tempRegistryDirs.length > 0) {
+      const dir = tempRegistryDirs.pop();
+      if (dir) rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  const stoppedMessage =
+    "The configured SQL warehouse is STOPPED and analytics auto-start is disabled";
+
+  function stoppedWarehouse() {
+    let started = false;
+    const client = createMockWorkspaceClient({
+      responses: {
+        "warehouses.getWarehouse": () => ({
+          state: started ? "RUNNING" : "STOPPED",
+        }),
+        "warehouses.startWarehouse": () => {
+          started = true;
+        },
+      },
+    });
+    return {
+      client,
+      start: getMock(client, "warehouses.startWarehouse"),
+      status: getMock(client, "warehouses.getWarehouse"),
+    };
+  }
+
+  async function useWarehouse(
+    client: ReturnType<typeof createMockWorkspaceClient>,
+    lane: "service" | "user",
+  ) {
+    serviceContextMock.restore();
+    serviceContextMock = await mockServiceContext(
+      lane === "user"
+        ? { userDatabricksClient: client }
+        : { serviceDatabricksClient: client },
+    );
+  }
+
+  function metricRoute(
+    lane: "sp" | "obo",
+    pluginConfig: IAnalyticsConfig = config,
+  ) {
+    const plugin = pluginForDir(
+      pluginConfig,
+      registryDir({
+        revenue: {
+          key: "revenue",
+          source: "cat.sch.revenue_metrics",
+          lane,
+        },
+      }),
+    );
+    const execute = vi.fn();
+    (plugin as any).SQLClient.executeStatement = execute;
+    const { router, getHandler } = createMockRouter();
+    plugin.injectRoutes(router);
+    return { execute, handler: getHandler("POST", "/metric/:key") };
+  }
+
+  function request(user?: string) {
+    return createMockRequest({
+      params: { key: "revenue" },
+      body: { measures: ["arr"] },
+      headers: user
+        ? {
+            "x-forwarded-access-token": `${user}-token`,
+            "x-forwarded-user": user,
+          }
+        : {},
+    });
+  }
+
+  async function expectStoppedConfigurationError(run: () => Promise<void>) {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await run();
+      const text = errors.mock.calls
+        .map((call) => call.map((part) => String(part)).join(" "))
+        .join("\n");
+      expect(text).toContain(stoppedMessage);
+    } finally {
+      errors.mockRestore();
+    }
+  }
+
+  test("metric route: a cached result does not start a STOPPED warehouse", async () => {
+    const warm = metricRoute("sp");
+    warm.execute.mockResolvedValue({ result: { data: [{ arr: "cached" }] } });
+    await warm.handler(request(), createMockResponse());
+
+    const warehouse = stoppedWarehouse();
+    await useWarehouse(warehouse.client, "service");
+    const cold = metricRoute("sp");
+    cold.execute.mockResolvedValue({ result: { data: [{ arr: "live" }] } });
+    const res = createMockResponse();
+    await cold.handler(request(), res);
+
+    expect(warehouse.start).not.toHaveBeenCalled();
+    expect(warehouse.status).not.toHaveBeenCalled();
+    expect(cold.execute).not.toHaveBeenCalled();
+    expect(res.write).toHaveBeenCalledWith("event: result\n");
+    expect(res.write).toHaveBeenCalledWith(
+      expect.stringContaining('"arr":"cached"'),
+    );
+    expect(res.write).not.toHaveBeenCalledWith("event: warehouse_status\n");
+  });
+
+  test("metric route: a cache miss starts a STOPPED warehouse when auto-start is on", async () => {
+    const warehouse = stoppedWarehouse();
+    await useWarehouse(warehouse.client, "service");
+    const missed = metricRoute("sp");
+    missed.execute.mockResolvedValue({ result: { data: [{ arr: "1" }] } });
+    const res = createMockResponse();
+    await missed.handler(request(), res);
+
+    expect(warehouse.start).toHaveBeenCalledTimes(1);
+    expect(missed.execute).toHaveBeenCalledTimes(1);
+    expect(res.write).toHaveBeenCalledWith("event: result\n");
+  });
+
+  test("metric route: a cache miss with auto-start disabled fails with ConfigurationError", async () => {
+    const warehouse = stoppedWarehouse();
+    await useWarehouse(warehouse.client, "service");
+    const missed = metricRoute("sp", {
+      ...config,
+      autoStartWarehouse: false,
+    });
+    const res = createMockResponse();
+
+    await expectStoppedConfigurationError(() => missed.handler(request(), res));
+
+    expect(warehouse.start).not.toHaveBeenCalled();
+    expect(warehouse.status).toHaveBeenCalled();
+    expect(missed.execute).not.toHaveBeenCalled();
+    expect(res.write).toHaveBeenCalledWith("event: error\n");
+    expect(res.write).not.toHaveBeenCalledWith("event: result\n");
+  });
+
+  test("metric route: an OBO cache entry is not reused for a different user", async () => {
+    const warm = metricRoute("obo");
+    warm.execute.mockResolvedValue({
+      result: { data: [{ arr: "alice" }] },
+    });
+    await warm.handler(request("alice"), createMockResponse());
+
+    const warehouse = stoppedWarehouse();
+    await useWarehouse(warehouse.client, "user");
+    const cold = metricRoute("obo");
+    cold.execute.mockResolvedValue({
+      result: { data: [{ arr: "bob-live" }] },
+    });
+
+    const bobRes = createMockResponse();
+    await cold.handler(request("bob"), bobRes);
+    expect(warehouse.start).toHaveBeenCalledTimes(1);
+    expect(cold.execute).toHaveBeenCalledTimes(1);
+    expect(bobRes.write).toHaveBeenCalledWith(
+      expect.stringContaining('"arr":"bob-live"'),
+    );
+
+    const aliceRes = createMockResponse();
+    await cold.handler(request("alice"), aliceRes);
+    expect(warehouse.start).toHaveBeenCalledTimes(1);
+    expect(cold.execute).toHaveBeenCalledTimes(1);
+    expect(aliceRes.write).toHaveBeenCalledWith(
+      expect.stringContaining('"arr":"alice"'),
+    );
+    expect(aliceRes.write).not.toHaveBeenCalledWith(
+      "event: warehouse_status\n",
+    );
   });
 });
 
