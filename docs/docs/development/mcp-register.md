@@ -20,7 +20,47 @@ npx @databricks/appkit mcp register main.default.my_app --app my-app \
 - `--grant <principal>` (repeatable): grants `EXECUTE` on the MCP Service and `CAN_USE` on the app. A principal containing `@` is a user, a UUID is a service principal (application ID), anything else is a group. Existing app permissions are kept: a principal that already has any level on the app, such as `CAN_MANAGE` or `CAN_BUILD`, keeps it, and `CAN_USE` is only added for principals with none. The app's permissions are read just before each principal's change; the Permissions API has no conditional update, so if someone changes that principal's app permission at the same moment, the `CAN_USE` can still overwrite it.
 - `--profile <profile>`: Databricks CLI profile, passed to every `databricks` call.
 
-The command prints the Unity Gateway URL to give MCP clients. A new service is created without `include_tool_selectors`. Re-registering an existing service only changes its source to the app and keeps every other field of its config, such as tool selectors, rate limits and policy attachments (`service_policies`). A connection-backed service's `source_connection` is replaced by the app source. If the service changes between the command reading it and updating it, the update fails instead of overwriting that change: run the command again. If its current config or etag can't be read, the service is left unchanged.
+After a successful run, the command prints a checklist (in color on a terminal, plain text otherwise or with `NO_COLOR` set):
+
+```text
+✔ Registered main.default.my_app (app my-app)
+
+Next steps
+
+  1  Sign in (each user, once)
+     https://<workspace host>/mcp-service-login?name=main.default.my_app&o=<workspace id>
+
+  2  Use it from Genie One or a connector
+     https://<workspace host>/ai-gateway/mcp-services/main.default.my_app
+
+  3  Add it to Claude Code
+     $ ug mcp add --agents claude --profile my-profile --names main.default.my_app
+     ug set up for another workspace? Run first: ug configure --workspace "https://<workspace host>?o=<workspace id>" --profile my-profile
+```
+
+Re-registering an existing service prints `✔ Updated` instead. There is no Claude Desktop step: `ug` sets up Claude Desktop through its plugins.
+
+Claude Code signs in with the Databricks CLI profile the command ran with, and only when `databricks auth profiles` lists it for this workspace. The profile must sign in with OAuth from `databricks auth login` or with a personal access token, the two sign-ins `ug` can get a token for. If no such profile is found, step 3 says how to create one; run the command again with `--profile <its name>`.
+
+If `ug` is not on your PATH, step 3 also prints how to install it, even when its commands are held back: `uv tool install git+https://github.com/databricks/unity-gateway@73e0d197d0f454dae0b65e02f9b2d12665acae9b` (the v0.2.8 release). The `ug configure` command selects the registered workspace (`?o=<workspace id>`) unless the host's public `/.well-known/databricks-config` shows that it serves only that workspace. When it keeps the selection on a host that may serve a single workspace, step 3 says how to remove it.
+
+Step 3 is replaced by `Not printed: <reason>` when its commands could expose credentials, reach another workspace, sign in as someone else or fail. That happens when:
+
+- the host isn't served over https;
+- the workspace id can't be read on a host that may serve several workspaces;
+- the run signed in with credentials from environment variables such as `DATABRICKS_TOKEN`, which Claude Code doesn't get;
+- the `databricks` CLI is only in a project's `node_modules/.bin` or a relative PATH entry, while `ug mcp-proxy`, which Claude Code runs, runs `databricks` from Claude Code's own PATH;
+- no profile for this workspace was found, or the profile signs in some other way, such as OAuth M2M with a client secret;
+- `ug`'s saved state sets this workspace, or `ug`'s active one, to sign in with a personal access token (`ug configure --use-pat`) while the profile uses OAuth: `ug mcp add` keeps the mode saved for the workspace it selects, and `ug mcp-proxy` takes the active one's, so Claude Code would sign in with that token. The reason gives the `ug configure` command that switches it;
+- the profile uses a personal access token (`ug mcp add` signs in with OAuth) or is in a custom `DATABRICKS_CONFIG_FILE`;
+- the profile names no workspace id on a host that may serve several workspaces;
+- the service name has a comma, which `ug mcp add --names` reads as a list.
+
+A host that isn't served over https (other than this machine) gets no sign-in link in step 1 either, since that page takes credentials too; step 1 then says `Not printed` and why.
+
+If the workspace host cannot be determined, the command prints a warning instead of next steps.
+
+A new service is created without `include_tool_selectors`. Re-registering an existing service only changes its source to the app and keeps every other field of its config, such as tool selectors, rate limits and policy attachments (`service_policies`). A connection-backed service's `source_connection` is replaced by the app source. If the service changes between the command reading it and updating it, the update fails instead of overwriting that change: run the command again. If its current config or etag can't be read, the service is left unchanged.
 
 ## Requirements
 

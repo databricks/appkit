@@ -61,22 +61,134 @@ function run(method: string, path: string, args: string[]): Promise<any> {
   });
 }
 
-/** Workspace host of the CLI's resolved auth, without trailing slash. */
-export async function workspaceHost(profile?: string): Promise<string> {
-  const args = ["auth", "describe", "-o", "json"];
-  if (profile) args.push("--profile", profile);
-  const out = await new Promise<string>((resolve, reject) => {
+/** Stdout of `databricks <args> [--profile <profile>]`; a non-zero exit rejects with its stderr. */
+function cliOutput(args: string[], profile?: string): Promise<string> {
+  if (profile) args = [...args, "--profile", profile];
+  return new Promise((resolve, reject) => {
     execFile("databricks", args, (err, stdout, stderr) =>
       err ? reject(new Error((stderr || err.message).trim())) : resolve(stdout),
     );
   });
-  const host = JSON.parse(out)?.details?.host;
+}
+
+/** The origin of a workspace URL, which may lack its (then https) scheme; undefined if it isn't one. */
+function originOf(url: unknown): string | undefined {
+  if (typeof url !== "string" || !url) return undefined;
+  try {
+    return new URL(/^[a-z]+:\/\//i.test(url) ? url : `https://${url}`).origin;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * A workspace id as the CLI or an API gives it (a string or a number); undefined if absent or not a
+ * numeric id below 2^53, the only kind ug accepts, so nothing else from a response gets printed.
+ */
+function idString(v: unknown): string | undefined {
+  const id = typeof v === "number" || typeof v === "string" ? String(v) : "";
+  return /^\d+$/.test(id) && Number(id) < 2 ** 53 ? id : undefined;
+}
+
+// Settings an environment variable may supply without changing who signs in: the profile and its
+// config file, the host and workspace (both checked against the profile), and compute selectors.
+const ENV_WITHOUT_IDENTITY = new Set([
+  "profile",
+  "config_file",
+  "host",
+  "workspace_id",
+  "cluster_id",
+  "warehouse_id",
+  "serverless_compute_id",
+]);
+
+/**
+ * Everything about the CLI's resolved auth that the next steps print, settled in one place so no
+ * fact can contradict another: the host (without trailing slashes), the workspace id (from
+ * `auth describe`, else the metastore assignment), then a profile checked against both.
+ */
+export async function workspaceAuth(profile?: string): Promise<{
+  host: string;
+  profile?: string;
+  profileWorkspaceId?: string;
+  usePat?: boolean;
+  /** How the profile signs in, as the CLI names it (`databricks-cli`, `pat`, `oauth-m2m`, ...). */
+  authType?: string;
+  configFile?: string;
+  workspaceId?: string;
+  /** Environment variables this run signed in with, which another client doesn't get. */
+  envCredentials?: string[];
+}> {
+  const out = await cliOutput(["auth", "describe", "-o", "json"], profile);
+  const details = JSON.parse(out)?.details;
+  const host = details?.host;
   if (typeof host !== "string" || !host) {
     throw new Error(
       "Could not determine the workspace host from `databricks auth describe`.",
     );
   }
-  return host.replace(/\/+$/, "");
+  const workspaceId =
+    idString(details.configuration?.workspace_id?.value) ??
+    (await databricksApi(
+      "get",
+      "/api/2.1/unity-catalog/current-metastore-assignment",
+      { profile },
+    ).then(
+      (a) => idString(a?.workspace_id),
+      () => undefined,
+    ));
+  const reported = details.configuration?.profile?.value;
+  // The CLI reports a profile even for environment-only credentials ("default", held by no config
+  // file), and environment variables can point a real profile at another host. Another client gets
+  // only the config file, so the profile counts only when `databricks auth profiles` lists it for
+  // this host and, when the profile names a workspace, for this workspace, which must be known.
+  const listed =
+    typeof reported === "string" && reported
+      ? await cliOutput(
+          ["auth", "profiles", "--skip-validate", "-o", "json"],
+          profile,
+        )
+          .then((o) => JSON.parse(o)?.profiles)
+          .catch(() => undefined)
+      : undefined;
+  const match: any = Array.isArray(listed)
+    ? listed.find(
+        (p) =>
+          p?.name === reported &&
+          originOf(p.host) === originOf(host) &&
+          (!p.workspace_id || String(p.workspace_id) === workspaceId),
+      )
+    : undefined;
+  // Any other setting from the environment (a token, a client secret, an auth type, ...) may make
+  // this run sign in as someone other than the profile, so the profile no longer stands for it.
+  const configuration = details.configuration ?? {};
+  const envCredentials = Object.keys(configuration)
+    .filter(
+      (key) =>
+        configuration[key]?.source?.type === "environment variable" &&
+        !ENV_WITHOUT_IDENTITY.has(key),
+    )
+    .map((key) => String(configuration[key].source.name ?? key));
+  const verified = match && envCredentials.length === 0;
+  // The profiles list types a PAT profile only when validated, as ug reads it: else this run's type.
+  const authType = match?.auth_type || details.auth_type;
+  const file = process.env.DATABRICKS_CONFIG_FILE;
+  return {
+    host: host.replace(/\/+$/, ""),
+    profile: verified ? reported : undefined,
+    profileWorkspaceId: verified ? idString(match.workspace_id) : undefined,
+    usePat: verified ? authType === "pat" : undefined,
+    authType:
+      verified && typeof authType === "string" && authType
+        ? authType
+        : undefined,
+    // The file the profile was found in, absolute, so another client reads the same one.
+    configFile: file
+      ? nodePath.resolve(file.replace(/^~(?=$|[\\/])/, os.homedir()))
+      : undefined,
+    workspaceId,
+    envCredentials: envCredentials.length ? envCredentials : undefined,
+  };
 }
 
 /** Shared by register/unregister: the three-part name the UC API addresses a service by. */
