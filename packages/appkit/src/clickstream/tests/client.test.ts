@@ -386,3 +386,43 @@ it("bounds UTF-8 bytes, dropping a single oversized event without losing its nei
       new TextEncoder().encode(String(init.body)).length,
     ).toBeLessThanOrEqual(49152);
 });
+
+it("uses the AppKit plugin's route and defaults, with explicit options winning", async () => {
+  vi.stubGlobal("__appkit__", {
+    plugins: {
+      clickstream: {
+        endpoint: "/api/clickstream/logs",
+        webVitals: true,
+        includePath: true,
+      },
+    },
+  });
+  client.init({ includePath: false });
+  expect(registered).toHaveBeenCalled();
+  await client.flush();
+  expect(send.mock.calls[0][0]).toBe("/api/clickstream/logs");
+  expect(attributes(0)["page.path"]).toBeUndefined();
+});
+
+it.each([
+  "https://example.org/logs",
+  "//example.org/logs",
+  "/a/../logs",
+  "/a\\logs",
+  "logs",
+])("ignores the non-same-origin-path endpoint %s", async (endpoint) => {
+  vi.stubGlobal("__appkit__", { plugins: { clickstream: { endpoint } } });
+  client.init({ endpoint });
+  await client.flush();
+  expect(send.mock.calls[0][0]).toBe("/_analytics/v1/logs");
+});
+
+it("ignores malformed AppKit configuration", async () => {
+  vi.stubGlobal("__appkit__", {
+    plugins: { clickstream: { endpoint: 1, webVitals: "yes" } },
+  });
+  client.init();
+  await client.flush();
+  expect(send.mock.calls[0][0]).toBe("/_analytics/v1/logs");
+  expect(observers.size).toBe(0);
+});

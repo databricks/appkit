@@ -6,5 +6,6 @@
 // manifests and the synced appkit.plugins.json.
 
 export { aiSearch } from "./ai-search";
+export { clickstream } from "./clickstream";
 export { design } from "./design";
 export { mcp } from "./mcp";

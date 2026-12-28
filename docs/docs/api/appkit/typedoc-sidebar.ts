@@ -899,6 +899,11 @@ const typedocSidebar: SidebarsConfig = {
         },
         {
           type: "doc",
+          id: "api/appkit/Variable.clickstream",
+          label: "clickstream"
+        },
+        {
+          type: "doc",
           id: "api/appkit/Variable.design",
           label: "design"
         },

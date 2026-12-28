@@ -2,7 +2,41 @@ import { delivery } from "./delivery";
 import { encode, type AnalyticsEvent, type Properties } from "./events";
 import { subscribe } from "./vitals";
 
-type Options = { webVitals?: boolean; includePath?: boolean };
+type Options = {
+  webVitals?: boolean;
+  includePath?: boolean;
+  endpoint?: string;
+};
+const defaultEndpoint = "/_analytics/v1/logs";
+
+// The AppKit clickstream() plugin publishes its route and defaults here. Read, never imported.
+function appkitDefaults(): Options {
+  try {
+    const config: unknown = (
+      window as { __appkit__?: { plugins?: Record<string, unknown> } }
+    ).__appkit__?.plugins?.clickstream;
+    if (!config || typeof config !== "object") return {};
+    const { webVitals, includePath, endpoint } = config as Record<
+      string,
+      unknown
+    >;
+    return {
+      webVitals: typeof webVitals === "boolean" ? webVitals : undefined,
+      includePath: typeof includePath === "boolean" ? includePath : undefined,
+      endpoint: typeof endpoint === "string" ? endpoint : undefined,
+    };
+  } catch {
+    return {};
+  }
+}
+
+function sameOriginPath(endpoint: string | undefined) {
+  return endpoint &&
+    /^\/(?!\/)[\w./-]*$/.test(endpoint) &&
+    !/(^|\/)\.\.?(\/|$)/.test(endpoint)
+    ? endpoint
+    : undefined;
+}
 type Session = { id: string; last: number };
 const key = "databricks.app.clickstream.session";
 function storedSession(owner: Window): Session | undefined {
@@ -28,8 +62,17 @@ function storedSession(owner: Window): Session | undefined {
   }
 }
 
-function start(options: Options) {
-  const queue = delivery();
+function start(explicit: Options) {
+  const defaults = appkitDefaults();
+  const options: Options = {
+    webVitals: explicit.webVitals ?? defaults.webVitals,
+    includePath: explicit.includePath ?? defaults.includePath,
+    endpoint:
+      sameOriginPath(explicit.endpoint) ??
+      sameOriginPath(defaults.endpoint) ??
+      defaultEndpoint,
+  };
+  const queue = delivery(options.endpoint ?? defaultEndpoint);
   let current = storedSession(window);
   // A popup inherits a copy of the opener's storage. Its own ID must survive reloads.
   if (

@@ -115,10 +115,14 @@ clickstream.shutdown();
       metafile: true,
       write: false,
     });
+    // The beta entry ships the clickstream() server plugin (dist/plugins/clickstream),
+    // never the browser client (dist/clickstream) or web-vitals.
+    const browserClient =
+      /(^|\/)dist\/clickstream\/|beta\/clickstream|web-vitals/;
     for (const [file, input] of Object.entries(graph.metafile.inputs)) {
-      assert.doesNotMatch(file, /\/clickstream\//);
+      assert.doesNotMatch(file, browserClient);
       for (const dep of input.imports)
-        assert.doesNotMatch(dep.path, /clickstream|web-vitals/);
+        assert.doesNotMatch(dep.path, browserClient);
     }
   }
   console.log(`${archives[0]} sha256=${digest(readFileSync(archive))}`);

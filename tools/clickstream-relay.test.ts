@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
+  appkitRoute,
   auth,
   collector,
   example,
@@ -328,6 +329,7 @@ function suite(host: Host, path: string) {
 }
 suite("node", route);
 suite("node", "/parsed");
+suite("appkit", appkitRoute);
 describe.skipIf(!hasPython())("Python", () => {
   suite("python", "/direct");
   suite("python", route);

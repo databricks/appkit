@@ -1,0 +1,31 @@
+{
+  "$schema": "https://databricks.github.io/appkit/schemas/plugin-manifest.schema.json",
+  "name": "clickstream",
+  "displayName": "Clickstream Plugin",
+  "description": "Receives Apps Analytics page views, actions and Web Vitals from @databricks/appkit/beta/clickstream at POST /api/clickstream/logs and forwards validated records to the app's telemetry collector",
+  "stability": "beta",
+  "resources": {
+    "required": [],
+    "optional": []
+  },
+  "config": {
+    "schema": {
+      "type": "object",
+      "properties": {
+        "webVitals": {
+          "type": "boolean",
+          "description": "Default for clickstream.init() in the browser: report LCP, INP, CLS, FCP and TTFB. Defaults to false."
+        },
+        "includePath": {
+          "type": "boolean",
+          "description": "Default for clickstream.init() in the browser: add the page pathname (never query, fragment or referrer). Review your routes first. Defaults to false."
+        },
+        "maxBatchesPerMinute": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Batches accepted per caller per minute before answering 429. Callers are keyed on the Apps proxy's x-forwarded-user header, falling back to the socket address. Defaults to 60."
+        }
+      }
+    }
+  }
+}

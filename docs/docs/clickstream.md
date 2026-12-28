@@ -1,6 +1,6 @@
 # Clickstream for Apps Analytics (beta)
 
-Record page views, actions and Web Vitals on the Apps Analytics page without constructing OpenTelemetry records. After enabling app telemetry, installing a relay below and redeploying, initialize the browser client once, after any required consent:
+Record page views, actions and Web Vitals on the Apps Analytics page without constructing OpenTelemetry records. After enabling app telemetry, adding the [AppKit plugin](#appkit-apps) or a [relay](#mount-a-same-origin-relay) and redeploying, initialize the browser client once, after any required consent:
 
 ```ts
 import { clickstream } from "@databricks/appkit/beta/clickstream";
@@ -12,6 +12,21 @@ clickstream.track("report_exported", { format: "csv", rows: 1240 });
 ```
 
 This is separate from the [SQL Analytics plugin](./plugins/analytics.md) and [AppKit usage reporting](./privacy.mdx). An upgrade or import alone does not start collection. The collector runs alongside the app. A request to `localhost` in the browser would go to the visitor's machine instead.
+
+## AppKit apps
+
+Add the [`clickstream()` plugin](./plugins/clickstream.md). It receives the browser's batches at `POST /api/clickstream/logs`, validates them and forwards them to the app's telemetry collector. You copy no relay.
+
+```ts
+import { createApp, server } from "@databricks/appkit";
+import { clickstream } from "@databricks/appkit/beta";
+
+await createApp({
+  plugins: [server(), clickstream({ webVitals: true })],
+});
+```
+
+In the client, `clickstream.init()` reads the plugin's route and defaults from the page, so it needs no options. Options you pass win over the plugin's defaults. Without the plugin, the client posts to `/_analytics/v1/logs`.
 
 ## Install the browser client
 
@@ -50,7 +65,7 @@ To roll back, stop calling `init` and remove the import before downgrading. Refr
 
 ## Mount a same-origin relay
 
-Copy **one** handler below. AppKit does not register this route. Mount `POST /_analytics/v1/logs` behind your app's authentication, origin checks and rate limits. Do not enable wildcard CORS. Set a 64 KiB request limit at the proxy or parser. Use fixed names and reviewed business values, never free text, personal data or credentials. The relay restricts the envelope but cannot tell whether a value is private. Clients can fabricate events. Do not use them for billing, audit or authorization.
+For apps without the AppKit plugin, copy **one** handler below. Mount `POST /_analytics/v1/logs` behind your app's authentication, origin checks and rate limits. Do not enable wildcard CORS. Set a 64 KiB request limit at the proxy or parser. Use fixed names and reviewed business values, never free text, personal data or credentials. The relay restricts the envelope but cannot tell whether a value is private. Clients can fabricate events. Do not use them for billing, audit or authorization.
 
 Both examples read `OTEL_EXPORTER_OTLP_ENDPOINT` on the server only. They support a loopback HTTP receiver such as `http://localhost:4314` with an optional `/v1/logs` suffix. A Unix socket or gRPC receiver needs a different exporter. Never send a workspace token or collector address to the browser.
 

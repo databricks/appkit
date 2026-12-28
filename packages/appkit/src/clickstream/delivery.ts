@@ -1,10 +1,10 @@
 import { envelope, type LogRecord } from "./events";
 
-async function post(body: string, keepalive: boolean) {
+async function post(endpoint: string, body: string, keepalive: boolean) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 10000);
   try {
-    await fetch("/_analytics/v1/logs", {
+    await fetch(endpoint, {
       method: "POST",
       mode: "same-origin",
       redirect: "error",
@@ -21,7 +21,7 @@ async function post(body: string, keepalive: boolean) {
   }
 }
 
-export function delivery() {
+export function delivery(endpoint: string) {
   const encoder = new TextEncoder();
   const emptyBytes = encoder.encode(envelope([])).length;
   const pending: LogRecord[] = [];
@@ -46,8 +46,8 @@ export function delivery() {
     if (!pending.length) return;
     const body = envelope(pending);
     clear();
-    if (keepalive) return post(body, true);
-    sending = post(body, false).finally(() => {
+    if (keepalive) return post(endpoint, body, true);
+    sending = post(endpoint, body, false).finally(() => {
       sending = undefined;
     });
     await sending;
