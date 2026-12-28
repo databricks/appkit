@@ -2,9 +2,10 @@
 
 [Design 003](003_Clickstream.md) · Base: `main` at `38c2de1e2` · Size: feature
 
-One phase, two implementation PRs. The first makes both relays usable by any producer of the documented subset of
+One phase, three implementation PRs. The first makes both relays usable by any producer of the documented subset of
 Analytics v1. The second removes hand-built records from the browser. Neither PR depends on the old analytics stack,
-a new npm package, or changes to the collector or dashboard.
+a new npm package, or changes to the collector or dashboard. The third (D7) replaces the copied handler in AppKit
+apps with an opt-in plugin.
 
 ## PR 0. Document Clickstream and the app-owned relay
 
@@ -242,3 +243,24 @@ Do not substitute a synthetic metric, a `204` or a generic telemetry row.
 
 **Phase proof.** Retain both PRs' live evidence, the package version and digest, compressed browser bytes,
 per-host local results and negative cases. The phase is not usable until both preview gates have passed.
+
+### PR 1.3. Add the opt-in `clickstream()` AppKit plugin (D7)
+
+**Objective.** `createApp({ plugins: [server(), clickstream()] })` plus `clickstream.init()` in the client, with no
+copied handler. **Decisions:** D4, D7. **Dependency:** 1.2. Merge last.
+
+**Files.**
+
+- `packages/appkit/src/plugins/clickstream/{manifest.json,index.ts,relay.ts}` and `tests/`: beta manifest, plugin,
+  and a Node-built-ins-only handler ported from the guide's Node relay. Generated `beta-exports.generated.ts` and
+  `template/appkit.plugins.json` come from the build. No template code change.
+- `packages/appkit/src/clickstream/{index,delivery}.ts`: the `endpoint` option and `window.__appkit__` discovery.
+- `tools/clickstream-fixture.ts` and `tools/clickstream-relay.test.ts`: add an `appkit` host that mounts the
+  plugin handler, and run the same table, so all three handlers accept and forward identical bytes.
+- `docs/docs/plugins/clickstream.md`, `docs/docs/clickstream.md`, `docs/docs/privacy.mdx`.
+
+**Tests first.** The shared relay table on the `appkit` host. Plugin unit cases: route mounted only with the
+plugin, `413` before parsing, `403` cross-site, `429` budget, `503` and one startup warning without an endpoint,
+`clientConfig`. Client cases: discovery, explicit options winning, invalid endpoint ignored.
+
+**Required before PR 1.3 merges.** The third live check in the design, on an approved AppKit preview app.

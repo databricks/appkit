@@ -5,10 +5,11 @@ Status: draft · Author: Victor Ditadi · 2026-12-17
 ## Goal
 
 Let a developer add page views, named actions and Web Vitals to the existing Apps Analytics page with one browser
-import from AppKit and a tested handler copied into an Express or Python WSGI backend.
+import from AppKit. An AppKit app adds the opt-in `clickstream()` plugin. Other Express or Python WSGI backends copy
+a tested handler.
 
-Developers should not have to measure browser performance, construct OpenTelemetry records, adopt React or run
-AppKit on the server. AppKit should not need a new npm package or a new release pipeline.
+Developers should not have to measure browser performance, construct OpenTelemetry records or adopt React. Running
+AppKit on the server is optional: it removes the copied handler. AppKit should not need a new npm package or a new release pipeline.
 
 ## Background
 
@@ -48,11 +49,12 @@ Two checks inform the design:
 | ID | Decision | Reason and evidence | Door |
 | --- | --- | --- | --- |
 | D1 | Ship `@databricks/appkit/beta/clickstream`. | Reuse AppKit's release and signal beta status. | one-way |
-| D2 | The app owns the route and access checks. | Both languages can adopt it without AppKit server. | one-way |
+| D2 | Non-AppKit apps own the route and access checks. | Both languages can adopt it without AppKit server. | one-way |
 | D3 | POST Analytics v1 to `/_analytics/v1/logs`. | Keep the reader and copied handlers compatible. | one-way |
 | D4 | Require `init` and opt in to Web Vitals. | An upgrade must not start collection. | two-way |
 | D5 | Inline `web-vitals` in one browser module. | Python can serve it without a Node runtime. | two-way |
 | D6 | Bound the in-memory batch. | Delivery must not block the app or grow without limit. | two-way |
+| D7 | AppKit apps opt in to a `clickstream()` plugin. | The server owns the route; the client reads its config. | one-way |
 
 The brief chose an AppKit import, delegated naming and specified the existing Apps Analytics reader. D1 covers the
 beta client below. For D2 the operator chose "Copy a tested Node or Python handler" over a new server export or
@@ -60,21 +62,44 @@ plugin setting. D3 keeps the OTLP/HTTP JSON format and route convention from #61
 This path belongs to the app, not a new Databricks service. The path comes from the prototype, not a separate
 operator instruction. Include D3 in the plan-gate decision before developers start copying the route.
 
+D7 revises the first plan after review: in an AppKit app the AppKit server is the relay, so copying a handler
+into it is redundant work with a weaker body limit (the server parses JSON up to 1 MB before an extension runs).
+Clickstream needs a route, client configuration and a config schema, which is the plugin contract, not a core
+service such as telemetry or cache. The plugin is opt-in, so an upgrade still exposes no route (D4). It mounts
+`POST /api/clickstream/logs` and publishes that path through `window.__appkit__`, so D3's
+`/_analytics/v1/logs` remains the default for copied handlers only. It reuses the server's
+`OTEL_EXPORTER_OTLP_ENDPOINT`, but forwards the validated OTLP/HTTP JSON itself instead of emitting through the
+core `LoggerProvider`: the OpenTelemetry JS transformer encodes every integral number as `intValue`, and v1 requires
+`doubleValue` for `web_vital.value` and `.delta` (for example a zero CLS). Its accepted records, outgoing body and
+headers are the same as the copied Node handler's, and one test table covers all three.
+
 ## Alternatives considered
 
 - A Lakebase-style standalone package would reduce install weight, but needs separate distribution and review.
   The subpath accepts a larger build-time install in exchange for one release and an isolated browser download.
 - An AppKit UI export makes a plain JavaScript app install a package with React peers. Re-exporting through
   AppKit's Node entry instead makes safety depend on tree shaking. A dedicated entry imports neither.
-- A built-in relay or script injection saves setup in some AppKit apps but does nothing for a Python backend.
-  It also changes which routes or data an upgrade can expose. Copying a handler leaves updates to the app owner.
+- Script injection or a route on every AppKit server would change which routes or data an upgrade can expose.
+  D7's opt-in plugin avoids both. It does nothing for a Python backend, which keeps the copied handler.
+- A `server({ clickstream })` option or a core service would put a route into the server or core instead of
+  using the plugin contract (routes, `clientConfig`, manifest), and would be harder to graduate out of beta.
+- Emitting through AppKit's `LoggerProvider` would share batching and resource attributes, but cannot produce
+  `doubleValue` for integral Web Vitals. Revisit when the transformer or the reader changes.
 
 ## Design
 
 ### What a developer does
 
-Enable app telemetry. Copy the Node or Python example behind the app's existing authentication and request limits.
-Then install `@databricks/appkit` in the frontend build and initialize once, after any required consent:
+Enable app telemetry. In an AppKit app, add the plugin:
+
+```ts
+import { createApp, server } from "@databricks/appkit";
+import { clickstream } from "@databricks/appkit/beta";
+
+await createApp({ plugins: [server(), clickstream({ webVitals: true })] });
+```
+
+Otherwise, copy the Node or Python example behind the app's existing authentication and request limits. Then install `@databricks/appkit` in the frontend build and initialize once, after any required consent:
 
 ```ts
 import { clickstream } from "@databricks/appkit/beta/clickstream";
@@ -105,7 +130,9 @@ same-origin POST. It needs neither a Node runtime nor a separate Python SDK.
 
 `clickstream` is the only runtime export. Keep the client and option types structural. Do not expose OTLP types.
 
-- `init({ webVitals?: boolean, includePath?: boolean } = {}): void` changes an idle client to running. Record one
+- `init({ webVitals?: boolean, includePath?: boolean, endpoint?: string } = {}): void` changes an idle client to
+  running. Unset options fall back to the AppKit plugin's `window.__appkit__.plugins.clickstream`, read without an
+  import, then to the defaults. `endpoint` accepts a same-origin absolute path only. Record one
   initial page view. Both options default to false. Only enable paths for apps that have reviewed their routes.
   A repeated call while running does nothing. Import and calls outside the browser have no effects.
 - `track(name, properties?): void` records a named action. Properties are a flat map of strings, numbers and
@@ -217,7 +244,14 @@ Put the code in `packages/appkit/src/clickstream/`. Add a browser target to `pac
 with its own DOM type environment. Emit `dist/clickstream/index.js` and `index.d.ts`. Inline `web-vitals` with
 attribution and no external or lazy imports. Register `./beta/clickstream` in both `exports` and
 `publishConfig.exports`. [The packer](../tools/dist-appkit.ts) replaces the former with the latter and copies
-`dist`. Do not add the module to either Node barrel, the plugin registry, AppKit UI or the app template.
+`dist`. Do not add the browser module to either Node barrel, the plugin registry, AppKit UI or the app template.
+
+The D7 plugin lives in `packages/appkit/src/plugins/clickstream/` with a beta manifest, so the generator exports it
+from `@databricks/appkit/beta` only. Its handler module imports Node built-ins only. The plugin reads the body
+itself with `skipBodyParsing`, enforcing 64 KiB before parsing. It answers `403` to a non-same-origin
+`Sec-Fetch-Site` and `429` above a per-caller batch budget (60 per minute by default, keyed on the Apps proxy's
+`x-forwarded-user`, falling back to the socket address). Without a supported endpoint it warns once at startup and
+answers `503`.
 
 ## Phases
 
@@ -225,6 +259,7 @@ attribution and no external or lazy imports. Register `./beta/clickstream` in bo
 
 1. **PR 1.1.** Provide tested Node.js and Python relays for Analytics v1.
 2. **PR 1.2.** Ship the isolated browser import with page views, actions and Web Vitals.
+3. **PR 1.3.** Add the opt-in `clickstream()` AppKit plugin and client discovery (D7).
 
 Works when both local hosts deliver the same release's events without developers writing OTLP JSON **and** the
 live checks below show the new events on the Apps Analytics page. No app starts collecting on upgrade. Neither
@@ -251,6 +286,9 @@ and authorizes the targets, local work may continue but the corresponding PR can
 2. Before PR 1.2 merges, deploy the Python WSGI example with the static module from the candidate tarball. Verify
    the deployment used no Node install. Trigger a real browser page view, `report_exported` and a Web Vital.
    Match the new events in the table and Live Events and the metric in **Analytics > Web Vitals** for the run.
+3. Before PR 1.3 merges, deploy an AppKit preview app with `clickstream({ webVitals: true })` and a page that
+   calls `clickstream.init()` without options. Match the same three event kinds in the table, Live Events and
+   Web Vitals.
 
 Keep redacted evidence against each tested revision. An inaccessible dashboard, missing event, unsupported
 receiver or absent approval blocks that PR. Fix the cause and repeat the affected check before merge.
@@ -298,6 +336,6 @@ standalone file and `NOTICE.md`. Normal dependency, privacy and release reviews 
 - Dedicated ASGI, Streamlit and Gradio examples would prevent developers copying a WSGI wrapper into hosts that
   cannot mount it directly. They are not part of the first release.
 - A lower-install-weight package would help teams that cannot install the whole SDK in frontend CI.
-- A maintained server adapter could reduce drift if copied handlers fall behind future transport changes.
+- A maintained Node export of the handler could reduce drift for non-AppKit Express apps.
 - Automatic router integration could prevent missing SPA page views in apps that forget to call `page()`.
 - Bounded retry could recover transient failures. Preserve IDs and event times to avoid counting retries twice.
