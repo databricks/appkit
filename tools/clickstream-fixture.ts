@@ -14,10 +14,13 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
+import { relayHandler } from "../packages/appkit/src/plugins/clickstream/relay";
+
 const root = fileURLToPath(new URL("../", import.meta.url));
 export const route = "/_analytics/v1/logs";
 export const auth = { "x-fixture-access": "allowed" };
-export type Host = "node" | "python";
+export type Host = "node" | "python" | "appkit";
+export const appkitRoute = "/api/clickstream/logs";
 
 export function hasPython() {
   const result = spawnSync("python3", [
@@ -126,6 +129,10 @@ export async function startHost(
   endpoint: string,
   page?: { html: string; script: Uint8Array },
 ) {
+  if (host === "appkit") {
+    if (page) throw new Error("The appkit host serves no page");
+    return appkitHost(endpoint);
+  }
   const node = host === "node";
   const filename = node ? "relay.mjs" : "relay.py";
   const source = example(filename);
@@ -171,4 +178,32 @@ export async function startHost(
     await close();
     throw error;
   }
+}
+
+// The clickstream() plugin's handler, in process behind the same test-only auth gate.
+async function appkitHost(endpoint: string) {
+  const handler = relayHandler({ endpoint: () => endpoint });
+  const server = createServer((req, res) => {
+    if (req.headers["x-fixture-access"] !== "allowed") {
+      res.statusCode = 401;
+      return res.end();
+    }
+    if (req.method !== "POST" || req.url !== appkitRoute) {
+      res.statusCode = 404;
+      return res.end();
+    }
+    void handler(req, res);
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  if (!address || typeof address === "string")
+    throw new Error("Expected TCP listener");
+  return {
+    url: `http://127.0.0.1:${address.port}`,
+    async close() {
+      server.closeAllConnections();
+      server.close();
+    },
+  };
 }

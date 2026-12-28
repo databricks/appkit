@@ -200,6 +200,17 @@
         }
       }
     },
+    "clickstream": {
+      "name": "clickstream",
+      "displayName": "Clickstream Plugin",
+      "description": "Receives Apps Analytics page views, actions and Web Vitals from @databricks/appkit/beta/clickstream at POST /api/clickstream/logs and forwards validated records to the app's telemetry collector",
+      "package": "@databricks/appkit",
+      "resources": {
+        "required": [],
+        "optional": []
+      },
+      "stability": "beta"
+    },
     "design": {
       "name": "design",
       "displayName": "Design Plugin",
