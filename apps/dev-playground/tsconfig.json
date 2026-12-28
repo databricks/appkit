@@ -2,6 +2,7 @@
   "extends": "../../tsconfig.json",
   "compilerOptions": {
     "outDir": "./build",
+    "rootDir": "../..",
     // DOM for the Playwright specs, whose page callbacks run in the browser.
     "lib": ["ES2022", "DOM"],
     "declaration": false,

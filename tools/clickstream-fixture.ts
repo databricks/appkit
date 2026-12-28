@@ -1,6 +1,12 @@
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer, type IncomingHttpHeaders } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -82,6 +88,7 @@ import express from ${JSON.stringify(createRequire(join(root, "packages/appkit/p
 import { relay } from './relay.mjs';
 const app = express();
 app.use((req,res,next) => req.headers['x-fixture-access'] === 'allowed' ? next() : res.status(401).end());
+app.use(express.static('public'));
 app.post('${route}', express.json({limit:'64kb'}), relay);
 app.use(express.json({limit:'1mb'}));
 app.post('/parsed', relay);
@@ -90,6 +97,7 @@ const server = app.listen(0,'127.0.0.1', () => console.log(server.address().port
 `;
 
 const pythonHost = `
+from pathlib import Path
 from wsgiref.simple_server import make_server
 from relay import application, relay
 
@@ -97,6 +105,10 @@ def host(env, start):
     if env.get('HTTP_X_FIXTURE_ACCESS') != 'allowed':
         start('401 Unauthorized', [])
         return []
+    if env['REQUEST_METHOD'] == 'GET' and env['PATH_INFO'] in ('/', '/clickstream.js'):
+        js = env['PATH_INFO'] == '/clickstream.js'
+        start('200 OK', [('Content-Type', 'text/javascript' if js else 'text/html')])
+        return [Path('public', 'clickstream.js' if js else 'index.html').read_bytes()]
     if env['PATH_INFO'] == '/direct':
         body = env['wsgi.input'].read(int(env['CONTENT_LENGTH']))
         status = relay(env.get('CONTENT_TYPE', ''), body)
@@ -109,12 +121,21 @@ with make_server('127.0.0.1', 0, host) as server:
     server.serve_forever()
 `;
 
-export async function startHost(host: Host, endpoint: string) {
+export async function startHost(
+  host: Host,
+  endpoint: string,
+  page?: { html: string; script: Uint8Array },
+) {
   const node = host === "node";
   const filename = node ? "relay.mjs" : "relay.py";
   const source = example(filename);
   const cwd = mkdtempSync(join(tmpdir(), "clickstream-"));
   writeFileSync(join(cwd, filename), source);
+  if (page) {
+    mkdirSync(join(cwd, "public"));
+    writeFileSync(join(cwd, "public/index.html"), page.html);
+    writeFileSync(join(cwd, "public/clickstream.js"), page.script);
+  }
   const script = node ? "host.mjs" : "host.py";
   writeFileSync(join(cwd, script), node ? nodeHost : pythonHost);
   const child = spawn(node ? process.execPath : "python3", [script], {

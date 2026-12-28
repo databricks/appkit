@@ -88,6 +88,7 @@ This Software contains code from the following open source projects:
 | [vaul](https://www.npmjs.com/package/vaul) | 1.1.2 | MIT | https://vaul.emilkowal.ski/ |
 | [vite](https://www.npmjs.com/package/vite) | 8.4.1 | MIT | https://vite.dev |
 | [vite-plugin-singlefile](https://www.npmjs.com/package/vite-plugin-singlefile) | 2.3.4 | MIT | https://github.com/richardtallent/vite-plugin-singlefile/tree/main/#readme |
+| [web-vitals](https://www.npmjs.com/package/web-vitals) | 6.1.1 | Apache-2.0 | https://github.com/GoogleChrome/web-vitals#readme |
 | [ws](https://www.npmjs.com/package/ws) | 7.5.14, 8.23.0, 8.23.1 | MIT | https://github.com/websockets/ws |
 | [yaml](https://www.npmjs.com/package/yaml) | 2.9.1 | ISC | https://eemeli.org/yaml/ |
 | [zod](https://www.npmjs.com/package/zod) | 4.6.7 | MIT | https://zod.dev |

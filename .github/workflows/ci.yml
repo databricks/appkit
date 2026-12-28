@@ -300,6 +300,9 @@ jobs:
       - name: Build SDK tarballs
         run: pnpm pack:prerelease
 
+      - name: Verify Clickstream browser export in the AppKit archive
+        run: pnpm exec tsx tools/verify-clickstream-package.ts
+
       # pnpm-patched dependencies are shipped inside the tarballs via
       # bundledDependencies (tools/bundle-patched-deps.ts). Install each tarball
       # with npm and pnpm and fail if a consumer would resolve an unpatched copy.
