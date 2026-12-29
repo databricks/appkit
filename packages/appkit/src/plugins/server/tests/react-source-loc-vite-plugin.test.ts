@@ -15,15 +15,17 @@ const projectRoot = testDir;
 const moduleId = path.join(clientRoot, "src", "Example.tsx");
 
 interface TestableHooks {
-  transform?: (
-    code: string,
-    id: string,
-  ) =>
-    | { code: string }
-    | string
-    | null
-    | undefined
-    | Promise<{ code: string } | string | null | undefined>;
+  transform?: {
+    handler: (
+      code: string,
+      id: string,
+    ) =>
+      | { code: string }
+      | string
+      | null
+      | undefined
+      | Promise<{ code: string } | string | null | undefined>;
+  };
 }
 
 async function transformSource(
@@ -36,7 +38,7 @@ async function transformSource(
     projectRoot: rootForPaths,
   }) as unknown as TestableHooks;
 
-  const result = await transform?.(code, id);
+  const result = await transform?.handler(code, id);
   if (!result) return code;
   return typeof result === "string" ? result : result.code;
 }
