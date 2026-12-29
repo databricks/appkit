@@ -66,30 +66,33 @@ export function reactSourceLocPlugin(
     enforce: "pre",
     apply: "serve",
 
-    transform(code, id) {
-      if (!shouldTransform(id)) return;
+    transform: {
+      order: "pre",
+      handler(code, id) {
+        if (!shouldTransform(id)) return;
 
-      const cleanId = cleanModuleId(id);
-      const root = parse(Lang.Tsx, code).root();
-      const s = new MagicString(code);
-      const relPath = path.relative(projectRoot, cleanId);
+        const cleanId = cleanModuleId(id);
+        const root = parse(Lang.Tsx, code).root();
+        const s = new MagicString(code);
+        const relPath = path.relative(projectRoot, cleanId);
 
-      for (const node of root.findAll(JSX_ELEMENT_MATCHER)) {
-        const name = node.field("name");
-        if (!name || !isNativeJsxTag(name)) continue;
-        if (hasDataSourceAttribute(node)) continue;
+        for (const node of root.findAll(JSX_ELEMENT_MATCHER)) {
+          const name = node.field("name");
+          if (!name || !isNativeJsxTag(name)) continue;
+          if (hasDataSourceAttribute(node)) continue;
 
-        const nodeRange = node.range();
-        const value = `${relPath}:${nodeRange.start.line + 1}:${nodeRange.start.column}`;
-        s.appendLeft(name.range().end.index, ` data-source="${value}"`);
-      }
+          const nodeRange = node.range();
+          const value = `${relPath}:${nodeRange.start.line + 1}:${nodeRange.start.column}`;
+          s.appendLeft(name.range().end.index, ` data-source="${value}"`);
+        }
 
-      if (!s.hasChanged()) return;
+        if (!s.hasChanged()) return;
 
-      return {
-        code: s.toString(),
-        map: s.generateMap({ hires: true }),
-      };
+        return {
+          code: s.toString(),
+          map: s.generateMap({ hires: true }),
+        };
+      },
     },
   };
 }
