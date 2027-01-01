@@ -540,9 +540,13 @@ export async function generateQueriesFromDescribe(
       ? Math.max(1, Math.floor(rawConcurrency))
       : 10;
 
-  // read all query files and cache in parallel
+  // read all query files and cache in parallel. A metric-views/database-only
+  // project has no config/queries folder: that means no queries, not an error.
   const [allFiles, cache] = await Promise.all([
-    fs.readdir(queryFolder),
+    fs.readdir(queryFolder).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return [];
+      throw error;
+    }),
     noCache
       ? ({ version: CACHE_VERSION, queries: {} } as Awaited<
           ReturnType<typeof loadCache>
