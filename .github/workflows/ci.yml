@@ -31,6 +31,7 @@ jobs:
             docs:
               - 'docs/**'
               - 'packages/**'
+              - '.github/workflows/devhub-build.yml'
             appkit:
               - '!docs/**'
 
