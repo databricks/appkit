@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { Command } from "commander";
 
 import { agentCommand } from "./commands/agent/index.js";
+import { builderCommand } from "./commands/builder/index.js";
 import { codemodCommand } from "./commands/codemod/index.js";
 import { dbCommand } from "./commands/db/index.js";
 import { docsCommand } from "./commands/docs.js";
@@ -44,6 +45,7 @@ cmd.addCommand(registryCommand, { hidden: true });
 cmd.addCommand(addCommand, { hidden: true });
 cmd.addCommand(agentCommand);
 cmd.addCommand(mcpCommand);
+cmd.addCommand(builderCommand);
 
 // Surface a clean message for any uncaught setup failure (e.g. a root
 // evals.config.ts that throws on import) instead of a raw unhandled-rejection
